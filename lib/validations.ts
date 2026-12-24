@@ -16,6 +16,7 @@ import { customCssProblem, isBookingFont } from "@/lib/booking-styling";
 import { FOREIGN_IMAGE_MESSAGE, isOwnImagePath } from "@/lib/own-image";
 import { signupDeadlineError } from "@/lib/event-signup-deadline";
 import { impressumSchema } from "@/lib/legal/impressum";
+import { REVIEW_NOTICES } from "@/lib/reviews/rules";
 import {
   EVENT_CAPACITY_MESSAGE,
   EVENT_DATE_MESSAGE,
@@ -121,6 +122,13 @@ export const adminReservationSchema = z
     }
   });
 
+/** Which notice about the review mail the form showed; an unknown one counts as none. */
+const reviewNoticeField = z
+  .string()
+  .optional()
+  .catch(undefined)
+  .transform((v) => (v && REVIEW_NOTICES.includes(v) ? v : null));
+
 // ── Server-side booking reserve (API) ───────────────────────────────
 
 export const bookingReserveApiSchema = z.object({
@@ -143,6 +151,7 @@ export const bookingReserveApiSchema = z.object({
   // written in it. Anything else than "de" or "en" counts as not sent (the
   // restaurant's booking language applies), it never fails a booking.
   lang: z.enum(["de", "en"]).optional().catch(undefined),
+  reviewNotice: reviewNoticeField,
 });
 
 // ── What guests do themselves (migration 0084) ──────────────────────
@@ -155,6 +164,7 @@ const guestContact = {
   email: publicEmailField,
   phone: publicPhoneField,
   lang: z.enum(["de", "en"]).optional().catch(undefined),
+  reviewNotice: reviewNoticeField,
 };
 
 export const waitlistJoinSchema = z

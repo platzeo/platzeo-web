@@ -79,6 +79,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       email: input.email.trim().toLowerCase(),
       phone: input.phone ?? "",
       lang: formLang,
+      reviewNotice: input.reviewNotice,
     },
     now,
   );

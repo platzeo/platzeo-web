@@ -12,6 +12,7 @@ import {
   translateBookingFieldErrors,
   type BookingLang,
 } from "@/lib/booking-i18n";
+import { REVIEW_NOTICE } from "@/lib/reviews/rules";
 import { bookingReservationSchema } from "@/lib/validations";
 import { guestTexts } from "./guest-texts";
 
@@ -29,6 +30,7 @@ export interface GuestFormHouse {
   phoneVisible: boolean;
   restaurantName?: string | null;
   privacyUrl?: string | null;
+  asksForReview?: boolean;
 }
 
 /**
@@ -82,7 +84,7 @@ export function ContactForm<Answer>({
       const res = await fetch(`/api/booking/${slug}/${path}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...contact, email, phone: contact.phone.trim() || undefined, ...own, lang }),
+        body: JSON.stringify({ ...contact, email, phone: contact.phone.trim() || undefined, ...own, lang, reviewNotice: house.asksForReview ? REVIEW_NOTICE : undefined }),
       });
       const body = await res.json().catch(() => ({}));
       if (res.ok) {
@@ -124,7 +126,13 @@ export function ContactForm<Answer>({
       {house.phoneVisible && (
         <Input {...field("phone")} label={t.phoneOptional} type="tel" inputMode="tel" autoComplete="tel" placeholder="+49 151 …" />
       )}
-      <PrivacyNote lang={lang} purpose="booking" restaurantName={house.restaurantName} privacyUrl={house.privacyUrl} />
+      <PrivacyNote
+        lang={lang}
+        purpose="booking"
+        restaurantName={house.restaurantName}
+        privacyUrl={house.privacyUrl}
+        asksForReview={house.asksForReview}
+      />
       {failed && (
         <p role="alert" className="text-sm text-[var(--color-error)]">{failed}</p>
       )}

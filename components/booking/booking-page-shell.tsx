@@ -63,6 +63,7 @@ export interface BookingRestaurantData {
   maxAdvanceDays?: number | null;
   city?: string | null;
   waitlistEnabled?: boolean | null;
+  asksForReview?: boolean;
   areas?: { id: string; name: string }[] | null;
   groupMax?: number | null;
   phoneVisible?: boolean | null;
@@ -123,6 +124,7 @@ export function bookingFormPropsFor(
     maxPartySize: r.maxPartySize ?? 8,
     maxAdvanceDays: r.maxAdvanceDays ?? null,
     waitlistEnabled: r.waitlistEnabled ?? false,
+    asksForReview: r.asksForReview ?? false,
     areas: r.areas ?? [],
     groupMax: r.groupMax ?? null,
     restaurantAddress: formatRestaurantAddress(r.address, r.city),

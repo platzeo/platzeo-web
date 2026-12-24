@@ -244,6 +244,11 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
   ...p("GET", `${A}/custom-domain`, "settings.read"),
   ...p(["PUT", "DELETE"], `${A}/custom-domain`, "settings.booking_page"),
   ...p("POST", `${A}/custom-domain/check`, "settings.booking_page"),
+  ...p("GET", `${A}/settings/guest-texts`, "settings.read"),
+  ...p("PUT", `${A}/settings/guest-texts`, "settings.profile"),
+  ...p("POST", `${A}/settings/guest-texts/preview`, "settings.profile"),
+  ...p("GET", `${A}/settings/reviews`, "settings.read"),
+  ...p("PUT", `${A}/settings/reviews`, "settings.profile"),
   // Closed days and days with hours of their own, next to the weekly hours.
   ...p("GET", `${A}/shifts/closures`, "settings.read"),
   ...p(["POST", "PUT", "DELETE"], `${A}/shifts/closures`, "settings.hours"),

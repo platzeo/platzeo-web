@@ -1,4 +1,6 @@
 import type { NotificationSettings } from "@/lib/events/mail/kinds";
+import type { ReviewSettings } from "@/lib/reviews/rules";
+import type { OwnTextLang, OwnTextMail } from "@/lib/events/mail/guest-texts/rules";
 import { notifyIfSetupWrite } from "@/lib/organisation/setup-events";
 import { followSetupDemand } from "@/lib/two-factor/client";
 import type { DuplicateGuest } from "@/lib/guests/merge";
@@ -77,6 +79,9 @@ export type NotificationSettingsAnswer = {
   /** Where the mails go while no address is chosen. */
   fallback: { source: "settings" | "restaurant" | "owners" | "none"; addresses: string[] };
 };
+
+/** Own text in a mail to guests, and an error per text: `<mail>.<lang>.<above|below>`. */
+export type GuestText = { mail: OwnTextMail; lang: OwnTextLang; above: string; below: string };
 
 /** A mail to a guest that was not delivered (/api/admin/reservations/[id]/mail). */
 export type FailedGuestMail = {
@@ -193,6 +198,18 @@ export const api = {
       request<NotificationSettingsAnswer>("/api/admin/settings/notifications", {
         method: "PUT",
         body: JSON.stringify(data),
+      }),
+    getGuestTexts: () => request<{ texts: GuestText[] }>("/api/admin/settings/guest-texts"),
+    updateGuestTexts: (texts: GuestText[]) =>
+      request<{ texts: GuestText[] }>("/api/admin/settings/guest-texts", { method: "PUT", body: JSON.stringify({ texts }) }),
+    getReviewSettings: () => request<ReviewSettings>("/api/admin/settings/reviews"),
+    updateReviewSettings: (data: Partial<ReviewSettings>) =>
+      request<ReviewSettings>("/api/admin/settings/reviews", { method: "PUT", body: JSON.stringify(data) }),
+    /** The mail as a guest gets it; with `send` also to the own address. */
+    previewGuestText: (text: GuestText, send = false) =>
+      request<{ subject: string; html: string; sentTo?: string }>("/api/admin/settings/guest-texts/preview", {
+        method: "POST",
+        body: JSON.stringify({ ...text, send }),
       }),
     /**
      * The reservations of a day. `withSeated` (for today): also every party

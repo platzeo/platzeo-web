@@ -25,6 +25,7 @@ it("every write route of the admin, the platform and billing is hooked or listed
     "POST /api/admin/waitlist/[id]/offer",
     "DELETE /api/admin/waitlist/[id]/offer",
     "POST /api/admin/custom-domain/check", // looks at the DNS entry; a change it finds is recorded in lib/custom-domain
+    "POST /api/admin/settings/guest-texts/preview", // shows the mail, or sends it to the person who asks
     "POST /api/admin/me/restaurant", // switches the caller's own active restaurant
     "POST /api/admin/webhooks/[id]/test", // sends a test request, changes nothing
     "POST /api/admin/events/image", // stores a picture; the event that takes it is logged when it is saved

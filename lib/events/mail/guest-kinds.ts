@@ -20,6 +20,8 @@ export const GUEST_MAIL_KINDS = {
   "reservation.expired": "Reservierung verfallen",
   /** The restaurant said no to a change; the reservation stands. */
   "reservation.change_declined": "Änderung nicht möglich",
+  /** After the visit, for restaurants that ask for reviews (lib/reviews). */
+  "reservation.review": "Bitte um eine Bewertung",
 
   "waitlist.joined": "Eintrag auf der Warteliste",
   /** A table to accept within a time the restaurant set. */
@@ -80,6 +82,7 @@ const BEFORE_THE_VISIT = new Set<GuestMailKind>(["reservation.reminder", "reserv
  *
  *  - sign-in and password links: after a quarter of an hour;
  *  - the reminder: when the visit begins;
+ *  - the request for a review: after a day;
  *  - the link that confirms a booking: after a day, or when the visit begins;
  *  - everything else: after two days or when the visit begins, but never
  *    within the first hour. A table cancelled five minutes before the visit
@@ -88,6 +91,7 @@ const BEFORE_THE_VISIT = new Set<GuestMailKind>(["reservation.reminder", "reserv
 export function givenUpAt(kind: GuestMailKind, visit: Date | null, now: Date): Date {
   const after = (ms: number) => new Date(now.getTime() + ms);
   if (AT_ONCE.has(kind)) return after(15 * MINUTE);
+  if (kind === "reservation.review") return after(24 * HOUR);
   if (!visit) return after(48 * HOUR);
   if (BEFORE_THE_VISIT.has(kind)) return visit;
   const longest = kind === "reservation.verify" ? LINK_GIVEN_UP_AFTER_MS : 48 * HOUR;

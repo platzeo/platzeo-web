@@ -7,6 +7,7 @@ import { loadBookingGate } from "@/lib/billing/gate";
 import { BOOKING_FIELD_LIMITS, withCustomFieldIds } from "@/lib/booking-fields";
 import { restaurantImagePath } from "@/lib/restaurant-image";
 import { guestOrigin } from "@/lib/custom-domain/active";
+import { loadReviewSettings } from "@/lib/reviews";
 import { guestLegalLinks } from "@/lib/legal/links";
 
 /**
@@ -158,6 +159,8 @@ export async function loadPublicRestaurant(slug: string) {
     areas: areaChoiceEnabled ? await areasToChoose(restaurant.id) : [],
     // The largest party that can send a request, null when none can.
     groupMax: await largestGroup(restaurant),
+    // The booking form tells guests that they are asked for a review.
+    asksForReview: (await loadReviewSettings(restaurant.id)).enabled,
     // The restaurant's own Impressum and privacy links, else the pages
     // Platzeo generates for it where they exist (lib/legal/links.ts). Every
     // guest page and the embed read the two links from here.

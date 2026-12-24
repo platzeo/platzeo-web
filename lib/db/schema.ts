@@ -607,6 +607,11 @@ export const guests = pgTable(
     marketingConsentText: text("marketing_consent_text"),
     noShowCount: integer("no_show_count").notNull().default(0),
     accountId: uuid("account_id").references(() => guestAccounts.id, { onDelete: "set null" }),
+    /** The last mail that asked for a review, and when the guest ended them (0087, lib/reviews). */
+    reviewAskedAt: timestamp("review_asked_at", { withTimezone: true }),
+    reviewEndedAt: timestamp("review_ended_at", { withTimezone: true }),
+    /** Records that were merged into this one: a link made for them still finds the guest. */
+    mergedIds: jsonb("merged_ids").$type<string[]>().notNull().default([]),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -675,6 +680,8 @@ export const reservations = pgTable(
      * accepts, at the latest until this moment (0084, lib/waitlist).
      */
     offeredUntil: timestamp("offered_until", { withTimezone: true }),
+    /** The notice about the review mail the guest read in the form (0087, REVIEW_NOTICE in lib/reviews/rules.ts). */
+    reviewNotice: varchar("review_notice", { length: 16 }),
     /**
      * How often the reservation was changed, and which revision last changed
      * what (0074). A database trigger writes both on every update; code only
@@ -2955,6 +2962,8 @@ export const waitlistEntries = pgTable(
     email: varchar("email", { length: 255 }).notNull(),
     phone: varchar("phone", { length: 50 }).notNull().default(""),
     lang: varchar("lang", { length: 5 }),
+    /** Kept for the reservation it may become (0087). */
+    reviewNotice: varchar("review_notice", { length: 16 }),
     /** waiting | offered | booked */
     status: varchar("status", { length: 12 }).$type<"waiting" | "offered" | "booked">().notNull().default("waiting"),
     /** The offer, or the reservation it became. */
@@ -2970,4 +2979,42 @@ export const waitlistEntries = pgTable(
     index("waitlist_entries_date_idx").on(t.date),
     index("waitlist_entries_reservation_idx").on(t.reservationId),
   ],
+);
+
+// ─── What restaurants write themselves (migration 0087) ────────────
+
+/** The restaurant's own text in a mail to its guests (lib/events/mail/guest-texts). */
+export const guestMailTexts = pgTable(
+  "guest_mail_texts",
+  {
+    restaurantId: uuid("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    mail: varchar("mail", { length: 16 }).$type<"confirmation" | "reminder" | "cancellation" | "review">().notNull(),
+    lang: varchar("lang", { length: 2 }).$type<"de" | "en">().notNull(),
+    /** Above and below the facts of the mail. */
+    above: text("above").notNull().default(""),
+    below: text("below").notNull().default(""),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: "guest_mail_texts_pk", columns: [t.restaurantId, t.mail, t.lang] }),
+    check("guest_mail_texts_mail", sql`${t.mail} IN ('confirmation', 'reminder', 'cancellation', 'review')`),
+    check("guest_mail_texts_lang", sql`${t.lang} IN ('de', 'en')`),
+  ],
+);
+
+/** The mail after a visit that asks for a review (lib/reviews). No row: off. */
+export const reviewMailSettings = pgTable(
+  "review_mail_settings",
+  {
+    restaurantId: uuid("restaurant_id")
+      .primaryKey()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    enabled: boolean("enabled").notNull().default(false),
+    url: varchar("url", { length: 500 }).notNull().default(""),
+    sendAt: varchar("send_at", { length: 12 }).$type<"same_day" | "next_day" | "two_days">().notNull().default("next_day"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check("review_mail_settings_send_at", sql`${t.sendAt} IN ('same_day', 'next_day', 'two_days')`)],
 );

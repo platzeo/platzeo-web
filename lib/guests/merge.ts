@@ -108,6 +108,10 @@ export function mergedProfile(kept: Guest, other: Guest): Partial<typeof guests.
     notes: left.join("\n") || null,
     noShowCount: kept.noShowCount + other.noShowCount,
     createdAt: kept.createdAt < other.createdAt ? kept.createdAt : other.createdAt,
+    // Asked a while ago under either record, or asked not to be: that holds for the person.
+    reviewAskedAt: [kept.reviewAskedAt, other.reviewAskedAt].reduce((a, b) => (a && b ? (a > b ? a : b) : (a ?? b))),
+    reviewEndedAt: kept.reviewEndedAt ?? other.reviewEndedAt,
+    mergedIds: [...kept.mergedIds, other.id, ...other.mergedIds],
     ...(takesAddress
       ? {
           email: other.email,

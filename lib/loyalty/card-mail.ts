@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { guests, loyaltyCards, loyaltyPrograms, restaurants } from "@/lib/db/schema";
 import { DEFAULT_TIMEZONE } from "@/lib/dates";
+import { guestTyped } from "@/lib/email/guest-typed";
 import { loyaltyCardIssuedMail } from "@/lib/email";
 import type { MailMessage } from "@/lib/email/transport";
 import { shortGuestName } from "@/lib/events/diff";
@@ -80,7 +81,7 @@ export async function cardMail(
         restaurantId: restaurant.id,
         restaurantEmail: restaurant.email,
         email: guest.email,
-        firstName: guest.firstName,
+        firstName: guestTyped(guest.firstName),
         restaurantName: restaurant.name,
         cardNumber: card.cardNumber,
         cardUrl: cardPageUrl(origin, card.id),

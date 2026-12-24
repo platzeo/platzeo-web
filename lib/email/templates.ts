@@ -1,5 +1,6 @@
 import { escapeHtml, escapeUrl } from "@/lib/security";
 import { getLoyaltyStrings } from "@/lib/loyalty/guest-i18n";
+import { ownTextParts, type OwnTexts } from "@/lib/events/mail/guest-texts/rules";
 
 export type EmailLang = "de" | "en";
 
@@ -26,6 +27,8 @@ export interface ReservationEmailData {
   comingUrl?: string;
   /** The guest made the change (or asked for it), not the restaurant. */
   byGuest?: boolean;
+  /** The restaurant's own words above and below the facts, as it wrote them. */
+  own?: OwnTexts;
 }
 
 const BRAND_GREEN = "#14422b";
@@ -676,6 +679,21 @@ function paragraph(html: string): string {
   return `<p style="margin:0 0 8px;font-size:16px;color:${TEXT_SECONDARY};line-height:1.6;">${html}</p>`;
 }
 
+/** The restaurant's own words, "above" or "below" the facts of the mail. */
+function ownText(data: Pick<ReservationEmailData, "own" | "guestName" | "date" | "time" | "partySize">, where: keyof OwnTexts): string {
+  const text = data.own?.[where];
+  if (!text) return "";
+  const facts = { name: data.guestName, date: data.date, time: data.time, guests: data.partySize };
+  const html = ownTextParts(text, facts)
+    .map((part) =>
+      part.link
+        ? `<a href="${u(part.text)}" style="color:${BRAND_GREEN};">${h(part.text)}</a>`
+        : h(part.text).replaceAll("\n", "<br>"),
+    )
+    .join("");
+  return `<p style="margin:${where === "above" ? "16px 0 0" : "24px 0 0"};font-size:16px;color:${TEXT_SECONDARY};line-height:1.6;">${html}</p>`;
+}
+
 // ─── Reservation mails ──────────────────────────────────────────────
 
 export function bookingConfirmedHtml(data: ReservationEmailData): string {
@@ -685,9 +703,11 @@ export function bookingConfirmedHtml(data: ReservationEmailData): string {
     ${headline(c.confirmed.title)}
     ${paragraph(c.greeting(data.guestName))}
     ${paragraph(c.confirmed.intro(data.restaurantName))}
+    ${ownText(data, "above")}
     ${detailsBlock(data)}
     ${manageBlock(data.manageUrl, data.lang)}
     ${calendarBlock(data.calendarLinks, data.lang)}
+    ${ownText(data, "below")}
     ${restaurantContactLine(data, c.confirmed.contact)}
   `, "reservation", data.lang);
 }
@@ -712,7 +732,9 @@ export function bookingCancelledHtml(data: ReservationEmailData): string {
     ${headline(c.cancelled.title, TEXT_PRIMARY)}
     ${paragraph(c.greeting(data.guestName))}
     ${paragraph(c.cancelled.intro(data.restaurantName))}
+    ${ownText(data, "above")}
     ${detailsBlock(data)}
+    ${ownText(data, "below")}
     ${restaurantContactLine(data, c.cancelled.contact)}
   `, "reservation", data.lang);
 }
@@ -790,9 +812,11 @@ export function bookingReminderHtml(data: ReservationEmailData): string {
     ${headline(c.reminder.title(data.today))}
     ${paragraph(c.greeting(data.guestName))}
     ${paragraph(c.reminder.intro(data.restaurantName, data.today))}
+    ${ownText(data, "above")}
     ${detailsBlock(data)}
     ${data.comingUrl ? primaryButton(data.comingUrl, c.reminder.coming) : ""}
     ${data.manageUrl ? secondaryButton(data.manageUrl, c.reminder.other) : ""}
+    ${ownText(data, "below")}
     ${restaurantContactLine(data, c.reminder.contact)}
   `, "reservation", data.lang);
 }
@@ -1285,7 +1309,7 @@ export function resourceBookingConfirmedHtml(data: {
   `, "activity", lang);
 }
 
-export { formatDateDE, layout };
+export { formatDateDE, layout, ownText };
 
 // Building blocks shared with the billing mails (lib/email/billing-templates.ts).
 export {

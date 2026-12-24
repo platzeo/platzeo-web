@@ -11,6 +11,7 @@ import type { AdminRestaurant, ShiftRow } from "@/lib/api-types";
 import { ProfileForm } from "./profile-form";
 import { BookingRulesForm } from "./booking-rules-form";
 import { NotificationsForm } from "./notifications-form";
+import { GuestMessages } from "./guest-messages";
 import { DataExport } from "./data-export";
 import { DataImport } from "./data-import";
 import { useAccess } from "@/components/access-provider";
@@ -158,6 +159,9 @@ function Settings() {
 
           {/* ── E-mail to the restaurant about online bookings ── */}
           {activeTab === "notifications" && <NotificationsForm />}
+
+          {/* ── What guests are sent, and in whose words ── */}
+          {activeTab === "messages" && <GuestMessages />}
 
           {/* ── Own account (name, login e-mail, password) ── */}
           {activeTab === "account" && <AccountSettings />}

@@ -47,6 +47,8 @@ const NEEDS: Partial<Record<GuestMailKind, readonly string[]>> = {
   "reservation.unanswered": ["pending"],
   "reservation.expired": ["cancelled"],
   "reservation.change_declined": ["pending", "confirmed"],
+  // Many restaurants never mark a visit as over.
+  "reservation.review": ["confirmed", "seated", "completed"],
   "waitlist.joined": ["waiting", "offered"],
   "waitlist.offer": ["offered"],
   "waitlist.offer_ended": ["waiting"],
@@ -73,6 +75,8 @@ const NAMES_THE_VISIT = new Set<string>([
   "reservation.change_declined",
 ]);
 
+const ABOUT_ONE_VISIT = new Set<GuestMailKind>(["reservation.reminder", "reservation.unanswered", "reservation.review"]);
+
 /** What a mail takes back. Without that mail in the inbox there is nothing to take back. */
 const TAKES_BACK: Partial<Record<GuestMailKind, readonly string[]>> = {
   "reservation.reopened": ["reservation.declined", "reservation.cancelled", "reservation.expired"],
@@ -93,8 +97,8 @@ export function stillTrue(
   if (mail.kind === "reservation.unanswered" || mail.kind === "reservation.received") {
     if (now.awaitingGuest) return false;
   }
-  // These two are about one visit. One that moved gets its own.
-  if (mail.kind === "reservation.reminder" || mail.kind === "reservation.unanswered") return mail.about === now.about;
+  // These are about one visit. One that moved gets its own.
+  if (ABOUT_ONE_VISIT.has(mail.kind)) return mail.about === now.about;
   return true;
 }
 

@@ -76,6 +76,8 @@ export interface SendReservationEmailParams {
   byGuest?: boolean;
   /** The reminder and the note about an open request: the visit is today, not tomorrow. */
   today?: boolean;
+  /** The restaurant's own words (lib/events/mail/guest-texts). */
+  own?: ReservationEmailData["own"];
 }
 
 const SUBJECTS = {
@@ -156,6 +158,7 @@ function buildData(params: SendReservationEmailParams): ReservationEmailData {
     calendarLinks: params.calendarLinks,
     comingUrl: params.comingUrl,
     byGuest: params.byGuest,
+    own: params.own,
   };
 }
 

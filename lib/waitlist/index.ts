@@ -64,7 +64,7 @@ const forStaff = (restaurant: Restaurant): Restaurant => ({ ...restaurant, minAd
 
 export type JoinInput = Pick<
   WaitlistEntry,
-  "date" | "timeFrom" | "timeTo" | "partySize" | "firstName" | "lastName" | "email" | "phone" | "lang"
+  "date" | "timeFrom" | "timeTo" | "partySize" | "firstName" | "lastName" | "email" | "phone" | "lang" | "reviewNotice"
 >;
 
 /**
@@ -234,6 +234,7 @@ export async function offerTable(
         offeredUntil: until,
         source: "online",
         lang: entry.lang,
+        reviewNotice: entry.reviewNotice,
       })
       .returning();
     const [offered] = await tx

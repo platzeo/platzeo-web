@@ -55,6 +55,8 @@ export interface MailMessage {
    * receiving side recognises the copy.
    */
   messageId?: string;
+  /** Ends mails of this kind by a POST, so a mail program can offer it itself (RFC 8058). */
+  unsubscribeUrl?: string;
   /** A calendar entry (lib/calendar-file), read by the mail program and attached as a file. */
   calendar?: { method: "REQUEST" | "CANCEL"; content: string };
 }
@@ -122,6 +124,7 @@ export async function deliverMail({
   text,
   messageId,
   calendar,
+  unsubscribeUrl,
 }: MailMessage): Promise<Delivery> {
   // A guest without an e-mail address is stored with a placeholder
   // (lib/guest-placeholder.ts). Nothing is ever sent there.
@@ -151,6 +154,9 @@ export async function deliverMail({
       text: text ?? htmlToText(html),
       ...(isAddress(replyTo) ? { replyTo: replyTo.trim() } : {}),
       ...(messageId ? { messageId } : {}),
+      ...(unsubscribeUrl
+        ? { headers: { "List-Unsubscribe": `<${unsubscribeUrl}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } }
+        : {}),
       ...(calendar ? { icalEvent: { ...calendar, filename: "reservierung.ics" } } : {}),
     });
     console.log(`[email] Sent (${recipientCount(list)}) messageId:`, info.messageId);

@@ -32,6 +32,7 @@ test("a guest books a table on the restaurant's own site and gets a working mana
   issues,
 }) => {
   const { restaurant } = await createBookableRestaurant({ name: "Wirtshaus am Markt" });
+  await db.insert(schema.reviewMailSettings).values({ restaurantId: restaurant.id, enabled: true, url: "https://g.page/r/x/review" });
   const email = uniqueEmail("gast");
   const date = addDaysStr(todayStr(), 2);
 
@@ -44,6 +45,7 @@ test("a guest books a table on the restaurant's own site and gets a working mana
   await page.getByRole("button", { name: "Weiter", exact: true }).click();
 
   // Step 2: who is coming.
+  await expect(page.getByText("bittet Wirtshaus am Markt Sie per E-Mail um eine Bewertung")).toBeVisible();
   await page.getByLabel("Vorname").fill("Jonas");
   await page.getByLabel("Nachname").fill("Becker");
   await page.getByLabel("E-Mail", { exact: true }).fill(email);
@@ -67,7 +69,8 @@ test("a guest books a table on the restaurant's own site and gets a working mana
     .select()
     .from(schema.reservations)
     .where(eq(schema.reservations.guestId, guest.id));
-  expect(reservations).toMatchObject([{ date, time: "18:00:00", partySize: 2, status: "confirmed" }]);
+  // With the notice about the review mail that the form showed.
+  expect(reservations).toMatchObject([{ date, time: "18:00:00", partySize: 2, status: "confirmed", reviewNotice: "2026-12" }]);
 
   // The confirmation mail carries a link to manage the reservation.
   const mail = await waitForMail({ to: email, subject: "Reservierung bestätigt" });

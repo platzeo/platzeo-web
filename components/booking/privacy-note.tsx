@@ -29,6 +29,8 @@ const TEXT = {
     processor: "Platzeo stellt dieses Formular bereit und verarbeitet die Angaben im Auftrag des Restaurants:",
     processorLink: "Datenschutzhinweise von Platzeo",
     generatedLink: "Datenschutzhinweise",
+    review: (name: string) =>
+      `Nach Ihrem Besuch bittet ${name} Sie per E-Mail um eine Bewertung. Dem können Sie jederzeit widersprechen, auch über den Link in der E-Mail.`,
   },
   en: {
     fallbackName: "the restaurant",
@@ -41,6 +43,8 @@ const TEXT = {
     processor: "Platzeo provides this form and processes your details on the restaurant's behalf:",
     processorLink: "Platzeo's privacy notice (in German)",
     generatedLink: "Privacy notice",
+    review: (name: string) =>
+      `After your visit ${name} will ask you for a review by email. You can object at any time, also through the link in the email.`,
   },
 } as const;
 
@@ -54,12 +58,18 @@ export function PrivacyNote({
   purpose,
   restaurantName,
   privacyUrl,
+  asksForReview = false,
   className = "text-xs text-[var(--color-on-surface-variant)]",
 }: {
   lang: "de" | "en";
   purpose: PrivacyNotePurpose;
   restaurantName?: string | null;
   privacyUrl?: string | null;
+  /**
+   * The restaurant sends a mail after the visit (lib/reviews): guests have to
+   * be told here, and the form sends REVIEW_NOTICE along.
+   */
+  asksForReview?: boolean;
   className?: string;
 }) {
   const t = TEXT[lang === "en" ? "en" : "de"];
@@ -95,6 +105,7 @@ export function PrivacyNote({
           </a>
         </>
       )}
+      {asksForReview && <span className="block mt-1">{t.review(name)}</span>}
     </p>
   );
 }

@@ -410,7 +410,7 @@ Ein Eintrag auf der Warteliste zählt nicht zum Kontingent Ihres Tarifs. Ein ang
 
 ## Benachrichtigungen
 
-Gäste erhalten automatisch E-Mails: die Bestätigung (im Anfragemodus zuerst den Eingang der Anfrage), eine Nachricht bei Ablehnung oder Stornierung, eine Nachricht, wenn sich Datum oder Uhrzeit ändert, und etwa 24 Stunden vor dem Besuch eine Erinnerung. Die Nachricht über ein neues Datum oder eine neue Uhrzeit können Sie beim Speichern abwählen. Zu einem Walk-in verschickt platzeo keine E-Mails.
+Gäste erhalten automatisch E-Mails: die Bestätigung (im Anfragemodus zuerst den Eingang der Anfrage), eine Nachricht bei Ablehnung oder Stornierung, eine Nachricht, wenn sich Datum oder Uhrzeit ändert, und etwa 24 Stunden vor dem Besuch eine Erinnerung. Sie können sie um [eigene Texte](/dokumentation/eigene-texte) ergänzen. Die Nachricht über ein neues Datum oder eine neue Uhrzeit können Sie beim Speichern abwählen. Zu einem Walk-in verschickt platzeo keine E-Mails.
 
 Kommt eine E-Mail beim Gast nicht an, zum Beispiel wegen eines Tippfehlers in der Adresse, steht das in den Details der Reservierung. Korrigieren Sie die Adresse im Gästeprofil und klicken Sie auf *Erneut senden*. Ist der Mailserver des Gastes nur kurz nicht erreichbar, versucht platzeo es von selbst weiter.
 
@@ -525,6 +525,52 @@ Ist der Gast nicht erschienen, wählen Sie in den Details *No-Show markieren*. D
 ## Keine automatische No-Show-Erkennung
 
 Ist die reservierte Uhrzeit vorbei und der Gast noch nicht am Tisch, kennzeichnet das Dashboard die Reservierung als *Verspätet*. Den Status ändert platzeo nicht von selbst: Ob es ein No-Show ist, entscheiden Sie.`,
+      },
+      {
+        slug: "eigene-texte",
+        title: "Eigene Texte in den E-Mails an Gäste",
+        summary:
+          "Bestätigung, Erinnerung und Stornierung in Ihren Worten, auf Deutsch und Englisch.",
+        body: `# Eigene Texte
+
+Unter **Einstellungen → Nachrichten an Gäste** schreiben Sie eigene Sätze in die E-Mails, die platzeo Ihren Gästen schickt: in die Bestätigung, die Erinnerung, die Stornierung und die E-Mail nach dem Besuch.
+
+1. Wählen Sie die E-Mail und die Sprache. Gäste erhalten jede E-Mail in der Sprache, in der sie gebucht haben. Schreiben Sie nur einen deutschen Text, bleibt die englische E-Mail, wie sie ist.
+2. Schreiben Sie in das Feld *Über den Angaben*, *Unter den Angaben* oder in beide. Datum, Uhrzeit, Personenzahl und die Schaltflächen stehen dazwischen und bleiben immer erhalten.
+3. Mit *Name*, *Datum*, *Uhrzeit* und *Personenzahl* setzen Sie einen Platzhalter ein, zum Beispiel \`{Name}\`. In der E-Mail steht dort die Angabe des Gastes.
+4. Neben dem Formular sehen Sie die fertige E-Mail mit einem Beispielgast. *Test an mich* schickt sie an Ihre eigene Adresse.
+5. Klicken Sie auf *Speichern*.
+
+Links schreiben Sie vollständig aus, beginnend mit \`https://\`. Fettschrift, Bilder und HTML sind nicht möglich.
+
+*Zurücksetzen* leert beide Felder. Nach dem Speichern geht die E-Mail wieder ohne eigenen Text hinaus.`,
+      },
+      {
+        slug: "bewertungen",
+        title: "Nach dem Besuch um Bewertungen bitten",
+        summary:
+          "Eine E-Mail nach dem Besuch mit dem Link zu Ihrer Bewertungsseite.",
+        body: `# Bewertungen
+
+platzeo kann Ihre Gäste nach dem Besuch per E-Mail um eine Bewertung bitten. Die Funktion ist ausgeschaltet, bis Sie sie einschalten.
+
+## Einschalten
+
+1. Öffnen Sie **Einstellungen → Nachrichten an Gäste** und schalten Sie *Nach Bewertungen fragen* ein.
+2. Tragen Sie die Adresse Ihrer Bewertungsseite ein. Den Link für Google finden Sie in Ihrem Google-Unternehmensprofil unter *Rezensionen erhalten*. Jede andere Bewertungsseite geht auch.
+3. Wählen Sie den Zeitpunkt und klicken Sie auf *Speichern*.
+
+Den Text der E-Mail ergänzen Sie unter *Eigene Texte*, E-Mail *Nach dem Besuch*.
+
+## Wer die E-Mail erhält
+
+- Gäste, die auf Ihrer Buchungsseite reservieren und dort den Hinweis gelesen haben, dass Sie nach dem Besuch um eine Bewertung bitten. Er steht im Formular, sobald die Funktion eingeschaltet ist, und ist gesetzlich nötig. Frühere Buchungen, Reservierungen Ihres Teams und Buchungen über andere Programme werden deshalb nicht angeschrieben.
+- Jeder Gast höchstens einmal in 90 Tagen.
+- Nicht nach einer Stornierung oder einem No-Show. Markieren Sie No-Shows deshalb vor dem Zeitpunkt, den Sie gewählt haben.
+
+Alle Gäste erhalten dieselbe E-Mail. Google verbietet es, nur zufriedene Gäste um eine Rezension zu bitten.
+
+Über den Link am Ende der E-Mail kann ein Gast weitere solche E-Mails abbestellen. Alle anderen E-Mails zu seinen Reservierungen erhält er weiterhin.`,
       },
     ],
   },

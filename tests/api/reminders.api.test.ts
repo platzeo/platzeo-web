@@ -115,6 +115,7 @@ describe("the evening before", () => {
       requestsNudged: 1,
       expiredCancelled: 1,
       expiredNotified: 1,
+      reviews: 0,
       mail: { sent: 3, skipped: 0, retried: 0, failed: 0 },
     });
 
@@ -178,6 +179,7 @@ describe("the evening before", () => {
       requestsNudged: 0,
       expiredCancelled: 0,
       expiredNotified: 0,
+      reviews: 0,
       mail: { sent: 0, skipped: 0, retried: 0, failed: 0 },
     });
     expect(await subjects(confirmed.email)).toHaveLength(1);

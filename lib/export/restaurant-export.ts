@@ -26,6 +26,7 @@ import {
   areas,
   eventSignups,
   events,
+  guestMailTexts,
   guests,
   loyaltyCards,
   loyaltyPrograms,
@@ -40,6 +41,7 @@ import {
   resources,
   restaurantClosures,
   restaurants,
+  reviewMailSettings,
   shifts,
   tables,
   tags,
@@ -89,6 +91,8 @@ export async function loadRestaurantExport(restaurantId: string) {
     reservationRows,
     waitlistRows,
     changeRequestRows,
+    textRows,
+    reviewRows,
   ] = await Promise.all([
     db.select().from(areas).where(eq(areas.restaurantId, rid)).orderBy(asc(areas.name)),
     db.select().from(tags).where(eq(tags.restaurantId, rid)).orderBy(asc(tags.name)),
@@ -108,6 +112,8 @@ export async function loadRestaurantExport(restaurantId: string) {
       .orderBy(asc(reservations.date), asc(reservations.time)),
     db.select().from(waitlistEntries).where(eq(waitlistEntries.restaurantId, rid)).orderBy(asc(waitlistEntries.date)),
     db.select().from(reservationChangeRequests).where(eq(reservationChangeRequests.restaurantId, rid)),
+    db.select().from(guestMailTexts).where(eq(guestMailTexts.restaurantId, rid)),
+    db.select().from(reviewMailSettings).where(eq(reviewMailSettings.restaurantId, rid)),
   ]);
 
   const programIds = programRows.map((p) => p.id);
@@ -155,6 +161,8 @@ export async function loadRestaurantExport(restaurantId: string) {
     changeRequests: changeRequestRows,
     cards: cardRows,
     transactions: transactionRows,
+    guestTexts: textRows,
+    reviewSettings: reviewRows,
   };
 }
 
@@ -223,6 +231,8 @@ export function restaurantExportFiles(
         tische: clean(data.tables),
         oeffnungszeiten: clean(data.shifts),
         schliesstage: clean(data.closures),
+        texteAnGaeste: clean(data.guestTexts),
+        bewertungen: clean(data.reviewSettings),
         treueprogramm: clean(data.programs),
         praemien: clean(data.rewards),
         veranstaltungen: clean(data.events),

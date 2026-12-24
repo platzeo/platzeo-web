@@ -146,6 +146,7 @@ export const ACTIONS = {
   "guest.imported": a("guests", "Daten importiert", "guest"),
   "guest.import_undone": a("guests", "Import rückgängig gemacht", "guest"),
   "guest.deleted": a("guests", "Gast gelöscht (Daten anonymisiert)", "guest"),
+  "guest.reviews_ended": a("guests", "Gast möchte keine E-Mails zu Bewertungen", "guest"),
   "guest.retention": a("guests", "Gästedaten nach Ablauf der Aufbewahrungsfrist anonymisiert"),
 
   // Events
@@ -193,6 +194,8 @@ export const ACTIONS = {
   "settings.domain.checked": a("settings", "Eigene Domain geprüft", "settings"),
   "settings.hours.updated": a("settings", "Öffnungszeiten geändert", "settings"),
   "settings.notifications.updated": a("settings", "E-Mail-Benachrichtigungen geändert", "settings"),
+  "settings.guest_texts.updated": a("settings", "Eigene Texte an Gäste geändert", "settings"),
+  "settings.reviews.updated": a("settings", "E-Mail zu Bewertungen geändert", "settings"),
   "settings.image.uploaded": a("settings", "Bild hochgeladen", "settings"),
   "settings.image.removed": a("settings", "Bild entfernt", "settings"),
   "settings.exported": a("settings", "Alle Daten des Restaurants exportiert"),

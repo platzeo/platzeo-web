@@ -487,6 +487,8 @@ export async function POST(
           customFields: customFieldAnswers.length > 0 ? customFieldAnswers : null,
           source: api ? "api" : "online",
           lang: formLang,
+          // Only our own form shows it.
+          reviewNotice: api ? null : parsed.data.reviewNotice,
         })
         .returning();
 

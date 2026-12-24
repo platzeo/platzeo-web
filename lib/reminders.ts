@@ -1,6 +1,6 @@
 /**
  * What the reminder cron does (GET /api/cron/reminders, every 15 minutes).
- * Three jobs, in this order:
+ * Four jobs, in this order:
  *
  *  1. Bookings whose e-mail address was never confirmed and whose time to do
  *     so ran out are cancelled, and the guest is told so by mail. First, so
@@ -14,6 +14,8 @@
  *     and the guest gets an honest mail: not confirmed yet, the restaurant
  *     was reminded, here is its phone number. Nothing is cancelled and
  *     nothing is confirmed by a machine; the restaurant decides.
+ *  4. The mail that asks for a review after a visit (lib/reviews), for
+ *     restaurants that switched it on.
  *
  * When: about 24 hours before the visit. A reminder goes out with the first
  * run after "tomorrow at this time or earlier" is true, so a dinner at 19:30
@@ -61,6 +63,7 @@ import { drainGuestMail, type GuestMailReport } from "@/lib/events/mail/guest-dr
 import { guestMailsOf, queueReservationMail, reservationKey } from "@/lib/events/mail/guest-queue";
 import { isPlaceholderEmail } from "@/lib/guest-placeholder";
 import { awaitsVerification, changeReservation } from "@/lib/reservation-change";
+import { queueReviewMails } from "@/lib/reviews";
 import { dispatchWebhook } from "@/lib/webhooks";
 
 const HOUR = 3_600_000;
@@ -79,6 +82,8 @@ export type ReminderReport = {
   requestsNudged: number;
   expiredCancelled: number;
   expiredNotified: number;
+  /** Requests for a review queued by this run. */
+  reviews: number;
   /** What the outbox sent at the end of the run. */
   mail: GuestMailReport;
 };
@@ -324,11 +329,13 @@ export async function runReminderJobs(now: Date = new Date()): Promise<ReminderR
   const expired = await cancelExpiredVerifications(now);
   const reminders = await queueReminders(now);
   const requestsNudged = await nudgeUnansweredRequests(now);
+  const reviews = await queueReviewMails(now);
   return {
     reminders,
     requestsNudged,
     expiredCancelled: expired.cancelled,
     expiredNotified: expired.notified,
+    reviews,
     mail: await drainGuestMail({ now }),
   };
 }

@@ -24,6 +24,7 @@ import {
   type IdentifiedCustomField,
 } from "@/lib/booking-fields";
 import { holidayName } from "@/lib/holidays";
+import { REVIEW_NOTICE } from "@/lib/reviews/rules";
 import { historyDepth, useHistoryDepth } from "@/components/booking/history-depth";
 import { PrivacyNote } from "@/components/booking/privacy-note";
 import { CalendarLinks } from "@/components/booking/calendar-links";
@@ -284,6 +285,8 @@ export interface BookingFormProps {
   maxAdvanceDays?: number | null;
   /** Guests can wait for a table on a full day (lib/waitlist). */
   waitlistEnabled?: boolean;
+  /** The restaurant asks for a review after the visit (lib/reviews). */
+  asksForReview?: boolean;
   /** Areas to choose from; none where there is no choice. */
   areas?: { id: string; name: string }[];
   /** The largest party that can send a request; null: none above the maximum. */
@@ -350,6 +353,7 @@ export function BookingForm({
   timeSlotStyle = "buttons",
   maxAdvanceDays,
   waitlistEnabled = false,
+  asksForReview = false,
   areas = [],
   groupMax = null,
   restaurantAddress,
@@ -819,6 +823,7 @@ export function BookingForm({
         areaId: areaId || undefined,
         // The mail comes in the language of this form, not the restaurant's.
         lang,
+        reviewNotice: asksForReview ? REVIEW_NOTICE : undefined,
       });
       setBooked({ id: result.id, durationMinutes: result.durationMinutes });
       setReservationStatus(result.status || "confirmed");
@@ -982,7 +987,7 @@ export function BookingForm({
 
   const contact = { firstName: booking.firstName, lastName: booking.lastName, email: booking.email, phone: booking.phone };
   const asideProps = {
-    house: { slug, lang, phoneVisible, restaurantName, privacyUrl },
+    house: { slug, lang, phoneVisible, restaurantName, privacyUrl, asksForReview },
     contact,
     onContact: (next: typeof contact) => setBooking((b) => ({ ...b, ...next })),
     onBack: () => setAside(null),
@@ -1455,7 +1460,13 @@ export function BookingForm({
             </div>
           )}
 
-          <PrivacyNote lang={lang} purpose="reservation" restaurantName={restaurantName} privacyUrl={privacyUrl} />
+          <PrivacyNote
+            lang={lang}
+            purpose="reservation"
+            restaurantName={restaurantName}
+            privacyUrl={privacyUrl}
+            asksForReview={asksForReview}
+          />
 
           <div className="flex gap-3 pt-2">
             <Button type="button" variant="secondary" size="lg" onClick={() => setStep("datetime")} className="px-4">
