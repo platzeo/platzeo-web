@@ -1,5 +1,6 @@
 import type { NotificationSettings } from "@/lib/events/mail/kinds";
 import type { ReviewSettings } from "@/lib/reviews/rules";
+import type { SmsSettings } from "@/lib/sms/rules";
 import type { OwnTextLang, OwnTextMail } from "@/lib/events/mail/guest-texts/rules";
 import { notifyIfSetupWrite } from "@/lib/organisation/setup-events";
 import { followSetupDemand } from "@/lib/two-factor/client";
@@ -79,6 +80,14 @@ export type NotificationSettingsAnswer = {
   /** Where the mails go while no address is chosen. */
   fallback: { source: "settings" | "restaurant" | "owners" | "none"; addresses: string[] };
 };
+
+/** Answer of /api/admin/settings/sms. */
+export type SmsSettingsAnswer =
+  | { available: false }
+  | { available: true; settings: SmsSettings; defaultSender: string; numberAvailable: boolean; credits: number };
+
+/** The newest text message to the guest of a reservation. */
+export type SentGuestText = { kind: string; name: string; state: "waiting" | "sent" | "delivered" | "failed" };
 
 /** Own text in a mail to guests, and an error per text: `<mail>.<lang>.<above|below>`. */
 export type GuestText = { mail: OwnTextMail; lang: OwnTextLang; above: string; below: string };
@@ -205,6 +214,9 @@ export const api = {
     getReviewSettings: () => request<ReviewSettings>("/api/admin/settings/reviews"),
     updateReviewSettings: (data: Partial<ReviewSettings>) =>
       request<ReviewSettings>("/api/admin/settings/reviews", { method: "PUT", body: JSON.stringify(data) }),
+    getSmsSettings: () => request<SmsSettingsAnswer>("/api/admin/settings/sms"),
+    updateSmsSettings: (data: Partial<SmsSettings>) =>
+      request<SmsSettingsAnswer>("/api/admin/settings/sms", { method: "PUT", body: JSON.stringify(data) }),
     /** The mail as a guest gets it; with `send` also to the own address. */
     previewGuestText: (text: GuestText, send = false) =>
       request<{ subject: string; html: string; sentTo?: string }>("/api/admin/settings/guest-texts/preview", {
@@ -239,7 +251,7 @@ export const api = {
       request<AdminReservation[]>(`/api/admin/reservations?q=${encodeURIComponent(query)}`),
     getReservation: (id: string) => request<AdminReservation>(`/api/admin/reservations/${id}`),
     /** The mail the guest of this reservation did not get, or null. */
-    getGuestMail: (id: string) => request<{ failed: FailedGuestMail | null }>(`/api/admin/reservations/${id}/mail`),
+    getGuestMail: (id: string) => request<{ failed: FailedGuestMail | null; text: SentGuestText | null }>(`/api/admin/reservations/${id}/mail`),
     resendGuestMail: (id: string) =>
       request<{ state: "sent" | "waiting" | "failed" | "skipped" }>(`/api/admin/reservations/${id}/mail`, { method: "POST" }),
     /** The guest with exactly this e-mail address, if there is one. */

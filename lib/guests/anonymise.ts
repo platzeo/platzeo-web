@@ -55,6 +55,7 @@ import {
   isPlaceholderEmail,
 } from "@/lib/guest-placeholder";
 import { detachGuestReservations } from "@/lib/reservation-change";
+import { releaseCredit } from "@/lib/sms/credits";
 import { entriesOfDeletedBookings } from "./deleted-bookings";
 import { mergedInto } from "./merge";
 import { signupsOfGuest } from "./signups";
@@ -194,19 +195,24 @@ export async function anonymiseGuest(
   // entry with the guest's name, and this waits for it. The mail about a
   // booking that is deleted has the name and the address in itself.
   const mailed = [...reservationIds, ...cardIds, ...bookingIds, ...signupIds, ...waitlistIds];
-  await tx.delete(guestMailOutbox).where(
-    and(
-      eq(guestMailOutbox.restaurantId, restaurantId),
-      eq(guestMailOutbox.status, "pending"),
-      or(
-        mailed.length > 0 ? inArray(guestMailOutbox.entityId, mailed) : undefined,
-        inArray(sql`${guestMailOutbox.payload} #>> '{snapshot,guestId}'`, guestIds),
-        isPlaceholderEmail(guest.email)
-          ? undefined
-          : sql`lower(${guestMailOutbox.payload} #>> '{snapshot,email}') = ${guest.email.toLowerCase()}`,
+  const unsent = await tx
+    .delete(guestMailOutbox)
+    .where(
+      and(
+        eq(guestMailOutbox.restaurantId, restaurantId),
+        eq(guestMailOutbox.status, "pending"),
+        or(
+          mailed.length > 0 ? inArray(guestMailOutbox.entityId, mailed) : undefined,
+          inArray(sql`${guestMailOutbox.payload} #>> '{snapshot,guestId}'`, guestIds),
+          isPlaceholderEmail(guest.email)
+            ? undefined
+            : sql`lower(${guestMailOutbox.payload} #>> '{snapshot,email}') = ${guest.email.toLowerCase()}`,
+        ),
       ),
-    ),
-  );
+    )
+    .returning({ id: guestMailOutbox.id, channel: guestMailOutbox.channel });
+  // A text between two attempts holds a credit.
+  for (const row of unsent) if (row.channel === "sms") await releaseCredit(tx, row.id);
 
   // ── Audit log ──────────────────────────────────────────────────
   // Entries about this guest name them ("A. Müller, 12.10. 19:00 Uhr").

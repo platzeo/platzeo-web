@@ -43,12 +43,14 @@ import {
   restaurants,
   reviewMailSettings,
   shifts,
+  smsSettings,
   tables,
   tags,
   waitlistEntries,
 } from "@/lib/db/schema";
 import { DEFAULT_TIMEZONE } from "@/lib/dates";
 import { displayEmail } from "@/lib/guest-placeholder";
+import { smsConfigured } from "@/lib/sms/seven";
 import { germanDateTime } from "@/app/api/admin/guests/_lib/export-format";
 import { csvText } from "./csv";
 import { reservationRows } from "./reservations-csv";
@@ -93,6 +95,7 @@ export async function loadRestaurantExport(restaurantId: string) {
     changeRequestRows,
     textRows,
     reviewRows,
+    smsRows,
   ] = await Promise.all([
     db.select().from(areas).where(eq(areas.restaurantId, rid)).orderBy(asc(areas.name)),
     db.select().from(tags).where(eq(tags.restaurantId, rid)).orderBy(asc(tags.name)),
@@ -114,6 +117,7 @@ export async function loadRestaurantExport(restaurantId: string) {
     db.select().from(reservationChangeRequests).where(eq(reservationChangeRequests.restaurantId, rid)),
     db.select().from(guestMailTexts).where(eq(guestMailTexts.restaurantId, rid)),
     db.select().from(reviewMailSettings).where(eq(reviewMailSettings.restaurantId, rid)),
+    smsConfigured() ? db.select().from(smsSettings).where(eq(smsSettings.restaurantId, rid)) : null,
   ]);
 
   const programIds = programRows.map((p) => p.id);
@@ -163,6 +167,7 @@ export async function loadRestaurantExport(restaurantId: string) {
     transactions: transactionRows,
     guestTexts: textRows,
     reviewSettings: reviewRows,
+    smsSettings: smsRows,
   };
 }
 
@@ -233,6 +238,7 @@ export function restaurantExportFiles(
         schliesstage: clean(data.closures),
         texteAnGaeste: clean(data.guestTexts),
         bewertungen: clean(data.reviewSettings),
+        ...(data.smsSettings ? { sms: clean(data.smsSettings) } : {}),
         treueprogramm: clean(data.programs),
         praemien: clean(data.rewards),
         veranstaltungen: clean(data.events),

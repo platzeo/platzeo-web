@@ -235,6 +235,7 @@ export async function offerTable(
         source: "online",
         lang: entry.lang,
         reviewNotice: entry.reviewNotice,
+        phone: phone || null,
       })
       .returning();
     const [offered] = await tx

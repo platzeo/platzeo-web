@@ -11,7 +11,7 @@
  * cached for ten minutes.
  */
 import type Stripe from "stripe";
-import { LOYALTY_ADDON, PLAN_LIST, RESERVATION_PACK, isPlanId, type PlanId } from "./plans";
+import { LOYALTY_ADDON, PLAN_LIST, RESERVATION_PACK, SMS_PACK, isPlanId, type PlanId } from "./plans";
 
 export type PriceRole =
   | { kind: "plan"; plan: PlanId }
@@ -32,6 +32,7 @@ const PRICE_SOURCES: { lookupKey: string; env: string; role: PriceRole }[] = [
   })),
   { lookupKey: LOYALTY_ADDON.lookupKey, env: LOYALTY_ADDON.priceEnv, role: { kind: "addon", addon: "loyalty" } },
   { lookupKey: RESERVATION_PACK.lookupKey, env: RESERVATION_PACK.priceEnv, role: { kind: "pack" } },
+  { lookupKey: SMS_PACK.lookupKey, env: SMS_PACK.priceEnv, role: { kind: "pack" } },
 ];
 
 export const ALL_LOOKUP_KEYS = PRICE_SOURCES.map((s) => s.lookupKey);

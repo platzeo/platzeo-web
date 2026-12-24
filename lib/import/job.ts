@@ -462,6 +462,7 @@ async function importBatch(
       occasion: r.occasion,
       notes: r.notes,
       source: "phone" as const,
+      phone: guest.phone || null,
       reminderSentAt: zonedDateTime(addDaysStr(r.date, -1), r.time),
       createdAt: now,
       updatedAt: now,

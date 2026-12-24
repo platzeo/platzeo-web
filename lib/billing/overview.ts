@@ -8,7 +8,8 @@ import { organisations, restaurants } from "@/lib/db/schema";
 import { stripeConfigured } from "@/lib/stripe";
 import { listCreditLedger } from "./credits";
 import { countsAgainstPlan, loyaltyAccess, tenantAccess } from "./gate";
-import { LOYALTY_ADDON, PLAN_LIST, RESERVATION_PACK } from "./plans";
+import { LOYALTY_ADDON, PLAN_LIST, RESERVATION_PACK, SMS_PACK } from "./plans";
+import { smsConfigured } from "@/lib/sms/seven";
 import { countReservationsInPeriod, loadUsage, quotaStatus } from "./quota";
 import { resolveBillingState } from "./state";
 import { billingPeriodFor, billingPeriodResetAt } from "./time";
@@ -73,6 +74,7 @@ export async function billingOverview(orgId: string, now: Date = new Date()) {
       name: organisations.name,
       billingEmail: organisations.billingEmail,
       keep: organisations.pendingKeepRestaurants,
+      smsCredits: organisations.smsCredits,
     })
     .from(organisations)
     .where(eq(organisations.id, orgId))
@@ -145,6 +147,14 @@ export async function billingOverview(orgId: string, now: Date = new Date()) {
       balance: state.packCredits,
       ledger: await listCreditLedger(orgId, 50),
     },
+    /** Text messages; null where Platzeo sends none. */
+    sms: smsConfigured()
+      ? {
+          balance: org?.smsCredits ?? 0,
+          ledger: await listCreditLedger(orgId, 50, "sms"),
+          pack: { size: SMS_PACK.size, priceCents: SMS_PACK.priceCents, maxQuantity: SMS_PACK.maxQuantity },
+        }
+      : null,
     catalogue: {
       plans: PLAN_LIST.map((p) => ({
         id: p.id,

@@ -102,6 +102,8 @@ export interface BillingMailContext {
   grace?: number;
   graceLeft?: number;
   credits?: number;
+  /** What the credits buy; reservations when left out. */
+  creditUnit?: "reservation" | "sms";
   /** Packs or reservations bought, amounts and the like. */
   amount?: string;
   count?: number;
@@ -298,7 +300,29 @@ export const BILLING_MAILS = {
     ],
     button: { label: "Paket kaufen oder Tarif ändern", url: c.billingUrl },
   }),
-  pack_purchased: (c) => ({
+  sms_limit: (c) => ({
+    subject: `Ungewöhnlich viele SMS bei ${c.restaurantNames?.[0]}`,
+    title: "Heute gehen keine weiteren SMS hinaus",
+    paragraphs: [
+      `${c.restaurantNames?.[0]} hat heute ${c.count} SMS verschickt. Das ist mehr, als bei Ihrer Platzzahl zu erwarten ist. Damit niemand mit falschen Reservierungen Ihr Guthaben aufbraucht, gehen bis morgen nur noch E-Mails hinaus.`,
+      "Bitte sehen Sie sich die Reservierungen von heute an. Wenn alles stimmt, schreiben Sie uns an support@platzeo.de.",
+    ],
+  }),
+  sms_empty: (c) => ({
+    subject: "Ihr SMS-Guthaben ist aufgebraucht",
+    title: "Ihr SMS-Guthaben ist aufgebraucht",
+    paragraphs: [
+      `${c.orgName} hat kein SMS-Guthaben mehr. Ihre Gäste erhalten die E-Mails wie immer, aber keine SMS. Wer nur eine Telefonnummer angegeben hat, erhält keine Nachricht.`,
+    ],
+    button: { label: "SMS nachkaufen", url: `${c.billingUrl}#sms` },
+  }),
+  pack_purchased: (c) => c.creditUnit === "sms" ? ({
+    subject: `${c.count} SMS gutgeschrieben`,
+    title: "Ihr SMS-Guthaben wurde aufgeladen",
+    paragraphs: [`vielen Dank für Ihren Kauf. ${c.count} SMS wurden ${c.orgName} gutgeschrieben. Das Guthaben verfällt nicht.`],
+    facts: [["Guthaben", `${c.credits} SMS`]],
+    button: { label: "Abrechnung öffnen", url: c.billingUrl },
+  }) : ({
     subject: `${c.count} zusätzliche Reservierungen gutgeschrieben`,
     title: "Ihr Guthaben wurde aufgeladen",
     paragraphs: [
@@ -309,12 +333,12 @@ export const BILLING_MAILS = {
     button: { label: "Abrechnung öffnen", url: c.billingUrl },
   }),
   dispute_won: (c) => ({
-    subject: "Reservierungen wieder gutgeschrieben",
+    subject: c.creditUnit === "sms" ? "SMS wieder gutgeschrieben" : "Reservierungen wieder gutgeschrieben",
     title: "Ihr Guthaben wurde wieder aufgeladen",
     paragraphs: [
-      `die Anfechtung Ihrer Zahlung ist abgeschlossen und die Zahlung bleibt bestehen, deshalb haben wir ${c.orgName} ${c.count === 1 ? "eine Reservierung" : `${c.count} Reservierungen`} wieder gutgeschrieben.`,
+      `die Anfechtung Ihrer Zahlung ist abgeschlossen und die Zahlung bleibt bestehen, deshalb haben wir ${c.orgName} ${c.creditUnit === "sms" ? `${c.count} SMS` : c.count === 1 ? "eine Reservierung" : `${c.count} Reservierungen`} wieder gutgeschrieben.`,
     ],
-    facts: [["Guthaben", `${c.credits} Reservierungen`]],
+    facts: [["Guthaben", `${c.credits} ${c.creditUnit === "sms" ? "SMS" : "Reservierungen"}`]],
     button: { label: "Abrechnung öffnen", url: c.billingUrl },
   }),
 

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { LOYALTY_ADDON, LOYALTY_REDEEM_GRACE_DAYS } from "@/lib/billing/plans";
+import { LOYALTY_ADDON, LOYALTY_REDEEM_GRACE_DAYS, type CreditUnit } from "@/lib/billing/plans";
 import {
   STRIPE_UNAVAILABLE_NOTE,
   formatAmount,
@@ -34,6 +34,128 @@ const cell = "px-2 py-2 text-sm text-[var(--color-on-surface)] sm:px-3";
 
 const LEDGER_PREVIEW = 6;
 
+/** How many packs, and on to the payment. */
+function BuyPacks({
+  pack,
+  noun,
+  path,
+}: {
+  pack: BillingOverviewPayload["catalogue"]["pack"];
+  /** What a pack holds, "Reservierungen". */
+  noun: string;
+  path: string;
+}) {
+  const [quantity, setQuantity] = useState(1);
+  const buy = useBillingAction();
+  return (
+    <>
+      <div className="mt-4 flex flex-wrap items-end gap-3">
+        <label className="min-w-0 max-w-full text-sm text-[var(--color-on-surface)]">
+          <span className="block text-xs text-[var(--color-on-surface-variant)]">Anzahl</span>
+          <select
+            className="mt-1 h-10 max-w-full rounded-md bg-[var(--color-surface-container-low)] px-3 text-sm text-[var(--color-on-surface)] pointer-coarse:h-11 pointer-coarse:text-base"
+            value={quantity}
+            onChange={(e) => setQuantity(Number(e.target.value))}
+            disabled={buy.pending}
+          >
+            {Array.from({ length: pack.maxQuantity }, (_, i) => i + 1).map((n) => (
+              <option key={n} value={n}>
+                {n} {n === 1 ? "Paket" : "Pakete"}: {n * pack.size} {noun}, {grossAmount(n * pack.priceCents)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <Button
+          variant="secondary"
+          disabled={buy.pending}
+          onClick={() =>
+            buy.run(async () => {
+              const { url } = await billingRequest<{ url: string }>(path, { json: { quantity } });
+              window.location.assign(url);
+              await new Promise(() => undefined);
+            })
+          }
+        >
+          {buy.pending ? "Einen Moment …" : "Weiter zur Zahlung"}
+        </Button>
+      </div>
+      <InlineError message={buy.error} />
+    </>
+  );
+}
+
+/** What was bought and used, the newest first. */
+function Ledger({ rows: ledger, unit }: { rows: BillingOverviewPayload["credits"]["ledger"]; unit?: CreditUnit }) {
+  const [showAll, setShowAll] = useState(false);
+  const rows = showAll ? ledger : ledger.slice(0, LEDGER_PREVIEW);
+  if (ledger.length === 0) return null;
+  return (
+    <div className="mt-6">
+      <h3 className="text-sm font-medium text-[var(--color-on-surface)]">Käufe und Verbrauch</h3>
+      <div className="mt-2 overflow-x-auto">
+        <table className="w-full min-w-[20rem] border-collapse">
+          <thead>
+            <tr>
+              <th scope="col" className={cellHead}>Datum</th>
+              <th scope="col" className={cellHead}>Vorgang</th>
+              <th scope="col" className={`${cellHead} text-right`}>Änderung</th>
+              <th scope="col" className={`${cellHead} text-right`}>Guthaben</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.id} className="odd:bg-[var(--color-surface-container-low)]">
+                <td className={`${cell} whitespace-nowrap`}>{formatDate(row.createdAt)}</td>
+                <td className={cell}>
+                  {ledgerReasonLabel(row.reason, row.delta, unit)}
+                  {row.reason === "admin" && row.note ? `: ${row.note}` : ""}
+                </td>
+                <td className={`${cell} text-right tabular-nums`}>{ledgerDeltaText(row.delta)}</td>
+                <td className={`${cell} text-right tabular-nums`}>{row.balanceAfter}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {ledger.length > LEDGER_PREVIEW && (
+        <button
+          type="button"
+          onClick={() => setShowAll((v) => !v)}
+          className="mt-2 min-h-11 cursor-pointer text-sm text-[var(--color-primary)] hover:underline"
+        >
+          {showAll ? "Weniger anzeigen" : `Alle ${ledger.length} Einträge anzeigen`}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Text messages to guests (lib/sms). Not shown where Platzeo sends none. */
+export function SmsSection({ overview: o, canManage }: { overview: BillingOverviewPayload; canManage: boolean }) {
+  if (!o.sms) return null;
+  const { balance, ledger, pack } = o.sms;
+  const canBuy = o.exempt || (o.subscription.exists && (o.status === "active" || o.status === "past_due"));
+  if (!canManage && balance === 0 && ledger.length === 0) return null;
+  return (
+    <Section id="sms" title="SMS an Gäste">
+      <p className="text-sm text-[var(--color-on-surface)]">
+        Guthaben: <span className="font-display text-base font-semibold">{balance}</span> SMS
+      </p>
+      <Muted className="mt-2">
+        Ein Paket enthält {pack.size} SMS und kostet {grossAmount(pack.priceCents)}, einmalig. Das Guthaben verfällt nicht. Welche
+        Nachrichten als SMS hinausgehen, legen Sie in den Einstellungen unter „Nachrichten an Gäste“ fest.
+      </Muted>
+      {canManage &&
+        (canBuy ? (
+          <BuyPacks pack={pack} noun="SMS" path="/api/billing/sms-pack" />
+        ) : (
+          <Muted className="mt-3">Pakete können Sie kaufen, sobald ein Abonnement läuft.</Muted>
+        ))}
+      <Ledger rows={ledger} unit="sms" />
+    </Section>
+  );
+}
+
 export function PacksSection({
   overview: o,
   canManage,
@@ -42,10 +164,6 @@ export function PacksSection({
   canManage: boolean;
 }) {
   const pack = o.catalogue.pack;
-  const [quantity, setQuantity] = useState(1);
-  const [showAll, setShowAll] = useState(false);
-  const buy = useBillingAction();
-
   const unlimited = o.plan.reservationQuota == null;
   const live = o.subscription.exists && (o.status === "active" || o.status === "past_due");
   const canBuy = canManage && !o.exempt && live && !unlimited;
@@ -58,7 +176,6 @@ export function PacksSection({
         : null;
 
   const ledger = o.credits.ledger;
-  const rows = showAll ? ledger : ledger.slice(0, LEDGER_PREVIEW);
   // Nothing to buy and nothing to show: no subscription yet, a plan without a
   // limit, an exempt account or a reader, each without any credits.
   if (!canBuy && o.credits.balance === 0 && ledger.length === 0) return null;
@@ -83,85 +200,11 @@ export function PacksSection({
       </Muted>
 
       {canBuy ? (
-        <div className="mt-4 flex flex-wrap items-end gap-3">
-          <label className="min-w-0 max-w-full text-sm text-[var(--color-on-surface)]">
-            <span className="block text-xs text-[var(--color-on-surface-variant)]">Anzahl</span>
-            <select
-              className="mt-1 h-10 max-w-full rounded-md bg-[var(--color-surface-container-low)] px-3 text-sm text-[var(--color-on-surface)] pointer-coarse:h-11 pointer-coarse:text-base"
-              value={quantity}
-              onChange={(e) => setQuantity(Number(e.target.value))}
-              disabled={buy.pending}
-            >
-              {Array.from({ length: pack.maxQuantity }, (_, i) => i + 1).map((n) => (
-                <option key={n} value={n}>
-                  {n} {n === 1 ? "Paket" : "Pakete"}: {n * pack.size} Reservierungen,{" "}
-                  {grossAmount(n * pack.priceCents)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <Button
-            variant="secondary"
-            disabled={buy.pending}
-            onClick={() =>
-              buy.run(async () => {
-                const { url } = await billingRequest<{ url: string }>("/api/billing/pack", {
-                  json: { quantity },
-                });
-                window.location.assign(url);
-                await new Promise(() => undefined);
-              })
-            }
-          >
-            {buy.pending ? "Einen Moment …" : "Weiter zur Zahlung"}
-          </Button>
-        </div>
+        <BuyPacks pack={pack} noun="Reservierungen" path="/api/billing/pack" />
       ) : (
         canManage && whyNot && <Muted className="mt-3">{whyNot}</Muted>
       )}
-      <InlineError message={buy.error} />
-
-      {ledger.length > 0 && (
-        <div className="mt-6">
-          <h3 className="text-sm font-medium text-[var(--color-on-surface)]">Käufe und Verbrauch</h3>
-          <div className="mt-2 overflow-x-auto">
-            <table className="w-full min-w-[20rem] border-collapse">
-              <thead>
-                <tr>
-                  <th scope="col" className={cellHead}>Datum</th>
-                  <th scope="col" className={cellHead}>Vorgang</th>
-                  <th scope="col" className={`${cellHead} text-right`}>Änderung</th>
-                  <th scope="col" className={`${cellHead} text-right`}>Guthaben</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => (
-                  <tr key={row.id} className="odd:bg-[var(--color-surface-container-low)]">
-                    <td className={`${cell} whitespace-nowrap`}>{formatDate(row.createdAt)}</td>
-                    <td className={cell}>
-                      {ledgerReasonLabel(row.reason, row.delta)}
-                      {row.reason === "admin" && row.note ? `: ${row.note}` : ""}
-                    </td>
-                    <td className={`${cell} text-right tabular-nums`}>
-                      {ledgerDeltaText(row.delta)}
-                    </td>
-                    <td className={`${cell} text-right tabular-nums`}>{row.balanceAfter}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {ledger.length > LEDGER_PREVIEW && (
-            <button
-              type="button"
-              onClick={() => setShowAll((v) => !v)}
-              className="mt-2 min-h-11 cursor-pointer text-sm text-[var(--color-primary)] hover:underline"
-            >
-              {showAll ? "Weniger anzeigen" : `Alle ${ledger.length} Einträge anzeigen`}
-            </button>
-          )}
-        </div>
-      )}
+      <Ledger rows={ledger} />
     </Section>
   );
 }

@@ -139,6 +139,31 @@ export const RESERVATION_PACK = {
   priceEnv: "STRIPE_PRICE_PACK_RESERVATIONS",
 } as const;
 
+/**
+ * Text messages (lib/sms). One credit is one message of 160 characters.
+ * seven.io charges 7.5 cents net for one to Germany and Austria (December
+ * 2026); this price has 12.6 cents net in it.
+ */
+export const SMS_PACK = {
+  id: "sms_100",
+  name: "100 SMS",
+  size: 100,
+  priceEur: 15,
+  priceCents: 1500,
+  maxQuantity: 10,
+  lookupKey: "pack_sms_100",
+  priceEnv: "STRIPE_PRICE_PACK_SMS",
+} as const;
+
+/** What a credit of the ledger buys. */
+export type CreditUnit = "reservation" | "sms";
+export const PACK_OF = { reservation: RESERVATION_PACK, sms: SMS_PACK } as const;
+/** `metadata.kind` of the payment for a pack. */
+export const PACK_PAYMENT_KIND = { reservation: "pack", sms: "sms_pack" } as const;
+export function packUnitOf(kind: string | null | undefined): CreditUnit | null {
+  return kind === PACK_PAYMENT_KIND.reservation ? "reservation" : kind === PACK_PAYMENT_KIND.sms ? "sms" : null;
+}
+
 // ── VAT and support ──────────────────────────────────────────────────
 
 /**

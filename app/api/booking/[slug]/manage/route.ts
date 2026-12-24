@@ -465,7 +465,7 @@ export async function POST(
     patch: (current) =>
       cancelRefusal({ status: current.status, startsAt: reservationStart(current) }, now) ? null : { status: "cancelled" },
     also: async (tx, { after }) => {
-      await queueReservationMail(tx, "reservation.cancelled", after, { moment: after.updatedAt });
+      await queueReservationMail(tx, "reservation.cancelled", after, { moment: after.updatedAt, noText: true });
     },
   });
   if (!result.ok) {

@@ -14,7 +14,7 @@ import { creditLedger, organisations } from "@/lib/db/schema";
 import { recordPackCredits } from "@/lib/events/billing";
 import { changeCredits, findPackPurchase, type CreditReason } from "./credits";
 import { PermanentBillingError } from "./errors";
-import { RESERVATION_PACK } from "./plans";
+import { PACK_OF, packUnitOf, type CreditUnit } from "./plans";
 import type { Tx } from "./state";
 import { PLATFORM_ACCOUNT, done, ignored, settleWaitingEvents, type Handled } from "./stripe-events";
 import { notePayment, refundedCents, setCalledBack, type StripePayment } from "./stripe-payments";
@@ -28,7 +28,11 @@ function creditsForRefund(purchased: number, amount: number, refunded: number): 
   return Math.min(purchased, Math.floor((purchased * refunded) / amount));
 }
 
+/** How a summary names `n` credits. */
+const creditNoun = (unit: CreditUnit) => (unit === "sms" ? "SMS" : "Reservierungen");
+
 interface Settled {
+  unit: CreditUnit;
   orgId: string;
   orgName: string | null;
   /** What the balance changed by now. */
@@ -65,12 +69,14 @@ async function settlePack(
     .from(organisations)
     .where(eq(organisations.id, orgId))
     .for("update");
-  const settled: Settled = { orgId, orgName: org?.name ?? null, net: 0, balance: null };
+  const { unit } = purchase;
+  const pack = PACK_OF[unit];
+  const settled: Settled = { unit, orgId, orgName: org?.name ?? null, net: 0, balance: null };
 
   const purchased = purchase.delta;
   // Refund and dispute events do not say what the whole charge was. Packs
   // have one price and no discount, so the credits say it.
-  const amount = payment.amount ?? (purchased / RESERVATION_PACK.size) * RESERVATION_PACK.priceCents;
+  const amount = payment.amount ?? (purchased / pack.size) * pack.priceCents;
   const refunded = refundedCents(payment);
   const open = Object.values(payment.disputes).find((d) => !d.over);
   const target = open ? purchased : creditsForRefund(purchased, amount, refunded);
@@ -78,7 +84,7 @@ async function settlePack(
   await setCalledBack(tx, payment, target);
 
   const book = async (delta: number, reason: keyof typeof SUMMARIES, note: string | null) => {
-    const change = await changeCredits(tx, { orgId, delta, reason, stripePaymentIntent: paymentIntentId, note });
+    const change = await changeCredits(tx, { orgId, delta, reason, unit, stripePaymentIntent: paymentIntentId, note });
     settled.net = change.delta;
     settled.balance = change.balance;
     await recordPackCredits(
@@ -87,6 +93,7 @@ async function settlePack(
         action: "billing.credits.changed",
         orgId,
         orgName: settled.orgName,
+        unit,
         before: change.balance - change.delta,
         after: change.balance,
         summary: SUMMARIES[reason],
@@ -138,12 +145,14 @@ export async function handlePackPurchase(
 ): Promise<Handled> {
   const paid = session.payment_status === "paid" || session.payment_status === "no_payment_required";
   if (!paid) return ignored("pack payment pending (asynchronous payment method)");
+  const unit = packUnitOf(session.metadata?.kind) ?? "reservation";
+  const pack = PACK_OF[unit];
   let quantity = Number.parseInt(session.metadata?.quantity ?? "1", 10);
   if (!Number.isInteger(quantity) || quantity < 1) quantity = 1;
-  quantity = Math.min(quantity, RESERVATION_PACK.maxQuantity);
+  quantity = Math.min(quantity, pack.maxQuantity);
   if (typeof session.amount_subtotal === "number") {
     // Never credit more packs than were paid for.
-    quantity = Math.min(quantity, Math.floor(session.amount_subtotal / RESERVATION_PACK.priceCents));
+    quantity = Math.min(quantity, Math.floor(session.amount_subtotal / pack.priceCents));
   }
   if (quantity < 1) return ignored("pack payment below the price of one pack");
 
@@ -160,14 +169,15 @@ export async function handlePackPurchase(
     .for("update");
   if (!org) throw new PermanentBillingError(`organisation ${orgId} of checkout session ${session.id} not found`);
 
-  const credits = quantity * RESERVATION_PACK.size;
+  const credits = quantity * pack.size;
   const change = await changeCredits(tx, {
     orgId: org.id,
     delta: credits,
     reason: "purchase",
+    unit,
     stripeRef: session.id,
     stripePaymentIntent: paymentIntentId,
-    note: `${quantity} × ${RESERVATION_PACK.name}`,
+    note: `${quantity} × ${pack.name}`,
   });
   if (!change.applied) return done([], "pack already credited");
   await recordPackCredits(
@@ -176,9 +186,10 @@ export async function handlePackPurchase(
       action: "billing.pack.purchased",
       orgId: org.id,
       orgName: org.name,
+      unit,
       before: change.balance - change.delta,
       after: change.balance,
-      summary: `Reservierungspaket gekauft: ${credits} Reservierungen gutgeschrieben`,
+      summary: `${unit === "sms" ? "SMS-Paket" : "Reservierungspaket"} gekauft: ${credits} ${creditNoun(unit)} gutgeschrieben`,
     },
     tx,
   );
@@ -200,7 +211,7 @@ export async function handlePackPurchase(
       orgId: org.id,
       kind: "pack_purchased",
       key: session.id,
-      ctx: { count: left, credits: taken?.balance ?? change.balance },
+      ctx: { creditUnit: unit, count: left, credits: taken?.balance ?? change.balance },
     },
   ]);
 }
@@ -220,12 +231,12 @@ export async function handleRefund(tx: Tx, charge: Stripe.Charge): Promise<Handl
   const nothing = ignored("refund of a payment that bought no pack");
   // The pack checkout marks its payments. A refund without the mark, of a
   // subscription for example, needs nobody's attention.
-  if (charge.metadata?.kind !== "pack") return nothing;
+  if (!packUnitOf(charge.metadata?.kind)) return nothing;
   return {
     ...nothing,
     waiting: {
       key: paymentIntentId,
-      overdue: `Zu dieser Erstattung fehlt der Paketkauf (Zahlung ${paymentIntentId}). Es wurden keine Reservierungen abgezogen.`,
+      overdue: `Zu dieser Erstattung fehlt der Paketkauf (Zahlung ${paymentIntentId}). Es wurde kein Guthaben abgezogen.`,
     },
   };
 }
@@ -305,7 +316,7 @@ export async function handleDispute(tx: Tx, dispute: Stripe.Dispute): Promise<Ha
       key: dispute.id,
       ctx: {
         orgName: taken.orgName ?? undefined,
-        detail: `Dispute ${dispute.id} für einen Paketkauf, ${dispute.amount} ${dispute.currency}. ${-taken.net} Reservierungen wurden aus dem Guthaben entfernt.`,
+        detail: `Dispute ${dispute.id} für einen Paketkauf, ${dispute.amount} ${dispute.currency}. ${-taken.net} ${creditNoun(taken.unit)} wurden aus dem Guthaben entfernt.`,
       },
     },
   ]);
@@ -335,7 +346,7 @@ export async function handleDisputeStatus(tx: Tx, dispute: Stripe.Dispute): Prom
       orgId: settled.orgId,
       kind: "dispute_won",
       key: dispute.id,
-      ctx: { count: settled.net, credits: settled.balance ?? 0 },
+      ctx: { creditUnit: settled.unit, count: settled.net, credits: settled.balance ?? 0 },
     },
   ]);
 }

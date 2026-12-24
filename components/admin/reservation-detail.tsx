@@ -596,7 +596,7 @@ export function ReservationDetail() {
 
           {mode === "view" ? (
             <>
-              {hasMail && reservation.source !== "walkin" && reservation.date >= today && (
+              {reservation.source !== "walkin" && reservation.date >= today && (
                 <GuestMailFailure
                   key={reservation.id}
                   reservationId={reservation.id}

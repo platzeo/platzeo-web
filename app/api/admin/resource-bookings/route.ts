@@ -30,6 +30,7 @@ import {
   hasMailAddress,
   noUnitFree,
 } from "@/lib/resource-admin";
+import { reservationsFollowPhone } from "@/lib/reservation-change";
 import { computeResourcePriceCents } from "@/lib/resource-pricing";
 import { matchesSearch, parseSearch } from "@/lib/search";
 import { inHouseBlock, loadHouseBlocks } from "@/lib/resource-event-blocks";
@@ -394,7 +395,10 @@ export async function POST(request: NextRequest) {
           .set({ phone: givenPhone, updatedAt: new Date() })
           .where(and(eq(guests.id, guest.id), eq(guests.restaurantId, restaurantId)))
           .returning();
-        if (withPhone) guest = withPhone;
+        if (withPhone) {
+          guest = withPhone;
+          await reservationsFollowPhone(tx, withPhone);
+        }
       }
 
       const [booking] = await tx

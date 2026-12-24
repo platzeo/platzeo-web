@@ -143,6 +143,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           source: "online",
           lang: formLang,
           reviewNotice: input.reviewNotice,
+          phone: phone || null,
         })
         .returning();
       if (needsVerification) {

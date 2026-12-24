@@ -20,11 +20,15 @@ import {
   guests,
   resourceBookings,
   resources,
+  restaurants,
   type reservations,
   type waitlistEntries,
 } from "@/lib/db/schema";
 import { dateStrInTz, timeStrInTz, zonedDateTime } from "@/lib/dates";
 import { isPlaceholderEmail } from "@/lib/guest-placeholder";
+import { mobileNumber, wantsText } from "@/lib/sms/rules";
+import { loadSmsSettings } from "@/lib/sms/settings";
+import { smsConfigured } from "@/lib/sms/seven";
 import { EVENTS_CHANNEL, type NotifyPayload } from "../channel";
 import { listenForQueues } from "../wake";
 import { CONFIRM_WITHIN_MS, LINK_GIVEN_UP_AFTER_MS, givenUpAt, guestMailKey, type GuestMailKind } from "./guest-kinds";
@@ -36,6 +40,10 @@ type Reservation = typeof reservations.$inferSelect;
 
 export type GuestMailRequest = {
   kind: GuestMailKind;
+  /** A text is a row of its own, sent by the same worker (lib/sms/build.ts). */
+  channel?: "mail" | "sms";
+  /** Given up then, when that is earlier than for the mail. */
+  notAfter?: Date;
   restaurantId: string | null;
   /** The reservation, sign-up, activity booking, card or account. */
   entityId: string | null;
@@ -60,17 +68,21 @@ export async function queueGuestMail(conn: DbOrTx, request: GuestMailRequest, ab
   const visit = request.visit ?? null;
   const named = about ?? (visit ? visitKey(visit) : null);
   const moment = request.moment instanceof Date ? request.moment.getTime().toString(36) : request.moment;
+  const channel = request.channel ?? "mail";
+  const givenUp = givenUpAt(request.kind, visit, now);
+  const key = guestMailKey(request.kind, request.entityId ?? "", named, moment);
   const [row] = await conn
     .insert(guestMailOutbox)
     .values({
       restaurantId: request.restaurantId,
       kind: request.kind,
+      channel,
       entityId: request.entityId,
       about: named,
-      dedupeKey: guestMailKey(request.kind, request.entityId ?? "", named, moment),
+      dedupeKey: channel === "sms" ? `sms:${key}` : key,
       payload: request.payload ?? {},
       nextAttemptAt: now,
-      expiresAt: givenUpAt(request.kind, visit, now),
+      expiresAt: request.notAfter && request.notAfter < givenUp ? request.notAfter : givenUp,
       createdAt: now,
     })
     .onConflictDoNothing({ target: guestMailOutbox.dedupeKey })
@@ -85,7 +97,7 @@ export async function queueGuestMail(conn: DbOrTx, request: GuestMailRequest, ab
       UPDATE guest_mail_outbox SET next_attempt_at = ${now.toISOString()}::timestamptz
       WHERE id IN (
         SELECT id FROM guest_mail_outbox
-        WHERE entity_id = ${request.entityId} AND status = 'pending' AND id < ${row.id}
+        WHERE entity_id = ${request.entityId} AND channel = ${channel} AND status = 'pending' AND id < ${row.id}
           AND next_attempt_at > ${now.toISOString()}::timestamptz
         FOR UPDATE SKIP LOCKED
       )
@@ -112,17 +124,20 @@ export type ReservationMailOptions = {
   lang?: string | null;
   /** Send it although the guest got the same mail before. */
   again?: boolean;
+  /** No text next to the mail: the guest did this themselves a moment ago. */
+  noText?: boolean;
   now?: Date;
 };
 
-export function queueReservationMail(
+/** The mail, and next to it the text where the restaurant sends one. The id is the mail's. */
+export async function queueReservationMail(
   conn: DbOrTx,
   kind: GuestMailKind,
-  reservation: Pick<Reservation, "id" | "restaurantId" | "date" | "time">,
+  reservation: Pick<Reservation, "id" | "restaurantId" | "phone" | "date" | "time">,
   options: ReservationMailOptions = {},
 ): Promise<number | null> {
   const { previous, byGuest, ending, lang, again } = options;
-  return queueGuestMail(
+  const id = await queueGuestMail(
     conn,
     {
       kind,
@@ -138,6 +153,49 @@ export function queueReservationMail(
         ...(again ? { again: true } : {}),
       },
       now: options.now,
+    },
+    reservationKey(reservation),
+  );
+  if (id !== null && !again && !byGuest && !options.noText) await queueReservationText(conn, kind, reservation, options);
+  return id;
+}
+
+/** A text that is late by half a day helps nobody. */
+const TEXT_GIVEN_UP_AFTER_MS = 12 * 3_600_000;
+
+/**
+ * Queue the text for a message, when the restaurant sends it as one and the
+ * reservation has a mobile number we write to (lib/sms/rules.ts). Called on
+ * its own for a guest without an e-mail address.
+ */
+export async function queueReservationText(
+  conn: DbOrTx,
+  kind: GuestMailKind,
+  reservation: Pick<Reservation, "id" | "restaurantId" | "phone" | "date" | "time">,
+  options: Pick<ReservationMailOptions, "moment" | "previous" | "now"> = {},
+): Promise<number | null> {
+  if (!smsConfigured()) return null;
+  const now = options.now ?? new Date();
+  const visit = zonedDateTime(reservation.date, reservation.time.slice(0, 5));
+  if (visit <= now || !wantsText(await loadSmsSettings(reservation.restaurantId, conn), kind, reservation.date, now)) return null;
+  const [house] = await conn
+    .select({ country: restaurants.country })
+    .from(restaurants)
+    .where(eq(restaurants.id, reservation.restaurantId))
+    .limit(1);
+  if (!mobileNumber(reservation.phone, house?.country)) return null;
+  return queueGuestMail(
+    conn,
+    {
+      kind,
+      channel: "sms",
+      restaurantId: reservation.restaurantId,
+      entityId: reservation.id,
+      visit,
+      notAfter: new Date(Math.min(visit.getTime(), now.getTime() + TEXT_GIVEN_UP_AFTER_MS)),
+      moment: options.moment,
+      payload: options.previous ? { previous: reservationKey(options.previous) } : {},
+      now,
     },
     reservationKey(reservation),
   );
@@ -200,7 +258,11 @@ export async function queueMailForChange(
   const kind = guestMailForChange(before, after);
   if (!kind || after.source === "walkin") return null;
   const [guest] = await tx.select({ email: guests.email }).from(guests).where(eq(guests.id, after.guestId)).limit(1);
-  if (!guest || isPlaceholderEmail(guest.email)) return null;
+  if (!guest) return null;
+  if (isPlaceholderEmail(guest.email)) {
+    await queueReservationText(tx, `reservation.${kind}`, after, { moment: after.updatedAt, ...(kind === "changed" ? { previous: before } : {}) });
+    return null;
+  }
   await queueReservationMail(tx, `reservation.${kind}`, after, {
     moment: after.updatedAt,
     ...(kind === "changed" ? { previous: before } : {}),
@@ -457,6 +519,6 @@ export function guestMailsOf(entityIds: string[], kinds: GuestMailKind[], conn: 
   return conn
     .select()
     .from(guestMailOutbox)
-    .where(and(inArray(guestMailOutbox.entityId, entityIds), inArray(guestMailOutbox.kind, kinds)))
+    .where(and(inArray(guestMailOutbox.entityId, entityIds), inArray(guestMailOutbox.kind, kinds), eq(guestMailOutbox.channel, "mail")))
     .orderBy(guestMailOutbox.id);
 }

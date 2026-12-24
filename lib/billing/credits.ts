@@ -1,7 +1,8 @@
 /**
  * Pack-credit ledger (decision B6). `organisations.pack_credits` is the
  * running balance; it only ever changes together with a `credit_ledger` row,
- * in one transaction. Consumption and release of single credits live in
+ * in one transaction. Text messages have a balance of their own,
+ * `sms_credits`, in the same ledger (`unit`). Consumption and release of single credits live in
  * quota.ts; purchases, refunds and disputes in packs.ts; the ledger itself and
  * manual adjustments are here.
  *
@@ -11,6 +12,7 @@
 import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { creditLedger, organisations } from "@/lib/db/schema";
+import type { CreditUnit } from "./plans";
 import type { DbOrTx, Tx } from "./state";
 
 export type CreditReason =
@@ -23,9 +25,11 @@ export type CreditReason =
   | "dispute_ended"
   | "admin";
 
-async function lockBalance(tx: Tx, orgId: string): Promise<number | null> {
+const BALANCE = { reservation: organisations.packCredits, sms: organisations.smsCredits } as const;
+
+async function lockBalance(tx: Tx, orgId: string, unit: CreditUnit): Promise<number | null> {
   const [org] = await tx
-    .select({ balance: organisations.packCredits })
+    .select({ balance: BALANCE[unit] })
     .from(organisations)
     .where(eq(organisations.id, orgId))
     .for("update");
@@ -60,14 +64,20 @@ export async function changeCredits(
     orgId: string;
     delta: number;
     reason: CreditReason;
+    /** Whose balance; reservations when left out. */
+    unit?: CreditUnit;
     stripeRef?: string | null;
     stripePaymentIntent?: string | null;
     reservationId?: string | null;
+    /** A text message (lib/sms/credits.ts). */
+    messageId?: number | null;
+    restaurantId?: string | null;
     note?: string | null;
     createdBy?: string | null;
   },
 ): Promise<CreditChange> {
-  const balance = await lockBalance(tx, args.orgId);
+  const unit = args.unit ?? "reservation";
+  const balance = await lockBalance(tx, args.orgId, unit);
   if (balance == null) throw new Error(`organisation ${args.orgId} not found`);
   if (args.stripeRef && (await alreadyRecorded(tx, args.reason, args.stripeRef))) {
     return { applied: false, delta: 0, balance };
@@ -76,15 +86,18 @@ export async function changeCredits(
   const next = balance + delta;
   await tx
     .update(organisations)
-    .set({ packCredits: next, updatedAt: new Date() })
+    .set({ ...(unit === "sms" ? { smsCredits: next } : { packCredits: next }), updatedAt: new Date() })
     .where(eq(organisations.id, args.orgId));
   await tx.insert(creditLedger).values({
     orgId: args.orgId,
+    unit,
     delta,
     reason: args.reason,
     stripeRef: args.stripeRef ?? null,
     stripePaymentIntent: args.stripePaymentIntent ?? null,
     reservationId: args.reservationId ?? null,
+    messageId: args.messageId ?? null,
+    restaurantId: args.restaurantId ?? null,
     balanceAfter: next,
     missing: args.reason === "refund" || args.reason === "dispute" ? delta - args.delta : 0,
     note: args.note ?? null,
@@ -97,21 +110,33 @@ export async function changeCredits(
 }
 
 /**
- * A cancelled reservation has just returned its credit. If a refund or
- * dispute came while the reservation held it and found too few credits, the
- * returned one belongs to that: take it back again. The balance is then the
- * same as if the reservation had been cancelled before the refund.
+ * A cancelled reservation, or a text that did not arrive, has just returned
+ * its credit (`usedBy`). If a refund or dispute came while the credit was in
+ * use and found too few, the returned one belongs to that: take it back
+ * again. The balance is then the same as if it had come back before the
+ * refund.
  *
  * The caller holds the lock on the organisation.
  */
-export async function payOffMissing(tx: Tx, orgId: string, reservationId: string): Promise<void> {
+export async function payOffMissing(
+  tx: Tx,
+  { orgId, unit, usedBy }: { orgId: string; unit: CreditUnit; usedBy: { reservationId: string } | { messageId: number } },
+): Promise<void> {
+  const used = "messageId" in usedBy ? sql`used.message_id = ${usedBy.messageId}` : sql`used.reservation_id = ${usedBy.reservationId}`;
   const usedAt = sql`(
     SELECT max(used.created_at) FROM ${creditLedger} AS used
-    WHERE used.reservation_id = ${reservationId} AND used.reason = 'consume')`;
+    WHERE ${used} AND used.unit = ${unit} AND used.reason = 'consume')`;
   const [short] = await tx
     .select()
     .from(creditLedger)
-    .where(and(eq(creditLedger.orgId, orgId), gt(creditLedger.missing, 0), gt(creditLedger.createdAt, usedAt)))
+    .where(
+      and(
+        eq(creditLedger.orgId, orgId),
+        eq(creditLedger.unit, unit),
+        gt(creditLedger.missing, 0),
+        gt(creditLedger.createdAt, usedAt),
+      ),
+    )
     .orderBy(asc(creditLedger.createdAt), asc(creditLedger.id))
     .limit(1);
   if (!short) return;
@@ -123,8 +148,9 @@ export async function payOffMissing(tx: Tx, orgId: string, reservationId: string
     orgId,
     delta: -1,
     reason: short.reason as CreditReason,
+    unit,
     stripePaymentIntent: short.stripePaymentIntent,
-    reservationId,
+    reservationId: "reservationId" in usedBy ? usedBy.reservationId : null,
     note: short.note,
   });
 }
@@ -153,7 +179,7 @@ export async function findPackPurchase(tx: Tx, paymentIntentId: string) {
 }
 
 /** Newest ledger rows of an organisation, for the billing page. */
-export async function listCreditLedger(orgId: string, limit = 50, conn: DbOrTx = db) {
+export async function listCreditLedger(orgId: string, limit = 50, unit: CreditUnit = "reservation", conn: DbOrTx = db) {
   return conn
     .select({
       id: creditLedger.id,
@@ -165,18 +191,19 @@ export async function listCreditLedger(orgId: string, limit = 50, conn: DbOrTx =
       createdAt: creditLedger.createdAt,
     })
     .from(creditLedger)
-    .where(eq(creditLedger.orgId, orgId))
+    .where(and(eq(creditLedger.orgId, orgId), eq(creditLedger.unit, unit)))
     .orderBy(desc(creditLedger.createdAt), desc(creditLedger.id))
     .limit(limit);
 }
 
-/** Organisations whose balance differs from the sum of their ledger. Should be empty. */
+/** Organisations with a balance, of either kind, that differs from the sum of their ledger. Should be empty. */
 export async function findLedgerMismatches(conn: DbOrTx = db) {
   const rows = await conn.execute<{ org_id: string; balance: number; ledger: number }>(sql`
-    SELECT o.id AS org_id, o.pack_credits AS balance, COALESCE(SUM(l.delta), 0)::int AS ledger
+    SELECT o.id AS org_id, b.balance, COALESCE(SUM(l.delta), 0)::int AS ledger
     FROM organisations o
-    LEFT JOIN credit_ledger l ON l.org_id = o.id
-    GROUP BY o.id
-    HAVING o.pack_credits <> COALESCE(SUM(l.delta), 0)`);
+    CROSS JOIN LATERAL (VALUES ('reservation', o.pack_credits), ('sms', o.sms_credits)) AS b(unit, balance)
+    LEFT JOIN credit_ledger l ON l.org_id = o.id AND l.unit = b.unit
+    GROUP BY o.id, b.unit, b.balance
+    HAVING b.balance <> COALESCE(SUM(l.delta), 0)`);
   return [...rows].map((r) => ({ orgId: r.org_id, balance: r.balance, ledger: r.ledger }));
 }

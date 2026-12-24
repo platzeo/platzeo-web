@@ -884,6 +884,7 @@ export async function loadPlatformOverview(now: Date = new Date()): Promise<Plat
       .where(
         and(
           eq(creditLedger.reason, "purchase"),
+          eq(creditLedger.unit, "reservation"),
           gte(creditLedger.createdAt, periodStart),
           lt(creditLedger.createdAt, periodEnd),
         ),

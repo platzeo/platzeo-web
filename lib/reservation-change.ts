@@ -29,10 +29,11 @@
  *    deleting a guest lock the guest before the reservations too.
  *  - the reservation itself, then the plan's counter and the tables.
  */
-import { and, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { bookingVerifications, guests, reservations, restaurants, tables } from "@/lib/db/schema";
 import { adjacentDates, bookingLock, datesInReach, relativeToDate, timeToMinutes } from "@/lib/availability";
+import { dateStrInTz } from "@/lib/dates";
 import { releaseReservationQuota, restoreReservationQuota } from "@/lib/billing/quota";
 import { recordEvent, recordReservationChanged, type EventBy, type Tx } from "@/lib/events";
 import { reservationLabel } from "@/lib/events/reservations";
@@ -549,10 +550,33 @@ export async function detachGuestReservations(
 ): Promise<string[]> {
   const rows = await tx
     .update(reservations)
-    .set({ guestId: input.standInId, notes: null, occasion: null, customFields: null, updatedAt: input.now })
+    .set({ guestId: input.standInId, notes: null, occasion: null, customFields: null, phone: null, updatedAt: input.now })
     .where(and(eq(reservations.guestId, input.guestId), eq(reservations.restaurantId, input.restaurantId)))
     .returning({ id: reservations.id });
   return rows.map((r) => r.id);
+}
+
+/**
+ * Staff changed the number of a guest: the visits that are still ahead have
+ * the old one (reservations.phone) and follow. A guest who books again with
+ * another number changes only that booking.
+ */
+export async function reservationsFollowPhone(
+  tx: Tx,
+  guest: { id: string; restaurantId: string; phone: string | null },
+  now: Date = new Date(),
+): Promise<void> {
+  await tx
+    .update(reservations)
+    .set({ phone: guest.phone || null, updatedAt: now })
+    .where(
+      and(
+        eq(reservations.guestId, guest.id),
+        eq(reservations.restaurantId, guest.restaurantId),
+        gte(reservations.date, dateStrInTz(now)),
+        inArray(reservations.status, ["pending", "confirmed"]),
+      ),
+    );
 }
 
 /**

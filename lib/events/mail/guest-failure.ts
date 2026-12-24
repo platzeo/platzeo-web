@@ -35,7 +35,9 @@ export async function failedGuestMail(
   const [last] = await conn
     .select()
     .from(guestMailOutbox)
-    .where(and(eq(guestMailOutbox.entityId, reservationId), ne(guestMailOutbox.status, "skipped")))
+    .where(
+      and(eq(guestMailOutbox.entityId, reservationId), eq(guestMailOutbox.channel, "mail"), ne(guestMailOutbox.status, "skipped")),
+    )
     .orderBy(desc(guestMailOutbox.id))
     .limit(1);
   if (!last || (last.status !== "failed" && last.status !== "expired")) return null;
@@ -49,6 +51,28 @@ export async function failedGuestMail(
     reason: last.status === "failed" ? "refused" : "late",
     queuedAt: last.createdAt,
   };
+}
+
+export type GuestTextState = {
+  kind: GuestMailKind;
+  /** sent: the provider took it and has not said yet whether it arrived. */
+  state: "waiting" | "sent" | "delivered" | "failed";
+};
+
+/** The newest text to the guest of this reservation, for the drawer. */
+export async function lastGuestText(reservationId: string): Promise<GuestTextState | null> {
+  const [last] = await db
+    .select({ kind: guestMailOutbox.kind, status: guestMailOutbox.status, delivery: guestMailOutbox.delivery })
+    .from(guestMailOutbox)
+    .where(
+      and(eq(guestMailOutbox.entityId, reservationId), eq(guestMailOutbox.channel, "sms"), ne(guestMailOutbox.status, "skipped")),
+    )
+    .orderBy(desc(guestMailOutbox.id))
+    .limit(1);
+  if (!last) return null;
+  const state =
+    last.status === "pending" ? "waiting" : last.status !== "sent" || last.delivery === "undelivered" ? "failed" : (last.delivery ?? "sent");
+  return { kind: last.kind as GuestMailKind, state };
 }
 
 /** The same mail is sent again at most this often. */

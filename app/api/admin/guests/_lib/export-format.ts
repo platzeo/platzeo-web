@@ -39,6 +39,8 @@ export type GuestExport = {
     notes: string | null;
     customFields: Array<{ label: string; value: string }>;
     source: string;
+    /** The number given with this reservation (texts go there), where there is one. */
+    phone?: string | null;
     createdAt: Date;
   }>;
   loyaltyCards: Array<{
@@ -183,6 +185,7 @@ export function exportAsObject(data: GuestExport) {
       anlass: r.occasion ?? "",
       notizen: r.notes ?? "",
       zusatzangaben: r.customFields.map((f) => ({ frage: f.label, antwort: f.value })),
+      ...(r.phone ? { telefon: r.phone } : {}),
       kanal: word(SOURCE, r.source),
       angelegtAm: iso(r.createdAt),
     })),

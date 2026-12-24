@@ -66,7 +66,8 @@ const SYSTEM_PREFIXES = [
 
 // Path segments that exist under app/[slug]/ — valid on restaurant subdomains.
 // Keep in sync with the actual folders under web/app/[slug]/.
-const SLUG_SUBROUTES = ["manage", "embed", "loyalty", "verify", "impressum", "datenschutz"];
+// "r" is the short manage link of a text message.
+const SLUG_SUBROUTES = ["manage", "embed", "loyalty", "verify", "impressum", "datenschutz", "r"];
 
 // Account roles that work above a single restaurant and therefore land in
 // /platform. Keep in step with the roles of level "platform" and

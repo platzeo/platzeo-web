@@ -60,10 +60,11 @@ import { ARCHIVED_STATUS } from "@/lib/billing/gate";
 import { addDaysStr, dateStrInTz, timeStrInTz, zonedDateTime } from "@/lib/dates";
 import { recordEvent, type Tx } from "@/lib/events";
 import { drainGuestMail, type GuestMailReport } from "@/lib/events/mail/guest-drain";
-import { guestMailsOf, queueReservationMail, reservationKey } from "@/lib/events/mail/guest-queue";
+import { guestMailsOf, queueReservationMail, queueReservationText, reservationKey } from "@/lib/events/mail/guest-queue";
 import { isPlaceholderEmail } from "@/lib/guest-placeholder";
 import { awaitsVerification, changeReservation } from "@/lib/reservation-change";
 import { queueReviewMails } from "@/lib/reviews";
+import { smsConfigured } from "@/lib/sms/seven";
 import { dispatchWebhook } from "@/lib/webhooks";
 
 const HOUR = 3_600_000;
@@ -269,9 +270,14 @@ export async function cancelExpiredVerifications(now: Date = new Date()): Promis
 export async function queueReminders(now: Date = new Date()): Promise<number> {
   const due = (
     await findDue("confirmed", now, (r) => r.createdAt.getTime() <= visitAt(r).getTime() - REMINDER_MIN_LEAD_HOURS * HOUR)
-  ).filter((d) => !isPlaceholderEmail(d.email));
+    // Without an address a text is still possible.
+  ).filter((d) => !isPlaceholderEmail(d.email) || smsConfigured());
   let queued = 0;
-  await claimDue(due, now, async (tx, { reservation }) => {
+  await claimDue(due, now, async (tx, { reservation, email }) => {
+    if (isPlaceholderEmail(email)) {
+      if ((await queueReservationText(tx, "reservation.reminder", reservation, { now })) !== null) queued++;
+      return;
+    }
     // Null: a run at the same moment queued it.
     if ((await queueReservationMail(tx, "reservation.reminder", reservation, { now })) !== null) queued++;
   });

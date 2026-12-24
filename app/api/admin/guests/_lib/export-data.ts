@@ -130,6 +130,7 @@ export async function loadGuestExport(restaurantId: string, guestId: string): Pr
         notes: r.notes,
         customFields: (r.customFields ?? []).map((f) => ({ label: f.label, value: f.value })),
         source: r.source,
+        phone: r.phone,
         createdAt: r.createdAt,
       };
     }),

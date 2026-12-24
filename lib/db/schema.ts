@@ -172,6 +172,8 @@ export const organisations = pgTable(
     addonLoyaltyEndedAt: timestamp("addon_loyalty_ended_at", { withTimezone: true }),
     /** Running balance of `credit_ledger`; only ever changed with a ledger row. */
     packCredits: integer("pack_credits").notNull().default(0),
+    /** The same for text messages (0087, lib/sms). */
+    smsCredits: integer("sms_credits").notNull().default(0),
     /** Everybody in the organisation needs a two-factor login (lib/two-factor). */
     requireTwoFactor: boolean("require_two_factor").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -186,6 +188,7 @@ export const organisations = pgTable(
       .where(sql`${t.stripeSubscriptionId} IS NOT NULL`),
     index("organisations_billing_status_idx").on(t.billingStatus),
     check("organisations_pack_credits_nonneg", sql`${t.packCredits} >= 0`),
+    check("organisations_sms_credits_nonneg", sql`${t.smsCredits} >= 0`),
   ],
 );
 
@@ -682,6 +685,11 @@ export const reservations = pgTable(
     offeredUntil: timestamp("offered_until", { withTimezone: true }),
     /** The notice about the review mail the guest read in the form (0087, REVIEW_NOTICE in lib/reviews/rules.ts). */
     reviewNotice: varchar("review_notice", { length: 16 }),
+    /**
+     * The number given with this booking (0092): texts go here, never to the
+     * number of the guest record (lib/sms/build.ts).
+     */
+    phone: varchar("phone", { length: 50 }),
     /**
      * How often the reservation was changed, and which revision last changed
      * what (0074). A database trigger writes both on every update; code only
@@ -1465,7 +1473,7 @@ export const reservationUsage = pgTable(
   ],
 );
 
-/** Pack-credit ledger; `organisations.pack_credits` is its running balance. */
+/** Pack-credit ledger; `organisations.pack_credits` and `sms_credits` are its running balances. */
 export const creditLedger = pgTable(
   "credit_ledger",
   {
@@ -1473,6 +1481,8 @@ export const creditLedger = pgTable(
     orgId: uuid("org_id")
       .notNull()
       .references(() => organisations.id, { onDelete: "cascade" }),
+    /** What the credit buys: an online reservation or a text message. */
+    unit: varchar("unit", { length: 12 }).$type<"reservation" | "sms">().notNull().default("reservation"),
     delta: integer("delta").notNull(),
     /** purchase | consume | release | refund | refund_failed | dispute | dispute_ended | admin */
     reason: varchar("reason", { length: 24 }).notNull(),
@@ -1482,6 +1492,9 @@ export const creditLedger = pgTable(
     /** Checkout session id of a purchase. */
     stripeRef: varchar("stripe_ref", { length: 255 }),
     stripePaymentIntent: varchar("stripe_payment_intent", { length: 255 }),
+    /** A text message: its row in guest_mail_outbox, and whose it was (0092, lib/sms/credits.ts). */
+    messageId: bigint("message_id", { mode: "number" }),
+    restaurantId: uuid("restaurant_id").references(() => restaurants.id, { onDelete: "set null" }),
     balanceAfter: integer("balance_after").notNull(),
     /** Credits this refund or dispute should have taken and did not find yet. */
     missing: integer("missing").notNull().default(0),
@@ -1496,6 +1509,10 @@ export const creditLedger = pgTable(
     index("credit_ledger_org_idx").on(t.orgId, t.createdAt),
     index("credit_ledger_reservation_idx").on(t.reservationId),
     index("credit_ledger_created_by_idx").on(t.createdBy),
+    // A credit is taken and given back once per text.
+    uniqueIndex("credit_ledger_message_idx").on(t.messageId, t.reason).where(sql`${t.messageId} IS NOT NULL`),
+    index("credit_ledger_restaurant_idx").on(t.restaurantId, t.createdAt).where(sql`${t.restaurantId} IS NOT NULL`),
+    check("credit_ledger_unit", sql`${t.unit} IN ('reservation', 'sms')`),
     index("credit_ledger_payment_intent_idx")
       .on(t.stripePaymentIntent)
       .where(sql`${t.stripePaymentIntent} IS NOT NULL`),
@@ -2828,6 +2845,8 @@ export const guestMailOutbox = pgTable(
     restaurantId: uuid("restaurant_id").references(() => restaurants.id, { onDelete: "cascade" }),
     /** See GUEST_MAIL_KINDS in lib/events/mail/guest-kinds.ts. */
     kind: varchar("kind", { length: 40 }).notNull(),
+    /** A text (0087, lib/sms) is a row of its own next to the mail. */
+    channel: varchar("channel", { length: 8 }).$type<"mail" | "sms">().notNull().default("mail"),
     /** Reservation, sign-up, activity booking, card or account; null when it is deleted already. */
     entityId: uuid("entity_id"),
     /** The visit the mail is about, "2026-12-24T19:00"; once sent, the one it named. */
@@ -2847,6 +2866,9 @@ export const guestMailOutbox = pgTable(
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     /** The mail server's answer without any address in it. */
     lastError: text("last_error"),
+    /** Texts: the provider's id and its final word. */
+    providerId: varchar("provider_id", { length: 64 }),
+    delivery: varchar("delivery", { length: 12 }).$type<"delivered" | "undelivered">(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     processedAt: timestamp("processed_at", { withTimezone: true }),
   },
@@ -3018,3 +3040,17 @@ export const reviewMailSettings = pgTable(
   },
   (t) => [check("review_mail_settings_send_at", sql`${t.sendAt} IN ('same_day', 'next_day', 'two_days')`)],
 );
+
+/** Which messages also go out as a text (lib/sms). No row: none. */
+export const smsSettings = pgTable("sms_settings", {
+  restaurantId: uuid("restaurant_id")
+    .primaryKey()
+    .references(() => restaurants.id, { onDelete: "cascade" }),
+  confirmation: boolean("confirmation").notNull().default(false),
+  reminder: boolean("reminder").notNull().default(false),
+  changes: boolean("changes").notNull().default(false),
+  /** What the phone shows; empty: made of the restaurant's name. */
+  sender: varchar("sender", { length: 11 }).notNull().default(""),
+  fromNumber: boolean("from_number").notNull().default(false),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});

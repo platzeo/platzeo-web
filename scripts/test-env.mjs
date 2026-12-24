@@ -73,6 +73,11 @@ export const FAKE_DNS_PORT = 3293 + 10 * TEST_SLOT;
 
 export const CERTIFICATE_SECRET = "test-only-certificate-secret";
 
+// Text messages: tests/helpers/fake-seven.ts listens here when a test starts
+// it; otherwise a text fails at once and waits, which holds up no mail.
+export const FAKE_SEVEN_PORT = 3294 + 10 * TEST_SLOT;
+export const FAKE_SEVEN_SIGNING_KEY = "test-only-seven-signing-key";
+
 /** Every address the tests create ends in this domain, so the shared Mailpit
  *  inbox can be searched and cleared without touching other agents' mail. */
 export const TEST_MAIL_DOMAIN = TEST_SLOT ? `platzeo-test-${TEST_SLOT}.example` : "platzeo-test.example";
@@ -186,6 +191,11 @@ const FIXED_ENV = {
   ZAMMAD_API_URL: `http://127.0.0.1:${FAKE_ZAMMAD_PORT}`,
   ZAMMAD_API_TOKEN: FAKE_ZAMMAD_TOKEN,
   ZAMMAD_GROUP: "",
+  SEVEN_API_KEY: "test-only-seven-key",
+  SEVEN_SIGNING_KEY: FAKE_SEVEN_SIGNING_KEY,
+  SEVEN_SENDER_NUMBER: "",
+  SEVEN_SENDERS_AT: "",
+  SEVEN_API_URL: `http://127.0.0.1:${FAKE_SEVEN_PORT}`,
   ERROR_REPORT_DSN: `http://test-only-key@127.0.0.1:${FAKE_GLITCHTIP_PORT}/7`,
   RESTAURANT_TIMEZONE: "",
   // 25 seconds in production, too long to wait for in a test.

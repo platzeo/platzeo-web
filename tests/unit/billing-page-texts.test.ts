@@ -61,6 +61,7 @@ function overview(overrides: Partial<BillingOverviewPayload> = {}): BillingOverv
     },
     restaurants: [{ id: "r1", name: "Testwirtschaft", slug: "testwirtschaft", overPlanLimit: false, keepOnDowngrade: false }],
     credits: { balance: 0, ledger: [] },
+    sms: null,
     catalogue: { plans: [], pack: { size: 50, priceCents: 1000, maxQuantity: 10 } },
     paymentsAvailable: true,
     canManage: true,

@@ -372,7 +372,7 @@ export async function releaseReservationQuota(
         balanceAfter: org.balance,
         createdAt: sql`clock_timestamp()`,
       });
-      await payOffMissing(tx, orgId, reservationId);
+      await payOffMissing(tx, { orgId, unit: "reservation", usedBy: { reservationId } });
     }
   }
   return true;

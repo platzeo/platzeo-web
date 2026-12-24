@@ -16,6 +16,7 @@ import {
   VAT_INCLUDED_SHORT,
   formatEur,
   foundingPartnerPriceCents,
+  type CreditUnit,
   type PlanId,
 } from "./plans";
 
@@ -105,6 +106,7 @@ export interface BillingOverviewPayload extends BillingSummaryPayload {
     platformLocked?: boolean;
   }>;
   credits: { balance: number; ledger: LedgerRowPayload[] };
+  sms: { balance: number; ledger: LedgerRowPayload[]; pack: { size: number; priceCents: number; maxQuantity: number } } | null;
   catalogue: {
     plans: BillingPlanPayload[];
     pack: { size: number; priceCents: number; maxQuantity: number };
@@ -472,6 +474,14 @@ const LEDGER_REASONS: Record<string, string> = {
   admin: "Anpassung durch Platzeo",
 };
 
+/** The same for text messages, where it reads differently. */
+const SMS_LEDGER_REASONS: Record<string, string> = {
+  consume: "SMS",
+  release: "Gutschrift, SMS nicht zugestellt",
+  refund_failed: "Die Erstattung wurde nicht ausgeführt, die SMS sind wieder gutgeschrieben.",
+  dispute_ended: "Die Anfechtung der Zahlung ist beendet, die SMS sind wieder gutgeschrieben.",
+};
+
 /**
  * A refund or dispute that meets an empty balance still writes a row with 0:
  * the row is what makes a replay of the same Stripe event harmless. It says
@@ -482,9 +492,9 @@ const SPENT_ALREADY: Record<string, string> = {
   dispute: "Rückbuchung, Guthaben war bereits verbraucht",
 };
 
-export function ledgerReasonLabel(reason: string, delta?: number): string {
+export function ledgerReasonLabel(reason: string, delta?: number, unit: CreditUnit = "reservation"): string {
   if (delta === 0 && SPENT_ALREADY[reason]) return SPENT_ALREADY[reason];
-  return LEDGER_REASONS[reason] ?? reason;
+  return (unit === "sms" ? SMS_LEDGER_REASONS[reason] : undefined) ?? LEDGER_REASONS[reason] ?? reason;
 }
 
 /** "+5", "−3", or "0" for a row that changed nothing. */

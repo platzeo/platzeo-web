@@ -29,7 +29,7 @@ import {
   type MinuteInterval,
 } from "@/lib/availability";
 import { HOLDING_STATUSES, rightNow, tableBlock, tableBlockMessage } from "@/lib/table-state";
-import { floorLock } from "@/lib/reservation-change";
+import { floorLock, reservationsFollowPhone } from "@/lib/reservation-change";
 import { syncTablesForReservation } from "@/lib/table-sync";
 import {
   blockingParty,
@@ -51,7 +51,7 @@ import { matchesSearch, parseSearch } from "@/lib/search";
 import { isDateStr, todayStr } from "@/lib/dates";
 import { openChangeRequests } from "@/lib/guest-change";
 import { openRequestsWhere } from "@/lib/open-requests";
-import { queueReservationMail } from "@/lib/events/mail/guest-queue";
+import { queueReservationMail, queueReservationText } from "@/lib/events/mail/guest-queue";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -550,6 +550,7 @@ export async function POST(request: NextRequest) {
             .where(and(eq(guests.id, guest.id), eq(guests.restaurantId, restaurantId)))
             .returning();
           if (changed) guest = changed;
+          if (changed && profile.phone) await reservationsFollowPhone(tx, changed);
         }
       }
 
@@ -593,6 +594,7 @@ export async function POST(request: NextRequest) {
           occasion: parsed.data.occasion || null,
           notes: parsed.data.notes || null,
           source,
+          phone: (isWalkIn ? "" : givenPhone || guest.phone) || null,
         })
         .returning();
 
@@ -623,6 +625,8 @@ export async function POST(request: NextRequest) {
           reservation.status === "confirmed" ? "reservation.confirmed" : "reservation.received",
           reservation,
         );
+      } else if (guestKind === "phone" && parsed.data.notifyGuest !== false && reservation.status === "confirmed") {
+        await queueReservationText(tx, "reservation.confirmed", reservation);
       }
 
       return { reservation, guest, isNewGuest: inserted, duplicate: false, tablesChanged };
