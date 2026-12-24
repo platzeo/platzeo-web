@@ -22,7 +22,6 @@ const row = {
   directoryText: "Braten </script> und Bier.",
   directoryImages: [`/uploads/${ID}/directory/a.webp`, "/uploads/another-restaurant/directory/b.webp"],
   menuUrl: null,
-  updatedAt: new Date(0),
 };
 
 describe("the town of a restaurant", () => {

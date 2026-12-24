@@ -46,7 +46,8 @@ async function places({ slug, name }: Restaurant) {
     town: town.status === 200 && town.body.includes(name),
     search: search.body.includes(name),
     own: own.status,
-    sitemap: sitemap.body.includes(slug),
+    // The town's page, which is there from three restaurants on.
+    sitemap: sitemap.body.includes(`${TOWN}<`),
     llms: llms.body.includes(slug),
     times: times.json<{ times: Record<string, string[]> }>().times[slug]?.length ?? null,
   };

@@ -19,7 +19,7 @@ type Row = Pick<
   | "directoryText"
   | "directoryImages"
   | "menuUrl"
-> & { updatedAt: Date | string };
+>;
 
 export function directoryEntry(row: Row) {
   return {
@@ -36,7 +36,6 @@ export function directoryEntry(row: Row) {
     text: (row.directoryText ?? "").trim() || (row.description ?? "").trim() || null,
     pictures: directoryPictures(row),
     menuUrl: (row.menuUrl ?? "").trim() || null,
-    updatedAt: row.updatedAt,
   };
 }
 

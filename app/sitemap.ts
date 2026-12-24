@@ -1,7 +1,6 @@
 import type { MetadataRoute } from "next";
 import { getPublishedDocTree } from "@/lib/docs";
 import { allListed, townPages } from "@/lib/directory/entries";
-import { restaurantPath } from "@/lib/directory/search";
 import { appBaseUrl } from "@/lib/security";
 import { SITEMAP_PAGES } from "@/lib/seo";
 
@@ -11,12 +10,15 @@ export const dynamic = "force-dynamic";
 
 /**
  * /sitemap.xml of the root site: the marketing, help and legal pages
- * (lib/seo.ts), every published help article, and the towns and restaurants
- * of the directory (lib/directory).
+ * (lib/seo.ts), every published help article, and the towns of the directory
+ * (lib/directory).
  *
  * Not in it, on purpose:
  *  - login, password and invitation forms, /admin, /platform, /my
  *    and the API (robots.txt keeps crawlers out of them as well);
+ *  - the restaurants' pages of the directory: they name the booking page as
+ *    their original, and a sitemap lists originals only. Crawlers reach them
+ *    through the town;
  *  - the restaurants' booking pages. Each lives on its own host
  *    (`<slug>.platzeo.de`), and a sitemap may only list addresses of the
  *    host it is on unless the other host's robots.txt points to it. A
@@ -42,9 +44,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   }
 
   try {
-    const listed = await allListed();
-    for (const town of townPages(listed)) entries.push({ url: `${base}/restaurants/${town.slug}` });
-    for (const entry of listed) entries.push({ url: `${base}${restaurantPath(entry)}`, lastModified: entry.updatedAt });
+    for (const town of townPages(await allListed())) entries.push({ url: `${base}/restaurants/${town.slug}` });
   } catch (err) {
     console.error("[sitemap] could not load the directory:", err);
   }

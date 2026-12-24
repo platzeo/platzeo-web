@@ -39,7 +39,6 @@ const COLUMNS = {
   directoryText: restaurants.directoryText,
   directoryImages: restaurants.directoryImages,
   menuUrl: restaurants.menuUrl,
-  updatedAt: restaurants.updatedAt,
   // For the gate only.
   status: restaurants.status,
   bookingPageActive: restaurants.bookingPageActive,

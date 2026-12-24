@@ -38,7 +38,7 @@ const OTHERS = [
   },
   {
     name: "Quandoo",
-    text: "Nimmt seit Oktober 2026 keine Reservierungen mehr an. Die Abschaltung ist für den 31. Dezember 2026 angekündigt. Exportieren Sie Ihre Gäste, solange Sie noch Zugang haben.",
+    text: `Laut Tageskarte (gelesen am ${READ_ON}) waren Reservierungen bis zum 30. September 2026 möglich, Website und App werden zum 31. Dezember 2026 abgeschaltet.`,
     source: "Bericht der Tageskarte",
     href: "https://www.tageskarte.io/gastronomie/detail/restaurant-reservierungsplattform-quandoo-stellt-betrieb-bis-ende-2026-ein.html",
   },
