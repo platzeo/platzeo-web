@@ -748,7 +748,11 @@ export function ReservationDetail() {
                         disabled={busy}
                         onClick={() => changeStatus(confirming)}
                       >
-                        {busy ? "Einen Moment…" : confirming.confirm?.yes}
+                        {busy
+                          ? "Einen Moment…"
+                          : seriesId && confirming.target === "cancelled"
+                            ? "Nur diesen stornieren"
+                            : confirming.confirm?.yes}
                       </Button>
                       {seriesId && confirming.target === "cancelled" && reservation.status !== "cancelled" && (
                         <Button
