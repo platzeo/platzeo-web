@@ -11,14 +11,17 @@ import { adminErrorMessage } from "@/lib/admin-errors";
 import { useAdminStore } from "@/lib/store";
 import { MAX_SEVERAL_TABLES, nextTableName, severalTableNames } from "@/lib/table-name";
 
-/** Mounted while it is open, so it starts from the tables there are now. */
+/** Mounted while it is open. */
 export function SeveralTablesModal({ onClose }: { onClose: () => void }) {
   const { tables, areas, refetchTables, showNotice } = useAdminStore();
   const next = nextTableName(tables.map((t) => t.name));
   const [count, setCount] = useState(5);
   const [seats, setSeats] = useState(4);
-  const [firstNumber, setFirstNumber] = useState(next.number);
-  const [prefix, setPrefix] = useState(next.prefix);
+  // Until somebody types: going on from the tables there are, which may still be loading.
+  const [ownNumber, setFirstNumber] = useState<number | null>(null);
+  const [ownPrefix, setPrefix] = useState<string | null>(null);
+  const firstNumber = ownNumber ?? next.number;
+  const prefix = ownPrefix ?? next.prefix;
   const [areaId, setAreaId] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
