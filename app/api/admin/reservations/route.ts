@@ -267,7 +267,7 @@ export async function POST(request: NextRequest) {
     const denied = await ctx.require("guests.read");
     if (denied) return denied;
   } else if (!data.guestFirstName) {
-    return validationError({ guestFirstName: "Bitte geben Sie den Namen ein." });
+    return validationError({ guestFirstName: "Bitte geben Sie den Vornamen ein." });
   }
   const source = data.source || "phone";
   const guest: GuestEntry | null = data.guestId

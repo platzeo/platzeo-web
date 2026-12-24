@@ -172,7 +172,7 @@ export const adminReservationApiSchema = z.object({
   guestEmail: z.string().trim().max(254).email().or(z.literal("")).optional(),
   /** A guest the restaurant knows; the other guest fields are then not read. */
   guestId: z.string().uuid().optional(),
-  guestFirstName: z.string().trim().min(1, "Bitte geben Sie den Namen ein.").max(100).optional(),
+  guestFirstName: z.string().trim().min(1, "Bitte geben Sie den Vornamen ein.").max(100).optional(),
   guestLastName: z.string().trim().max(100).optional(),
   guestPhone: z.string().max(50).optional(),
   /** Change the stored profile of a known guest to the name and phone sent. */
@@ -290,6 +290,9 @@ export const restaurantUpdateSchema = z.object({
   confirmationMode: z.enum(["instant", "request"]).optional(),
   requireEmailVerification: z.boolean().optional(),
   tableWarningMinutes: boundedRule("tableWarningMinutes").optional(),
+  noShowWarnAfter: boundedRule("noShowWarnAfter").optional(),
+  noShowAction: z.enum(["none", "request", "block"]).optional(),
+  autoNoShowMinutes: boundedRule("autoNoShowMinutes").nullable().optional(),
   floorPlanElements: z.array(
     z.union([
       // Polyline (wall)

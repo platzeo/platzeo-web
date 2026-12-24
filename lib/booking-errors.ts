@@ -38,6 +38,8 @@ export const BOOKING_ERROR_CODES = [
   "NO_TABLES_AVAILABLE",
   "NO_TABLES_FOR_PARTY_SIZE",
   "EVENT_BLOCKED",
+  // The restaurant wants to speak to the guest first; it never says why.
+  "CALL_US",
   "CUSTOM_FIELD_REQUIRED",
   // manage / verify
   "TOKEN_REQUIRED",
@@ -136,6 +138,7 @@ const DE: BookingErrorMessages = {
   NO_TABLES_AVAILABLE: "Für diese Uhrzeit ist leider kein Tisch mehr frei",
   NO_TABLES_FOR_PARTY_SIZE: "Für diese Personenanzahl ist kein Tisch verfügbar",
   EVENT_BLOCKED: "Zu dieser Zeit findet eine Veranstaltung statt",
+  CALL_US: (p) => `Bitte rufen Sie uns für diese Reservierung an${p.phone ? `: ${str(p.phone)}` : ""}`,
   CUSTOM_FIELD_REQUIRED: (p) => `Bitte füllen Sie das Feld „${str(p.label)}“ aus`,
 
   TOKEN_REQUIRED: "Kein Token angegeben",
@@ -232,6 +235,7 @@ const EN: BookingErrorMessages = {
   NO_TABLES_AVAILABLE: "Unfortunately no table is available at this time",
   NO_TABLES_FOR_PARTY_SIZE: "No table is available for this party size",
   EVENT_BLOCKED: "An event is taking place at this time",
+  CALL_US: (p) => `Please call us to make this reservation${p.phone ? `: ${str(p.phone)}` : ""}`,
   CUSTOM_FIELD_REQUIRED: (p) => `Please fill in the field “${str(p.label)}”`,
 
   TOKEN_REQUIRED: "No token provided",

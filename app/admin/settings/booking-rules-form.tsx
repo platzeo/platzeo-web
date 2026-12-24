@@ -17,6 +17,8 @@ import { useUnsavedChanges } from "@/lib/use-unsaved-changes";
 import { ReadOnlyNote, SaveRow, readableError } from "./save-helpers";
 import { Switch } from "@/components/ui/switch";
 
+type NoShowAction = "none" | "request" | "block";
+
 interface RulesRestaurant {
   minAdvanceHours: number;
   maxAdvanceDays: number;
@@ -30,6 +32,9 @@ interface RulesRestaurant {
   confirmationMode: "instant" | "request";
   requireEmailVerification: boolean;
   requestModeAbovePartySize: number | null;
+  noShowWarnAfter: number;
+  noShowAction: NoShowAction;
+  autoNoShowMinutes: number | null;
   turnoverByPartySize?: Record<string, number> | null;
   guestChangeHours: number;
   waitlistEnabled: boolean;
@@ -50,6 +55,8 @@ const NUMBER_FIELDS: { key: BookingRuleKey; label: string }[] = [
   { key: "tableWarningMinutes", label: "Tisch-Warnung (Min.)" },
   { key: "guestChangeHours", label: "Gäste können ändern bis (Std. vorher)" },
   { key: "waitlistOfferMinutes", label: "Zeit zum Annehmen (Min.)" },
+  { key: "noShowWarnAfter", label: "Warnen ab … No-Shows" },
+  { key: "autoNoShowMinutes", label: "Minuten nach der gebuchten Zeit" },
 ];
 
 type StayRow = { key: number; size: string; minutes: string };
@@ -60,6 +67,8 @@ interface FormState {
   /** "17:00": nobody books online for the same day from then on; "" for no such time. */
   sameDayCutoff: string;
   requireEmailVerification: boolean;
+  noShowAction: NoShowAction;
+  autoNoShow: boolean;
   /** Requests instead of instant confirmation for large parties. */
   requestLarge: boolean;
   /** Parties above this size are requests ("" while typing). */
@@ -86,10 +95,14 @@ function stateOf(r: RulesRestaurant): FormState {
       tableWarningMinutes: String(r.tableWarningMinutes ?? 30),
       guestChangeHours: String(r.guestChangeHours),
       waitlistOfferMinutes: String(r.waitlistOfferMinutes),
+      noShowWarnAfter: String(r.noShowWarnAfter),
+      autoNoShowMinutes: String(r.autoNoShowMinutes ?? 30),
     },
     waitlistEnabled: r.waitlistEnabled,
     areaChoiceEnabled: r.areaChoiceEnabled,
     groupRequestsEnabled: r.groupRequestsEnabled,
+    noShowAction: r.noShowAction,
+    autoNoShow: r.autoNoShowMinutes != null,
     confirmationMode: r.confirmationMode,
     sameDayCutoff: r.sameDayCutoff ?? "",
     requireEmailVerification: r.requireEmailVerification,
@@ -125,9 +138,14 @@ function toPayload(s: FormState): { data: Record<string, unknown>; errors: Recor
     waitlistEnabled: s.waitlistEnabled,
     areaChoiceEnabled: s.areaChoiceEnabled,
     groupRequestsEnabled: s.groupRequestsEnabled,
+    noShowAction: s.noShowAction,
   };
 
   for (const { key } of NUMBER_FIELDS) {
+    if (key === "autoNoShowMinutes" && !s.autoNoShow) {
+      data[key] = null;
+      continue;
+    }
     const n = wholeNumber(s.numbers[key]);
     const { min, max } = BOOKING_RULE_BOUNDS[key];
     if (n === null) errors[key] = `Bitte eine ganze Zahl von ${min} bis ${max} eingeben`;
@@ -450,6 +468,32 @@ export function BookingRulesForm({
             )}
           </div>
         ))}
+        <div className="space-y-4 py-3 border-t border-[var(--color-surface-container)]">
+          <div className="grid grid-cols-1 @md:grid-cols-2 gap-4">
+            {number("noShowWarnAfter")}
+            <Select
+              label="Online-Buchung danach"
+              value={form.noShowAction}
+              disabled={!canEdit}
+              onChange={(e) => patch({ noShowAction: e.target.value as NoShowAction })}
+              options={[
+                { value: "none", label: "Wie bei allen Gästen" },
+                { value: "request", label: "Nur als Anfrage" },
+                { value: "block", label: "Nur telefonisch" },
+              ]}
+            />
+          </div>
+          <div className="flex items-center justify-between gap-4">
+            <p className="text-sm font-medium text-[var(--color-on-surface)]">No-Shows von selbst markieren</p>
+            <Switch
+              checked={form.autoNoShow}
+              disabled={!canEdit}
+              label="No-Shows von selbst markieren"
+              onChange={(on) => patch({ autoNoShow: on }, "autoNoShowMinutes")}
+            />
+          </div>
+          {form.autoNoShow && <div className="max-w-[14rem]">{number("autoNoShowMinutes")}</div>}
+        </div>
 
         {more ? (
           <div className="grid grid-cols-1 @md:grid-cols-2 gap-4">

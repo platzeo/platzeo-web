@@ -56,6 +56,9 @@ const PERMISSION_BY_FIELD: Record<keyof RestaurantUpdate, RestaurantPermission> 
   confirmationMode: "settings.booking_rules",
   requireEmailVerification: "settings.booking_rules",
   tableWarningMinutes: "settings.booking_rules",
+  noShowWarnAfter: "settings.booking_rules",
+  noShowAction: "settings.booking_rules",
+  autoNoShowMinutes: "settings.booking_rules",
 
   // Whose public holidays the opening hours offer
   federalState: "settings.hours",
@@ -273,6 +276,8 @@ export async function PUT(request: NextRequest) {
   if (Object.keys(pictureErrors).length > 0) return validationError(pictureErrors);
 
   const updates: Record<string, unknown> = { updatedAt: new Date(), ...parsed.data };
+  // Switched on: reservations of before are not marked (lib/no-shows.ts).
+  if (parsed.data.autoNoShowMinutes && before?.autoNoShowMinutes == null) updates.autoNoShowSince = new Date();
   // Empty fields are not stored; an emptied form clears the column.
   if (parsed.data.impressum !== undefined) updates.impressum = compactImpressum(parsed.data.impressum);
 
