@@ -53,6 +53,8 @@ export const bookingSourceEnum = pgEnum("booking_source", [
   "walkin",
   "google",
   "api",
+  // The directory on www.platzeo.de/restaurants (0091).
+  "directory",
 ]);
 
 export const platformPlanEnum = pgEnum("platform_plan", [
@@ -320,6 +322,16 @@ export const restaurants = pgTable(
     ogTitle: text("og_title"),
     ogDescription: text("og_description"),
     ogImageUrl: text("og_image_url"),
+    // The directory on www.platzeo.de (0091, lib/directory)
+    /** The restaurant wants to be found there. Whether it is shown: lib/directory/entries.ts. */
+    directoryListed: boolean("directory_listed").notNull().default(false),
+    /** Up to three keys of lib/directory/cuisines.ts. */
+    cuisines: jsonb("cuisines").$type<string[]>().notNull().default([]),
+    /** A sentence; empty: the description. */
+    directoryText: text("directory_text"),
+    /** Up to five pictures; empty: the hero picture. */
+    directoryImages: jsonb("directory_images").$type<string[]>().notNull().default([]),
+    menuUrl: text("menu_url"),
     // Timestamps
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -331,6 +343,7 @@ export const restaurants = pgTable(
       .where(sql`${t.customDomain} IS NOT NULL`),
     index("restaurants_org_idx").on(t.orgId),
     index("restaurants_status_idx").on(t.status),
+    index("restaurants_directory_idx").on(t.name).where(sql`${t.directoryListed}`),
   ]
 );
 

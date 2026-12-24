@@ -390,6 +390,17 @@ export const api = {
       request<FunnelResponse>(`/api/admin/analytics/funnel?from=${from}&to=${to}`),
     getAnalyticsLoyalty: (from: string, to: string) =>
       request<LoyaltyResponse>(`/api/admin/analytics/loyalty?from=${from}&to=${to}`),
+    /** A picture for the entry in the directory; saved with `directoryImages`. */
+    uploadDirectoryImage: async (file: File): Promise<string> => {
+      const body = new FormData();
+      body.append("file", file);
+      const res = await fetch("/api/admin/directory/image", { method: "POST", credentials: "include", body });
+      if (!res.ok) {
+        const refusal = await parseErrorBody(res);
+        throw new ApiError(res.status, refusal.error || res.statusText, refusal);
+      }
+      return ((await res.json()) as { url: string }).url;
+    },
     uploadImage: async (file: File, type: "logo" | "hero" | "og") => {
       const formData = new FormData();
       formData.append("file", file);

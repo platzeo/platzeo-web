@@ -127,6 +127,11 @@ export const FIELD_LABELS: Record<string, string> = {
   timeSlotStyle: "Auswahl Uhrzeit",
   ogTitle: "Vorschautitel",
   ogDescription: "Vorschautext",
+  directoryListed: "Im Verzeichnis gezeigt",
+  cuisines: "Küche",
+  directoryText: "Satz für das Verzeichnis",
+  directoryImages: "Bilder für das Verzeichnis",
+  menuUrl: "Link zur Speisekarte",
 
   // Events
   title: "Titel",
@@ -301,6 +306,7 @@ const KEY_VALUES: Record<string, string> = {
   online: "Online",
   phone: "Telefon",
   walkin: "Walk-in",
+  directory: "Verzeichnis",
   stamp: "Stempel",
   points: "Punkte",
   covers: "Personen",

@@ -102,6 +102,12 @@ const PERMISSION_BY_FIELD: Record<keyof RestaurantUpdate, RestaurantPermission> 
   ogTitle: "settings.booking_page",
   ogDescription: "settings.booking_page",
   ogImageUrl: "settings.booking_page",
+  // The entry in the directory on www.platzeo.de
+  directoryListed: "settings.booking_page",
+  cuisines: "settings.booking_page",
+  directoryText: "settings.booking_page",
+  directoryImages: "settings.booking_page",
+  menuUrl: "settings.booking_page",
 
   // Floor plan
   floorPlanElements: "floorplan.edit",
@@ -135,6 +141,9 @@ const AUDIT_WITHOUT_VALUES: ReadonlySet<string> = new Set<keyof RestaurantUpdate
   "occasionOptions",
   "customFields",
   "ogDescription",
+  "cuisines",
+  "directoryText",
+  "directoryImages",
   "floorPlanElements",
   "tablePresets",
   "impressum",
@@ -272,6 +281,10 @@ export async function PUT(request: NextRequest) {
     const value = parsed.data[key];
     if (value === undefined) continue;
     if (!mayStorePicture(value, ctx.restaurantId, before?.[key] ?? null)) pictureErrors[key] = FOREIGN_IMAGE_MESSAGE;
+  }
+  const known = before?.directoryImages ?? [];
+  if (parsed.data.directoryImages?.some((url) => !mayStorePicture(url, ctx.restaurantId, known.includes(url) ? url : null))) {
+    pictureErrors.directoryImages = FOREIGN_IMAGE_MESSAGE;
   }
   if (Object.keys(pictureErrors).length > 0) return validationError(pictureErrors);
 

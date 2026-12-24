@@ -1,0 +1,38 @@
+import { bookingLink } from "@/lib/directory/search";
+import { directoryTexts } from "@/lib/directory/texts";
+import type { GuestLang } from "@/lib/guest-language";
+
+/** Free times, each a link into the booking form with day, time and party filled in. */
+export function TimeLinks({
+  times,
+  name,
+  origin,
+  date,
+  partySize,
+  lang,
+}: {
+  times: readonly string[];
+  name: string;
+  /** The restaurant's booking page. */
+  origin: string;
+  date: string;
+  partySize: number;
+  lang: GuestLang;
+}) {
+  const t = directoryTexts(lang);
+  if (times.length === 0) return <p className="flex min-h-11 items-center">{t.noTimes}</p>;
+  return (
+    <ul aria-label={t.timesFor(name)} className="flex flex-wrap gap-2">
+      {times.map((time) => (
+        <li key={time}>
+          <a
+            href={bookingLink(origin, { date, time, partySize, lang })}
+            className="flex min-h-11 min-w-[4.75rem] items-center justify-center rounded-md bg-[var(--color-primary)] px-4 font-bold tabular-nums text-white transition-colors hover:bg-[var(--color-primary-hover)]"
+          >
+            {time}
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
+}

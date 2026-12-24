@@ -49,7 +49,7 @@ export const v1Reservation = z.strictObject({
   partySize: z.number().int().describe(R.partySize),
   durationMinutes: z.number().int().describe(R.durationMinutes),
   tables: z.array(z.strictObject({ id: z.string(), name: z.string().nullable() })).describe(R.tables),
-  source: z.string().describe("online, phone, walkin, google oder api"),
+  source: z.string().describe("online, phone, walkin, google, api oder directory (Verzeichnis auf platzeo.de)"),
   occasion: z.string().nullable().describe(`${R.occasion}. ${WITH_GUESTS}, sonst immer null`),
   notes: z.string().nullable().describe(`${R.notes}. ${WITH_GUESTS}, sonst immer null`),
   customFields: z
