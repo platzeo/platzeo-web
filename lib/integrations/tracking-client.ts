@@ -6,11 +6,12 @@
  * was chosen, a table was booked, the last two with the party size. No name,
  * no address, and the address of the page without what is in its query.
  *
- * No script of theirs runs next to the form, where it could read what the
- * guest types:
+ * No script of theirs can read what the guest types:
  *  - Google has nothing but its script, so it runs in a hidden frame of its
- *    own (app/api/booking/[slug]/statistics-frame) that sees no form. Only
- *    that frame's policy allows a host of Google's;
+ *    own (app/api/booking/[slug]/statistics-frame). The frame is sandboxed
+ *    without an origin, so the browser refuses it this page, its storage and
+ *    its cookies, and it is not told this page's address. Only the frame's
+ *    policy allows a host of Google's;
  *  - Matomo has a documented HTTP interface, so a plain request is enough
  *    (https://developer.matomo.org/api-reference/tracking-api);
  *  - Meta documents the pixel as an image address
@@ -30,6 +31,28 @@ export function pageAddress(href: string): string {
   url.search = new URLSearchParams(kept).toString();
   url.hash = "";
   return url.href;
+}
+
+/**
+ * Google's visitor id. The frame cannot keep one, so it lives in the storage
+ * of this page, made after the yes and removed with a no.
+ */
+const clientKey = (slug: string) => `platzeo:statistics-client:${slug}`;
+
+function visitorId(slug: string): string {
+  try {
+    const saved = localStorage.getItem(clientKey(slug));
+    if (saved && /^\d+\.\d+$/.test(saved)) return saved;
+  } catch {
+    // Private mode: a new visitor with every page.
+  }
+  const id = `${crypto.getRandomValues(new Uint32Array(1))[0]}.${Math.floor(Date.now() / 1000)}`;
+  try {
+    localStorage.setItem(clientKey(slug), id);
+  } catch {
+    // As above.
+  }
+  return id;
 }
 
 type Page = { address: string; title: string; referrer: string };
@@ -65,7 +88,7 @@ export function metaAddress(id: string, page: Page, event: StatisticsEvent): str
 
 const GOOGLE_EVENTS = { view: "page_view", time: "reservation_time_chosen", booked: "reservation_booked" } as const;
 
-export function startStatistics(config: TrackingConfig, slug: string): { send(event: StatisticsEvent): void; stop(): void } {
+export function startStatistics(config: TrackingConfig, slug: string): { send(event: StatisticsEvent): void; stop(forget: boolean): void } {
   let referrer = "";
   try {
     // Which site, not which page of it.
@@ -80,7 +103,8 @@ export function startStatistics(config: TrackingConfig, slug: string): { send(ev
   let waiting: object[] | null = [];
   function toFrame(message: object) {
     if (waiting) waiting.push(message);
-    else frame?.contentWindow?.postMessage(message, window.location.origin);
+    // "*": a sandboxed frame has no origin to name. The message goes to this one window.
+    else frame?.contentWindow?.postMessage(message, "*");
   }
   function onReady(e: MessageEvent) {
     if (!frame || e.source !== frame.contentWindow || (e.data as { type?: unknown } | null)?.type !== FRAME_READY) return;
@@ -88,9 +112,12 @@ export function startStatistics(config: TrackingConfig, slug: string): { send(ev
     waiting = null;
     held.forEach(toFrame);
   }
+  const clientId = config.ga4 ? visitorId(slug) : null;
   if (config.ga4) {
     window.addEventListener("message", onReady);
     frame = document.createElement("iframe");
+    frame.setAttribute("sandbox", "allow-scripts");
+    frame.referrerPolicy = "no-referrer";
     frame.src = `/api/booking/${encodeURIComponent(slug)}/statistics-frame`;
     frame.title = "Google Analytics";
     frame.hidden = true;
@@ -103,7 +130,7 @@ export function startStatistics(config: TrackingConfig, slug: string): { send(ev
       try {
         if (config.ga4) {
           const details = event.name === "view" ? {} : { party_size: event.partySize ?? undefined, status: event.status };
-          toFrame({ type: FRAME_MESSAGE, page, name: GOOGLE_EVENTS[event.name], details });
+          toFrame({ type: FRAME_MESSAGE, page, clientId, name: GOOGLE_EVENTS[event.name], details });
         }
         if (config.matomo) {
           const { url, body } = matomoRequest(config.matomo, page, event);
@@ -118,14 +145,15 @@ export function startStatistics(config: TrackingConfig, slug: string): { send(ev
         // Not counted.
       }
     },
-    stop() {
+    stop(forget) {
       window.removeEventListener("message", onReady);
       frame?.remove();
       frame = null;
-      // The two cookies Google's script set for this address.
-      for (const cookie of document.cookie.split("; ")) {
-        const name = cookie.split("=")[0];
-        if (/^_ga(?:_|$)/.test(name)) document.cookie = `${name}=; path=/; max-age=0`;
+      if (!forget) return;
+      try {
+        localStorage.removeItem(clientKey(slug));
+      } catch {
+        // Nothing was kept.
       }
     },
   };

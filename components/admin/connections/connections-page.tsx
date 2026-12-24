@@ -9,7 +9,8 @@ import { useAccess } from "@/components/access-provider";
 import { accessRequest } from "@/components/admin/access/request";
 import { FOCUS, InlineError, SectionTitle, formatDay, relativeDay } from "@/components/admin/access/ui";
 import { CHANNEL_KINDS, CHANNEL_LABELS, type ChannelKind } from "@/lib/integrations/channels";
-import { NEWSLETTER_KINDS, SERVICE_LABELS, TRACKING_KINDS, type ServiceKind } from "@/lib/integrations/services";
+import { NEWSLETTER_KINDS, SERVICE_LABELS, TRACKING_KINDS, isNewsletterKind, type ServiceKind } from "@/lib/integrations/services";
+import { newsletterText, statisticsText } from "@/lib/legal/service-sentences";
 import { cn } from "@/lib/utils";
 import { CalendarPanel } from "./calendar-panel";
 import { ChannelPanel, channelError, type Channel } from "./channel-panel";
@@ -30,7 +31,7 @@ type Overview = {
   apiKeys: { active: number; lastUsedAt: string | null } | null;
   applications: Application[] | null;
   bookingPage: { active: boolean; url: string } | null;
-  services: { list: Service[]; newsletterOffered: boolean } | null;
+  services: { list: Service[]; newsletterOffered: boolean; restaurantName: string; ownPrivacyNotice: boolean } | null;
 };
 
 type RowData = {
@@ -248,6 +249,8 @@ function groupsOf(data: Overview, mayManage: boolean, reload: () => Promise<void
   const serviceRow = (kind: ServiceKind): RowData | null => {
     const service = data.services?.list.find((s) => s.kind === kind) ?? null;
     if (!mayManage && !service) return null;
+    const name = data.services?.restaurantName ?? "";
+    const privacyText = isNewsletterKind(kind) ? newsletterText(kind, name) : statisticsText([kind], name, "de");
     return {
       id: kind,
       name: SERVICE_LABELS[kind],
@@ -255,7 +258,15 @@ function groupsOf(data: Overview, mayManage: boolean, reload: () => Promise<void
       state: service ? (service.lastError ? `Letzter Fehler: ${service.lastError}` : since(service.createdAt)) : null,
       failed: !!service?.lastError,
       button: service ? "Verwalten" : "Einrichten",
-      panel: mayManage ? <ServicePanel key={service?.createdAt ?? "new"} kind={kind} service={service} onChanged={reload} /> : undefined,
+      panel: mayManage ? (
+        <ServicePanel
+          key={service?.createdAt ?? "new"}
+          kind={kind}
+          service={service}
+          privacyText={data.services?.ownPrivacyNotice ? privacyText : null}
+          onChanged={reload}
+        />
+      ) : undefined,
     };
   };
   if (data.services) {

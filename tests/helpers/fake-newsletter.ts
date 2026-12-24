@@ -23,6 +23,8 @@ export interface FakeNewsletter {
   members: Record<"brevo" | "mailchimp" | "cleverreach", Map<string, Member>>;
   /** Answer every call with 503 while true. */
   down: boolean;
+  /** Answer every read with 200 and a page nobody can use while true. */
+  garbled: boolean;
   reset(): void;
   close(): Promise<void>;
 }
@@ -34,10 +36,12 @@ export async function startFakeNewsletter(): Promise<FakeNewsletter> {
     writes: [],
     members: { brevo: new Map(), mailchimp: new Map(), cleverreach: new Map() },
     down: false,
+    garbled: false,
     reset() {
       fake.writes = [];
       Object.values(fake.members).forEach((m) => m.clear());
       fake.down = false;
+      fake.garbled = false;
     },
     close: () => new Promise((resolve) => server.close(() => resolve())),
   };
@@ -55,6 +59,7 @@ export async function startFakeNewsletter(): Promise<FakeNewsletter> {
       res.end(json === undefined ? "" : JSON.stringify(json));
     };
     if (fake.down) return answer(503);
+    if (fake.garbled && method === "GET") return answer(200, "<html>Maintenance</html>");
     if (method !== "GET" && !path.startsWith("/oauth/")) fake.writes.push({ service, method, path, body });
 
     if (service === "brevo") {

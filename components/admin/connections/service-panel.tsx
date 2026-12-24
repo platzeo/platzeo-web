@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AccessRequestError, accessRequest, useAccessAction } from "@/components/admin/access/request";
-import { FOCUS, Field, InlineError, InlinePanel, Muted, TextAction } from "@/components/admin/access/ui";
+import { CopyButton, FOCUS, Field, InlineError, InlinePanel, Muted, TextAction } from "@/components/admin/access/ui";
 import { SERVICE_LABELS, isNewsletterKind, trackingSettings, type NewsletterKind, type ServiceKind, type TrackingKind } from "@/lib/integrations/services";
 
 export type Service = {
@@ -78,7 +78,13 @@ function Entries({ fields, values, errors, onChange }: {
   ));
 }
 
-export function ServicePanel({ kind, service, onChanged }: { kind: ServiceKind; service: Service | null; onChanged: () => Promise<void> }) {
+export function ServicePanel({ kind, service, privacyText, onChanged }: {
+  kind: ServiceKind;
+  service: Service | null;
+  /** For a restaurant whose privacy notice is its own; ours names the service by itself. */
+  privacyText: string | null;
+  onChanged: () => Promise<void>;
+}) {
   const [ending, setEnding] = useState(false);
   const action = useAccessAction();
   return (
@@ -87,6 +93,19 @@ export function ServicePanel({ kind, service, onChanged }: { kind: ServiceKind; 
         <NewsletterForm kind={kind} service={service} onDone={onChanged} />
       ) : (
         <TrackingForm kind={kind} service={service} onDone={onChanged} />
+      )}
+      {service && !ending && service.openRemovals > 0 && (
+        <p className="mt-3 text-sm text-[var(--color-on-surface)]">
+          {service.openRemovals === 1 ? "Eine Abmeldung ist" : `${service.openRemovals} Abmeldungen sind`} dort noch nicht angekommen.
+          platzeo versucht es weiter.
+        </p>
+      )}
+      {service && privacyText && (
+        <div className="mt-5 max-w-2xl">
+          <p className="text-sm font-medium text-[var(--color-on-surface)]">Für Ihre Datenschutzerklärung</p>
+          <Muted className="mb-2 mt-1">{privacyText}</Muted>
+          <CopyButton value={privacyText} label="Text kopieren" />
+        </div>
       )}
       {service &&
         (ending ? (

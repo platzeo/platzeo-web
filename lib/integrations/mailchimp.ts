@@ -6,7 +6,7 @@
  */
 import { createHash } from "node:crypto";
 import type { NewsletterService } from "./newsletter-service";
-import { ServiceError, rows, serviceRequest, type ServiceAnswer } from "./service-request";
+import { ServiceError, refusing, rows, serviceRequest, unclear, type ServiceAnswer } from "./service-request";
 
 const KEY = /^[0-9a-zA-Z_-]{16,100}-([a-z]{2,4}\d{1,3})$/;
 
@@ -27,7 +27,15 @@ async function call(credentials: Record<string, string>, method: string, path: s
 
 const member = (listId: string, email: string) =>
   `/lists/${encodeURIComponent(listId)}/members/${createHash("md5").update(email.toLowerCase()).digest("hex")}`;
-const statusOf = (answer: ServiceAnswer) => (answer.status === 200 ? String((answer.body as { status?: unknown } | null)?.status ?? "") : null);
+
+/** The status of the member, or null when Mailchimp does not know the address. */
+async function statusOf(credentials: Record<string, string>, path: string): Promise<string | null> {
+  const { status, body } = await call(credentials, "GET", `${path}?fields=status`);
+  if (status === 404) return null;
+  const value = (body as { status?: unknown } | null)?.status;
+  if (status !== 200 || typeof value !== "string") throw unclear("Mailchimp");
+  return value;
+}
 
 export const mailchimp: NewsletterService = {
   fields: ["key"],
@@ -43,7 +51,7 @@ export const mailchimp: NewsletterService = {
   async send(credentials, settings, person) {
     const path = member(settings.list, person.email);
     // "pending" would take somebody who is subscribed off the list until they confirm again.
-    if (statusOf(await call(credentials, "GET", `${path}?fields=status`)) === "subscribed") return settings.list;
+    if ((await statusOf(credentials, path)) === "subscribed") return settings.list;
     const { status, body } = await call(credentials, "PUT", `${path}?skip_merge_validation=true`, {
       email_address: person.email,
       status_if_new: "pending",
@@ -52,14 +60,18 @@ export const mailchimp: NewsletterService = {
     });
     if (status === 200) return settings.list;
     if (status === 404) throw new ServiceError("connection", "Mailchimp findet die Zielgruppe nicht. Bitte wählen Sie sie neu.");
-    console.error(`[newsletter] Mailchimp answered ${status} (${String((body as { title?: unknown } | null)?.title ?? "no title")})`);
+    const { title, detail } = (body ?? {}) as { title?: unknown; detail?: unknown };
     // Addresses that were deleted for good or are locked after an
     // unsubscribe come back only through a form of Mailchimp's own.
-    throw new ServiceError("contact", "Mailchimp nimmt die Adresse eines Gastes nicht an.");
+    if (/forgotten email|compliance state/i.test(String(title)) || /valid email|fake or invalid/i.test(String(detail))) {
+      throw new ServiceError("contact", "Mailchimp nimmt die Adresse eines Gastes nicht an.");
+    }
+    console.error(`[newsletter] Mailchimp answered ${status} (${String(title ?? "no title")})`);
+    throw refusing("Mailchimp");
   },
   async takeBack(credentials, settings, { email, listId }, erased) {
     const path = member(listId ?? settings.list, email);
-    const state = statusOf(await call(credentials, "GET", `${path}?fields=status`));
+    const state = await statusOf(credentials, path);
     if (state === null || (!erased && !["subscribed", "pending"].includes(state))) return;
     const { status } = erased
       ? await call(credentials, "POST", `${path}/actions/delete-permanent`)

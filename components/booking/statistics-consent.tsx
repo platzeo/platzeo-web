@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { privacyHref } from "@/components/booking/privacy-note";
 import { getBookingStrings, type BookingLang } from "@/lib/booking-i18n";
 import { SERVICE_LABELS, TRACKING_KINDS, type TrackingConfig } from "@/lib/integrations/services";
 import { startStatistics, type StatisticsEvent } from "@/lib/integrations/tracking-client";
@@ -30,25 +31,51 @@ const BUTTON =
  * Asks once whether the restaurant's statistics services may be used, and
  * loads them only after a yes. The form does not wait for the answer.
  */
-export function StatisticsConsent({ slug, tracking, lang }: { slug: string; tracking: TrackingConfig; lang: BookingLang }) {
+export function StatisticsConsent({ slug, tracking, lang, privacyUrl }: {
+  slug: string;
+  tracking: TrackingConfig;
+  lang: BookingLang;
+  privacyUrl: string | null;
+}) {
   const t = getBookingStrings(lang);
   const services = TRACKING_KINDS.filter((kind) => tracking[kind]);
   const [asking, setAsking] = useState(false);
   const running = useRef<ReturnType<typeof startStatistics> | null>(null);
-  // What happened so far, for a yes that comes later. Stays in this tab.
-  const seen = useRef<StatisticsEvent[]>([{ name: "view" }]);
+  // What happened while the question was open, for a yes that comes. It
+  // stays in this tab, and a no throws it away.
+  const waiting = useRef<StatisticsEvent[]>([{ name: "view" }]);
+  const refused = useRef(false);
+  /** Page and time are counted once per visit, however often the guest changes the answer. */
+  const counted = useRef(new Set<StatisticsEvent["name"]>());
+
+  function send(event: StatisticsEvent) {
+    counted.current.add(event.name);
+    running.current?.send(event);
+  }
 
   function start() {
     if (running.current) return;
+    // After a no the page is seen with the yes, and nothing from before counts.
+    if (refused.current && !counted.current.has("view")) waiting.current = [{ name: "view" }];
+    refused.current = false;
     running.current = startStatistics(tracking, slug);
-    seen.current.forEach((event) => running.current?.send(event));
+    waiting.current.forEach(send);
+    waiting.current = [];
+  }
+
+  function refuse() {
+    refused.current = true;
+    waiting.current = [];
+    running.current?.stop(true);
+    running.current = null;
   }
 
   useEffect(() => {
     const add = (event: StatisticsEvent) => {
-      if (event.name === "time" && seen.current.some((e) => e.name === "time")) return;
-      seen.current.push(event);
-      running.current?.send(event);
+      if (refused.current) return;
+      if (event.name === "time" && (counted.current.has("time") || waiting.current.some((e) => e.name === "time"))) return;
+      if (running.current) send(event);
+      else waiting.current.push(event);
     };
     const onStep = (e: Event) => {
       const { step, partySize } = (e as CustomEvent<{ step?: string; partySize?: number }>).detail ?? {};
@@ -63,13 +90,14 @@ export function StatisticsConsent({ slug, tracking, lang }: { slug: string; trac
     window.addEventListener("platzeo:booking-confirmed", onBooked);
     window.addEventListener(ASK_AGAIN, onAsk);
     const answer = readAnswer(slug, services);
-    if (answer?.yes) start();
     if (!answer) setAsking(true);
+    else if (answer.yes) start();
+    else refuse();
     return () => {
       window.removeEventListener("platzeo:step-changed", onStep);
       window.removeEventListener("platzeo:booking-confirmed", onBooked);
       window.removeEventListener(ASK_AGAIN, onAsk);
-      running.current?.stop();
+      running.current?.stop(false);
       running.current = null;
     };
     // The page is rendered once per restaurant.
@@ -84,10 +112,7 @@ export function StatisticsConsent({ slug, tracking, lang }: { slug: string; trac
     }
     setAsking(false);
     if (yes) start();
-    else {
-      running.current?.stop();
-      running.current = null;
-    }
+    else refuse();
   }
 
   if (!asking) return null;
@@ -99,9 +124,19 @@ export function StatisticsConsent({ slug, tracking, lang }: { slug: string; trac
       data-testid="statistics-consent"
       className="sticky bottom-0 z-20 border-t border-[var(--color-outline-variant)] bg-[var(--color-surface-container-lowest)]"
     >
-      <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-center gap-x-5 gap-y-2 px-4 py-3">
-        <p className="text-sm text-[var(--color-on-surface)]">{t.statisticsAsk(new Intl.ListFormat(lang).format(names))}</p>
-        <div className="flex gap-2">
+      <div className="mx-auto flex max-w-3xl flex-col items-center gap-x-6 gap-y-2 px-4 py-3 sm:flex-row sm:justify-center">
+        <p className="text-sm text-[var(--color-on-surface)]">
+          {t.statisticsAsk(new Intl.ListFormat(lang).format(names), !!tracking.meta)}{" "}
+          <a
+            href={privacyHref(privacyUrl, lang)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="whitespace-nowrap underline underline-offset-2 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center"
+          >
+            {t.privacy}
+          </a>
+        </p>
+        <div className="flex shrink-0 gap-2">
           <button type="button" className={BUTTON} onClick={() => answer(false)}>
             {t.statisticsNo}
           </button>

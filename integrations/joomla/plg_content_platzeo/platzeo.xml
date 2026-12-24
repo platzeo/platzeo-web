@@ -5,14 +5,18 @@
 	<creationDate>2026-12</creationDate>
 	<author>platzeo</author>
 	<authorUrl>https://platzeo.de</authorUrl>
-	<license>GPL-2.0-or-later</license>
+	<license>GPL-2.0-or-later, see LICENSE.txt</license>
 	<description>PLG_CONTENT_PLATZEO_DESCRIPTION</description>
 	<namespace path="src">Platzeo\Plugin\Content\Platzeo</namespace>
 	<files>
 		<folder plugin="platzeo">services</folder>
 		<folder>src</folder>
 		<folder>language</folder>
+		<filename>LICENSE.txt</filename>
 	</files>
+	<updateservers>
+		<server type="extension" name="platzeo">https://platzeo.de/platzeo-joomla.xml</server>
+	</updateservers>
 	<config>
 		<fields name="params">
 			<fieldset name="basic">

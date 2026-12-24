@@ -117,7 +117,8 @@ export interface BookingStrings {
   /** Link under the booking form to the loyalty sign-up page. */
   loyaltyLink: string;
   statistics: string;
-  statisticsAsk: (services: string) => string;
+  /** `ads`: one of the services measures ads too, which the guest has to know. */
+  statisticsAsk: (services: string, ads: boolean) => string;
   statisticsYes: string;
   statisticsNo: string;
   /** Button under a long welcome text in the hero that shows the rest (G-32). */
@@ -236,7 +237,8 @@ const STRINGS: Record<"de" | "en", BookingStrings> = {
     requestNow: "Anfrage senden",
     loyaltyLink: "Treuekarte anfordern",
     statistics: "Statistik",
-    statisticsAsk: (services) => `Dürfen wir mit ${services} zählen, wie diese Seite genutzt wird?`,
+    statisticsAsk: (services, ads) =>
+      `Dürfen wir mit ${services} zählen, wie diese Seite genutzt wird${ads ? " und ob Anzeigen bei Facebook und Instagram zu Reservierungen führen" : ""}?`,
     statisticsYes: "Ja",
     statisticsNo: "Nein",
     welcomeMore: "mehr",
@@ -342,7 +344,8 @@ const STRINGS: Record<"de" | "en", BookingStrings> = {
     requestNow: "Send request",
     loyaltyLink: "Get a loyalty card",
     statistics: "Statistics",
-    statisticsAsk: (services) => `May we use ${services} to count how this page is used?`,
+    statisticsAsk: (services, ads) =>
+      `May we use ${services} to count how this page is used${ads ? " and whether ads on Facebook and Instagram lead to reservations" : ""}?`,
     statisticsYes: "Yes",
     statisticsNo: "No",
     welcomeMore: "more",

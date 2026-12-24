@@ -148,11 +148,88 @@ describe("a booking", () => {
     fake.down = false;
     await drainNewsletter({ now: later(10 * MINUTE) });
     expect(fake.members.mailchimp.has(md5(email))).toBe(false);
-    expect((await contacts()).filter((c) => c.email === email)).toEqual([]);
+    expect((await contacts()).find((c) => c.email === email)).toMatchObject({ wanted: "off", status: "done" });
   });
 });
 
+/** Known before the tick, so there is no consent on our record: only the service was asked. */
+async function wishes(email: string) {
+  expect((await book(email, false, 4)).status).toBe(201);
+  expect((await book(email, true)).status).toBe(201);
+  await settled();
+  fake.members.mailchimp.set(md5(email), { state: "subscribed" });
+  const guest = await guestOf(email);
+  expect(guest.marketingConsent).toBe(false);
+  return guest;
+}
+
+async function erase(guestId: string) {
+  await db.delete(schema.reservations).where(eq(schema.reservations.guestId, guestId));
+  const res = await request(`/api/admin/guests/${guestId}`, { method: "DELETE", jar: owner });
+  expect(res.status, res.body).toBe(200);
+  await settled();
+}
+
 describe("leaving", () => {
+  it("deletes a guest at the service who withdrew first and is deleted later", async () => {
+    await connect("mailchimp", { list: "a1b2c3" });
+    const email = uniqueEmail("erst-dann");
+    const guest = await wishes(email);
+    // The button next to the wish on the guest record.
+    const wish = async () => (await request(`/api/admin/guests/${guest.id}`, { jar: owner })).json<{ newsletterWishAt: string | null }>().newsletterWishAt;
+    expect(await wish()).not.toBeNull();
+    await request(`/api/admin/guests/${guest.id}`, { method: "PUT", jar: owner, json: { marketingConsent: false } });
+    await settled();
+    expect(await wish()).toBeNull();
+    expect(fake.members.mailchimp.get(md5(email))?.state).toBe("unsubscribed");
+    await erase(guest.id);
+    expect(fake.members.mailchimp.has(md5(email))).toBe(false);
+  });
+
+  it("deletes a guest at the service whose sign-up was made before the service was connected again", async () => {
+    await connect("mailchimp", { list: "a1b2c3" });
+    const email = uniqueEmail("wieder");
+    const guest = await wishes(email);
+    expect((await request(`${PATH}/mailchimp`, { method: "DELETE", jar: owner })).status).toBe(200);
+    expect((await connect("mailchimp", { list: "a1b2c3" })).status).toBe(201);
+    await erase(guest.id);
+    expect(fake.members.mailchimp.has(md5(email))).toBe(false);
+  });
+
+  it("takes the old address off the list when staff remove or change it", async () => {
+    await connect("mailchimp", { list: "a1b2c3" });
+    const [removed, changed, next] = [uniqueEmail("ohne"), uniqueEmail("alt"), uniqueEmail("neu")];
+    for (const [email, becomes] of [[removed, ""], [changed, next]]) {
+      expect((await book(email, true)).status).toBe(201);
+      await settled();
+      fake.members.mailchimp.set(md5(email), { state: "subscribed" });
+      const guest = await guestOf(email);
+      const res = await request(`/api/admin/guests/${guest.id}`, { method: "PUT", jar: owner, json: { email: becomes } });
+      expect(res.status, res.body).toBe(200);
+      await settled();
+      expect(fake.members.mailchimp.get(md5(email))?.state).toBe("unsubscribed");
+    }
+    expect(fake.members.mailchimp.has(md5(next))).toBe(false);
+    expect((await guestOf(next)).marketingConsent).toBe(false);
+  });
+
+  it("does not take an answer it cannot read for a withdrawal that arrived", async () => {
+    await connect("mailchimp", { list: "a1b2c3" });
+    const email = uniqueEmail("unklar");
+    const guest = await wishes(email);
+    fake.garbled = true;
+    await request(`/api/admin/guests/${guest.id}`, { method: "PUT", jar: owner, json: { marketingConsent: false } });
+    const row = async () => (await contacts()).find((c) => c.email === email);
+    await vi.waitFor(async () => {
+      await drainNewsletter();
+      expect((await row())?.attempts).toBeGreaterThan(0);
+    }, { timeout: 10_000, interval: 200 });
+    expect(await row()).toMatchObject({ wanted: "off", status: "pending" });
+    fake.garbled = false;
+    await drainNewsletter({ now: later(24 * 60 * MINUTE) });
+    expect(fake.members.mailchimp.get(md5(email))?.state).toBe("unsubscribed");
+  });
+
   // What each service has of a guest: subscribed, after the withdrawal, after the deletion.
   const cases: [NewsletterKind, Record<string, string>, (email: string) => void, (email: string) => unknown, unknown][] = [
     ["brevo", { list: "7", template: "3" }, (e) => fake.members.brevo.set(e, { state: "", lists: [7, 8] }), (e) => fake.members.brevo.get(e)?.lists, [8]],
@@ -188,7 +265,7 @@ describe("leaving", () => {
     await settled();
     const left = kind === "mailchimp" ? fake.members.mailchimp.has(md5(other)) : fake.members[kind].has(other);
     expect(left).toBe(false);
-    // And no address stays with us either.
-    expect((await contacts()).filter((c) => [email, other].includes(c.email))).toEqual([]);
+    // And the address of a deleted guest does not stay with us either.
+    expect((await contacts()).filter((c) => c.email === other)).toEqual([]);
   });
 });

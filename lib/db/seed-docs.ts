@@ -752,7 +752,7 @@ Unter **Buchungsseite → Formularfelder** legen Sie fest, welche Felder das Buc
 ## AGB und Newsletter
 
 - **AGB-Checkbox aktivieren** – Gäste müssen zustimmen. Den Link zu Ihren AGB tragen Sie unter *AGB-URL* ein.
-- **Newsletter-Checkbox aktivieren** – freiwillige Zustimmung mit Ihrem eigenen Text (*Newsletter-Label*). Formulieren Sie klar, wozu der Gast zustimmt.
+- **Newsletter-Checkbox aktivieren** – erscheint, sobald unter **Einstellungen → Verbindungen** ein Newsletter-Dienst verbunden ist: freiwillige Zustimmung mit Ihrem eigenen Text (*Newsletter-Label*). Formulieren Sie klar, wozu der Gast zustimmt.
 
 ## Eigene Felder
 
@@ -1391,7 +1391,7 @@ Für Joomla 6 gibt es ein Plugin: [platzeo-joomla.zip](/platzeo-joomla.zip)
 1. Öffnen Sie in Joomla *System*, *Erweiterungen* unter *Installieren* und laden Sie die Datei hoch.
 2. Öffnen Sie *System*, *Plugins* und dort *Inhalt - platzeo Reservierung*.
 3. Tragen Sie den Namen Ihres Restaurants bei platzeo ein. Es ist der Anfang Ihres Buchungslinks: bei https://alte-muehle.platzeo.de ist es *alte-muehle*.
-4. Stellen Sie den Status auf *Aktiviert* und speichern Sie.
+4. Stellen Sie den Status auf *Aktiviert* und speichern Sie. Neue Versionen zeigt Joomla unter *System*, *Aktualisieren* an.
 5. Schreiben Sie in einem Beitrag an die gewünschte Stelle:
 
 \`\`\`
@@ -1414,12 +1414,12 @@ Rufen Sie die Seite danach auf und wählen Sie einen Tag. Sehen Sie freie Zeiten
         summary: "Das Reservierungsformular als Inhaltselement in TYPO3 13 und 14.",
         body: `# Reservierungsformular in TYPO3
 
-Für TYPO3 13.4 und 14.3 gibt es eine Erweiterung: [platzeo-typo3.zip](/platzeo-typo3.zip)
+Für TYPO3 13.4 und 14.3 gibt es eine Erweiterung: [platzeo_booking_1.0.0.zip](/platzeo_booking_1.0.0.zip)
 
 ## Installieren
 
 - **Mit Composer:** Entpacken Sie die Datei in Ihrem Projekt nach *packages/platzeo_booking* und führen Sie die Befehle unten aus.
-- **Ohne Composer:** Laden Sie die Datei unter *Erweiterungen* hoch. Sie muss dafür *platzeo_booking_1.0.0.zip* heißen.
+- **Ohne Composer:** Laden Sie die Datei unter *Erweiterungen* hoch. Lassen Sie den Dateinamen, wie er ist, TYPO3 liest daraus Name und Version.
 
 \`\`\`
 composer config repositories.platzeo path packages/platzeo_booking
@@ -1543,15 +1543,21 @@ Mit Brevo, Mailchimp oder CleverReach melden sich Gäste beim Reservieren zu Ihr
 1. Klicken Sie bei Ihrem Dienst auf *Einrichten* und geben Sie den Schlüssel ein. Wo Sie ihn finden, steht dabei.
 2. Wählen Sie die Liste. Bei Brevo wählen Sie auch die E-Mail, mit der Gäste ihre Anmeldung bestätigen. Das ist eine Vorlage mit dem Tag *optin*. Bei CleverReach wählen Sie das Anmeldeformular, es bringt Liste und E-Mail mit.
 
-Nur wer das Kästchen ankreuzt, geht an den Dienst, mit Name und E-Mail-Adresse. Der Dienst schickt dem Gast eine E-Mail, und erst mit dem Klick darin ist er angemeldet. Widerruft ein Gast seine Zustimmung oder löschen Sie ihn in platzeo, nimmt platzeo ihn dort von der Liste. Ist der Dienst gerade nicht erreichbar, versucht platzeo es weiter. Reservierungen warten nie darauf.
+Nur wer das Kästchen ankreuzt, geht an den Dienst, mit Name und E-Mail-Adresse. Der Dienst schickt dem Gast eine E-Mail, und erst mit dem Klick darin ist er angemeldet. Widerruft ein Gast seine Zustimmung, nimmt platzeo ihn dort von der Liste. Löschen Sie einen Gast in platzeo, werden auch seine Daten beim Dienst gelöscht, außer er steht dort noch auf einer anderen Ihrer Listen. Entfernen oder ändern Sie seine E-Mail-Adresse, geht die alte Adresse von der Liste. Die neue meldet platzeo nicht von selbst an. Ist der Dienst gerade nicht erreichbar, versucht platzeo es weiter. Reservierungen warten nie darauf.
+
+Am Gast sehen Sie, dass er den Newsletter gewünscht hat, und können ihn mit *Abbestellen* abmelden. Kommt eine Abmeldung beim Dienst nicht an, steht das bei der Verbindung. platzeo versucht es 90 Tage lang.
 
 Meldet sich ein Gast über den Link im Newsletter ab, weiß das nur der Dienst. In platzeo bleibt seine Zustimmung stehen.
+
+Gäste mit Newsletter anonymisiert platzeo nicht nach ${GUEST_RETENTION_MONTHS} Monaten ohne Besuch. Sie bleiben, bis sie abbestellen.
+
+Hat Ihr Restaurant eine eigene Datenschutzerklärung, finden Sie bei jedem verbundenen Newsletter- und Statistikdienst einen Text dafür zum Kopieren.
 
 ## Statistik
 
 Google Analytics, Matomo und das Meta-Pixel messen auf Ihrer Buchungsseite drei Dinge: Seite gesehen, Uhrzeit gewählt, reserviert. Dazu kommen Personenzahl und Status, nie ein Name oder eine E-Mail-Adresse.
 
-Tragen Sie die Kennung ein, bei Matomo auch die Adresse. Gäste sehen dann auf der Buchungsseite eine Zeile mit *Ja* und *Nein*. Vor dem Ja wird nichts geladen. Unten auf der Seite können sie ihre Antwort unter *Statistik* ändern.
+Tragen Sie die Kennung ein, bei Matomo auch die Adresse. Gäste sehen dann auf der Buchungsseite eine Zeile mit *Ja* und *Nein*. Vor dem Ja wird nichts geladen, und nach einem Nein wird auch später nichts nachgereicht. Beim Meta-Pixel sagt die Zeile dazu, dass auch die Wirkung von Anzeigen gemessen wird. Unten auf der Seite können sie ihre Antwort unter *Statistik* ändern.
 
 - **Google Analytics:** page_view, reservation_time_chosen und reservation_booked, mit party_size und status.
 - **Matomo:** Seitenaufruf und die Ereignisse *Uhrzeit gewählt* und *Reserviert* in der Kategorie *Reservierung*. Der Wert ist die Personenzahl.
@@ -2217,7 +2223,7 @@ platzeo anonymisiert Gästedaten automatisch ${GUEST_RETENTION_MONTHS} Monate na
 
 Dabei werden Name, E-Mail, Telefon, Notizen, der Anlass und die Antworten auf Zusatzfelder entfernt. Die Reservierungen selbst (Datum, Uhrzeit, Personenzahl, Status) bleiben ohne Personenbezug für Ihre Statistik erhalten.
 
-Ausgenommen sind Gäste mit einem verknüpften Gästekonto: Ihre Daten bleiben, solange das Konto besteht. Eine Treuekarte allein hält einen Gast nicht: Wurde sie ${GUEST_RETENTION_MONTHS} Monate lang weder gestempelt noch eingelöst, wird der Gast wie jeder andere anonymisiert. Die Prüfung läuft jede Nacht. platzeo hält dabei nur fest, wie viele Gäste anonymisiert wurden, nie wer.
+Ausgenommen sind Gäste mit einem verknüpften Gästekonto: Ihre Daten bleiben, solange das Konto besteht. Auch Gäste, die Ihren Newsletter bekommen, bleiben, bis sie ihn abbestellen. Eine Treuekarte allein hält einen Gast nicht: Wurde sie ${GUEST_RETENTION_MONTHS} Monate lang weder gestempelt noch eingelöst, wird der Gast wie jeder andere anonymisiert. Die Prüfung läuft jede Nacht. platzeo hält dabei nur fest, wie viele Gäste anonymisiert wurden, nie wer.
 
 ## Aktivitätsprotokoll
 

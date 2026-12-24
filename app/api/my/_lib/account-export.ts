@@ -109,6 +109,8 @@ function restaurantBlockEn(data: GuestExport) {
       newsletter: g.marketingConsent,
       newsletterConsentGivenAt: iso(g.marketingConsentAt),
       newsletterConsentText: g.marketingConsentText ?? "",
+      newsletterService: g.newsletterAsked?.service ?? "",
+      newsletterConfirmationAskedAt: iso(g.newsletterAsked?.at ?? null),
       guestAccount: g.hasAccount,
       createdAt: iso(g.createdAt),
       updatedAt: iso(g.updatedAt),

@@ -5,7 +5,7 @@
  * has clicked the link in it.
  */
 import type { Choice, NewsletterService } from "./newsletter-service";
-import { ServiceError, rows, serviceRequest, type ServiceAnswer } from "./service-request";
+import { ServiceError, refusing, rows, serviceRequest, unclear, type ServiceAnswer } from "./service-request";
 
 const base = () => process.env.BREVO_API_URL || "https://api.brevo.com/v3";
 
@@ -35,6 +35,16 @@ async function lists(credentials: Record<string, string>): Promise<Choice[]> {
   return all;
 }
 
+/** The lists the address is on, or null when Brevo does not know it. */
+async function contactOf(credentials: Record<string, string>, path: string): Promise<{ listIds: string[]; blocked: boolean } | null> {
+  const { status, body } = await call(credentials, "GET", path);
+  if (status === 404) return null;
+  const contact = body as { listIds?: unknown; emailBlacklisted?: unknown } | null;
+  if (status !== 200 || !Array.isArray(contact?.listIds)) throw unclear("Brevo");
+  return { listIds: contact.listIds.map(String), blocked: contact.emailBlacklisted === true };
+}
+const pathOf = (email: string) => `/contacts/${encodeURIComponent(email)}?identifierType=email_id`;
+
 export const brevo: NewsletterService = {
   fields: ["key"],
   async check(credentials) {
@@ -60,11 +70,8 @@ export const brevo: NewsletterService = {
   },
   async send(credentials, settings, person, returnUrl) {
     const listId = Number(settings.list);
-    const known = await call(credentials, "GET", `/contacts/${encodeURIComponent(person.email)}?identifierType=email_id`);
-    const contact = known.body as { listIds?: unknown; emailBlacklisted?: unknown } | null;
-    if (known.status === 200 && Array.isArray(contact?.listIds) && contact.listIds.includes(listId) && contact.emailBlacklisted !== true) {
-      return settings.list;
-    }
+    const known = await contactOf(credentials, pathOf(person.email));
+    if (known?.listIds.includes(settings.list) && !known.blocked) return settings.list;
     const ask = (withName: boolean) =>
       call(credentials, "POST", "/contacts/doubleOptinConfirmation", {
         email: person.email,
@@ -78,27 +85,32 @@ export const brevo: NewsletterService = {
     // An account without these attributes: the address alone will do.
     if (status === 400 && /attribute/i.test(String((body as { message?: unknown } | null)?.message ?? ""))) ({ status, body } = await ask(false));
     if (status >= 200 && status < 300) return settings.list;
-    const { code, message } = (body ?? {}) as { code?: unknown; message?: unknown };
-    if (/email/i.test(String(message ?? "")) && !/template/i.test(String(message ?? ""))) {
+    const code = String((body as { code?: unknown } | null)?.code ?? "no code");
+    const message = String((body as { message?: unknown } | null)?.message ?? "");
+    if (/(?:invalid|not valid)[^.]{0,20}e-?mail|e-?mail[^.]{0,30}(?:invalid|not valid)/i.test(message)) {
       throw new ServiceError("contact", "Brevo nimmt die Adresse eines Gastes nicht an.");
     }
-    console.error(`[newsletter] Brevo answered ${status} (${String(code ?? "no code")})`);
-    throw new ServiceError("connection", "Brevo findet die Liste oder die Bestätigungs-Vorlage nicht. Bitte wählen Sie sie neu.");
+    console.error(`[newsletter] Brevo answered ${status} (${code})`);
+    if (code === "document_not_found" || /template|list/i.test(message)) {
+      throw new ServiceError("connection", "Brevo findet die Liste oder die Bestätigungs-Vorlage nicht. Bitte wählen Sie sie neu.");
+    }
+    throw refusing("Brevo");
   },
   async takeBack(credentials, settings, { email, listId: putOn }, erased) {
     const listId = putOn ?? settings.list;
-    const path = `/contacts/${encodeURIComponent(email)}?identifierType=email_id`;
-    const { status, body } = await call(credentials, "GET", path);
-    if (status !== 200) return;
-    const listIds = ((body as { listIds?: unknown }).listIds as unknown[] | undefined) ?? [];
-    if (!erased || listIds.some((id) => String(id) !== listId)) {
-      // On other lists of the restaurant too: those are not ours to touch.
-      if (!listIds.some((id) => String(id) === listId)) return;
-      const removed = await call(credentials, "POST", `/contacts/lists/${encodeURIComponent(listId)}/contacts/remove`, { emails: [email] });
-      if (removed.status < 300 || removed.status === 404) return;
+    const known = await contactOf(credentials, pathOf(email));
+    if (!known) return;
+    // On other lists of the restaurant too: those are not ours to touch.
+    if (!erased || known.listIds.some((id) => id !== listId)) {
+      if (!known.listIds.includes(listId)) return;
+      const { status, body } = await call(credentials, "POST", `/contacts/lists/${encodeURIComponent(listId)}/contacts/remove`, { emails: [email] });
+      // A 201 can still name addresses it left on the list, in either of these places.
+      const answer = body as { failure?: unknown; contacts?: { failure?: unknown } } | null;
+      const left = [answer?.failure, answer?.contacts?.failure].some((f) => Array.isArray(f) && f.length > 0);
+      if (status === 404 || (status < 300 && !left)) return;
       throw new ServiceError("retry", "Brevo hat eine Abmeldung nicht angenommen.");
     }
-    const deleted = await call(credentials, "DELETE", path);
+    const deleted = await call(credentials, "DELETE", pathOf(email));
     if (deleted.status >= 300 && deleted.status !== 404) throw new ServiceError("retry", "Brevo hat eine Löschung nicht angenommen.");
   },
 };

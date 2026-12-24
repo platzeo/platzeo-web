@@ -20,9 +20,14 @@ test("nothing of a third party is loaded before the yes, and afterwards no name 
     }
   });
 
-  const response = await page.goto(tenantUrl(restaurant.slug, "/?utm_source=insta&von=Gerlinde"));
-  // The page with the form never allows a script of Google's, only its hidden frame does.
-  expect(response?.headers()["content-security-policy"]).not.toContain("googletagmanager");
+  // In place of Google's script: one that tries to read the form.
+  await page.route("https://www.googletagmanager.com/**", (route) =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body: `try { window.found = parent.document.body.innerHTML.length } catch { window.found = "blocked" }`,
+    }),
+  );
+  await page.goto(tenantUrl(restaurant.slug, "/?utm_source=insta&von=Gerlinde"));
   const question = page.getByTestId("statistics-consent");
   await expect(question).toContainText("Google Analytics, Matomo und Meta");
   await expectNoHorizontalOverflow(page);
@@ -43,12 +48,25 @@ test("nothing of a third party is loaded before the yes, and afterwards no name 
   await expect(question).toHaveCount(0);
   expect(outside).toEqual([]);
 
-  // The guest changes the answer.
-  await page.getByRole("button", { name: "Statistik" }).click();
-  await question.getByRole("button", { name: "Ja" }).click();
+  // The guest changes the answer. What happened under the no stays uncounted.
+  const metaEvents = () => outside.filter((r) => r.host === "www.facebook.com").map((r) => new URL(r.url).searchParams.get("ev"));
+  const answer = async (name: "Ja" | "Nein") => {
+    await page.getByRole("button", { name: "Statistik" }).click();
+    await question.getByRole("button", { name }).click();
+  };
+  await expect(page.getByLabel("Vorname")).toHaveValue("Gerlinde");
+  await answer("Ja");
   await expect.poll(() => [...new Set(outside.map((r) => r.host))].sort()).toEqual(
     ["matomo.example.invalid", "www.facebook.com", "www.googletagmanager.com"],
   );
+  expect(metaEvents()).toEqual(["PageView"]);
+  // Google's script finds neither the form nor the address of the page.
+  const frame = page.frames().find((f) => f.url().includes("statistics-frame"));
+  await expect.poll(() => frame?.evaluate(() => (window as unknown as { found?: unknown }).found)).toBe("blocked");
+  expect(await frame?.evaluate(() => document.referrer)).toBe("");
+  // No and yes once more counts nothing twice.
+  await answer("Nein");
+  await answer("Ja");
 
   await page.getByLabel("Vorname").fill("Gerlinde");
   await page.getByLabel("Nachname").fill("Geheim");
@@ -60,5 +78,6 @@ test("nothing of a third party is loaded before the yes, and afterwards no name 
   const sent = outside.map((r) => `${r.url} ${r.body}`).join("\n");
   expect(sent).toContain("e_n=confirmed&e_v=2");
   expect(sent).not.toMatch(/Gerlinde|Geheim/i);
+  expect(metaEvents()).toEqual(["PageView", "Schedule"]);
   expect(issues.pageErrors).toEqual([]);
 });

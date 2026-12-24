@@ -18,6 +18,9 @@
  * a use.
  *
  * Kept, whatever their age:
+ *  - guests who get the newsletter: their consent is a reason to keep name
+ *    and address (owner, 2026-12-25). They are looked at again once they
+ *    unsubscribed,
  *  - guests linked to a guest account (/my): the account is the person's
  *    own and keeps their history together,
  *  - the shared rows (walk-ins, "Gelöschter Gast"), which are nobody.
@@ -50,6 +53,7 @@ import {
 } from "@/lib/db/schema";
 import { dateStrInTz } from "@/lib/dates";
 import { recordEvent } from "@/lib/events";
+import { newsletterAskedAt } from "@/lib/integrations/newsletter";
 import {
   DELETED_GUEST_EMAIL,
   DELETED_GUEST_FIRST_NAME,
@@ -90,6 +94,8 @@ export function pastRetention(cutoff: RetentionCutoff): SQL {
   return sql`(
     ${guests.createdAt} < ${at}
     AND ${guests.accountId} IS NULL
+    AND NOT ${guests.marketingConsent}
+    AND ${newsletterAskedAt} IS NULL
     AND ${guests.email} <> ${DELETED_GUEST_EMAIL}
     AND ${guests.email} <> ${WALKIN_GUEST_EMAIL}
     AND ${guests.email} NOT LIKE ${"%@walkin.platzeo.de"}

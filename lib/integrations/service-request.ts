@@ -18,7 +18,8 @@ export class ServiceError extends Error {
   }
 }
 
-const TIMEOUT_MS = 10_000;
+/** Up to five calls for one address, and the drain has to end before its cron call does. */
+const TIMEOUT_MS = 6_000;
 
 export type ServiceAnswer = { status: number; body: unknown };
 
@@ -52,6 +53,9 @@ export async function serviceRequest(
   if (status === 408 || status === 429 || status >= 500) {
     throw new ServiceError("retry", `${service} antwortet gerade nicht.`);
   }
+  if (status === 402) {
+    throw new ServiceError("connection", `${service} nimmt gerade nichts an, weil dort eine Zahlung oder ein größerer Tarif fehlt. Bitte prüfen Sie Ihr Konto bei ${service}.`);
+  }
   let body: unknown = null;
   try {
     body = JSON.parse(text);
@@ -60,6 +64,13 @@ export async function serviceRequest(
   }
   return { status, body };
 }
+
+/** An answer that says neither "here it is" nor "not known". Never read it as one of the two. */
+export const unclear = (service: string) => new ServiceError("retry", `${service} antwortet gerade nicht richtig.`);
+
+/** The service takes nobody at the moment: a full account, a lock, something it did not document. */
+export const refusing = (service: string) =>
+  new ServiceError("connection", `${service} nimmt gerade keine Anmeldungen an. Bitte prüfen Sie Ihr Konto bei ${service}, zum Beispiel die Zahl der Kontakte in Ihrem Tarif.`);
 
 /** The entries of a list in an answer, whatever else is in it. */
 export function rows(body: unknown, field?: string): Record<string, unknown>[] {

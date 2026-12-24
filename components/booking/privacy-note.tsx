@@ -53,6 +53,13 @@ export function usablePrivacyUrl(value: string | null | undefined): string | nul
   return typeof value === "string" && /^https?:\/\/\S+$/i.test(value.trim()) ? value.trim() : null;
 }
 
+/** Where the forms send a guest for privacy information: the restaurant's notice, else Platzeo's. */
+export function privacyHref(privacyUrl: string | null | undefined, lang: "de" | "en"): string {
+  const link = usablePrivacyUrl(privacyUrl);
+  if (!link) return `${rootOrigin()}/datenschutz`;
+  return lang === "en" && isGeneratedPrivacyUrl(link) ? `${link}?lang=en` : link;
+}
+
 export function PrivacyNote({
   lang,
   purpose,
@@ -89,7 +96,7 @@ export function PrivacyNote({
       {generated ? (
         <>
           {t.processor}{" "}
-          <a href={lang === "en" ? `${generated}?lang=en` : generated} target="_blank" rel="noopener noreferrer" className={linkClass}>
+          <a href={privacyHref(generated, lang)} target="_blank" rel="noopener noreferrer" className={linkClass}>
             {t.generatedLink}
           </a>
         </>
@@ -100,7 +107,7 @@ export function PrivacyNote({
       ) : (
         <>
           {t.processor}{" "}
-          <a href={`${rootOrigin()}/datenschutz`} target="_blank" rel="noopener noreferrer" className={linkClass}>
+          <a href={privacyHref(null, lang)} target="_blank" rel="noopener noreferrer" className={linkClass}>
             {t.processorLink}
           </a>
         </>

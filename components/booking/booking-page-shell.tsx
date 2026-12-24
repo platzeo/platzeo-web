@@ -425,7 +425,7 @@ export function BookingPageShell({
           />
         </div>
       </div>
-      {tracking && <StatisticsConsent slug={slug} tracking={tracking} lang={lang} />}
+      {tracking && <StatisticsConsent slug={slug} tracking={tracking} lang={lang} privacyUrl={r.privacyUrl ?? null} />}
     </div>
   );
 }

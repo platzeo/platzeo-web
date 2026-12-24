@@ -9,7 +9,7 @@
  * is added inactive, and the flow sends the mail that activates it.
  */
 import type { NewsletterService } from "./newsletter-service";
-import { ServiceError, rows, serviceRequest, type ServiceAnswer } from "./service-request";
+import { ServiceError, refusing, rows, serviceRequest, unclear, type ServiceAnswer } from "./service-request";
 
 const base = () => process.env.CLEVERREACH_API_URL || "https://rest.cleverreach.com";
 const SUBSCRIBE = /^subscribe/;
@@ -66,7 +66,8 @@ export const cleverreach: NewsletterService = {
     const group = await groupOf(bearer, settings.list);
     const known = await call(bearer, "GET", receiver(group, person.email));
     if (known.status === 200 && (known.body as { active?: unknown } | null)?.active === true) return group;
-    if (known.status !== 200) {
+    if (known.status !== 200 && known.status !== 404) throw unclear("CleverReach");
+    if (known.status === 404) {
       const added = await call(bearer, "POST", `/v3/groups/${encodeURIComponent(group)}/receivers`, {
         email: person.email,
         registered: Math.floor(Date.now() / 1000),
@@ -74,7 +75,13 @@ export const cleverreach: NewsletterService = {
         source: "platzeo",
         global_attributes: { firstname: person.firstName, lastname: person.lastName },
       });
-      if (added.status >= 300) throw new ServiceError("contact", "CleverReach nimmt die Adresse eines Gastes nicht an.");
+      if (added.status >= 300) {
+        if (/invalid[^.]{0,20}(?:e-?mail|address)/i.test(JSON.stringify(added.body))) {
+          throw new ServiceError("contact", "CleverReach nimmt die Adresse eines Gastes nicht an.");
+        }
+        console.error(`[newsletter] CleverReach answered ${added.status} to a new receiver`);
+        throw refusing("CleverReach");
+      }
     }
     // Where the guest signed up. Not the IP address and the browser, which
     // CleverReach would take too: the restaurant gets name and address only.

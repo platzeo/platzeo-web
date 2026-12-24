@@ -25,6 +25,8 @@ export type GuestExport = {
     /** When the newsletter consent was given and to which sentence (0069); null for older consents. */
     marketingConsentAt: Date | null;
     marketingConsentText: string | null;
+    /** Name and address went to this newsletter service, which asked the guest to confirm. */
+    newsletterAsked?: { at: Date; service: string } | null;
     noShowCount: number;
     hasAccount: boolean;
     createdAt: Date;
@@ -173,6 +175,8 @@ export function exportAsObject(data: GuestExport) {
       newsletter: g.marketingConsent,
       newsletterZugestimmtAm: iso(g.marketingConsentAt),
       newsletterZustimmungstext: g.marketingConsentText ?? "",
+      newsletterDienst: g.newsletterAsked?.service ?? "",
+      newsletterBestaetigungAngefragtAm: iso(g.newsletterAsked?.at ?? null),
       noShows: g.noShowCount,
       gastkonto: g.hasAccount,
       angelegtAm: iso(g.createdAt),
@@ -283,7 +287,7 @@ export function exportAsCsv(data: GuestExport, tz: string = DEFAULT_TIMEZONE): s
     "",
     ...section(
       "Gast",
-      ["Vorname", "Nachname", "E-Mail", "Telefon", "Notizen", "VIP", "Allergien", "Newsletter", "Newsletter zugestimmt am", "Newsletter-Zustimmungstext", "No-Shows", "Gastkonto", "Angelegt am", "Geändert am"],
+      ["Vorname", "Nachname", "E-Mail", "Telefon", "Notizen", "VIP", "Allergien", "Newsletter", "Newsletter zugestimmt am", "Newsletter-Zustimmungstext", "Newsletter-Dienst", "Bestätigung angefragt am", "No-Shows", "Gastkonto", "Angelegt am", "Geändert am"],
       [[
         g.firstName,
         g.lastName,
@@ -295,6 +299,8 @@ export function exportAsCsv(data: GuestExport, tz: string = DEFAULT_TIMEZONE): s
         yesNo(g.marketingConsent),
         when(g.marketingConsentAt),
         g.marketingConsentText ?? "",
+        g.newsletterAsked?.service ?? "",
+        when(g.newsletterAsked?.at ?? null),
         g.noShowCount,
         yesNo(g.hasAccount),
         when(g.createdAt),

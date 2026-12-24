@@ -56,7 +56,7 @@ import {
   DELETED_GUEST_LAST_NAME,
   isPlaceholderEmail,
 } from "@/lib/guest-placeholder";
-import { leaveNewsletter } from "@/lib/integrations/newsletter";
+import { askedInLog, leaveNewsletter } from "@/lib/integrations/newsletter";
 import { detachGuestReservations } from "@/lib/reservation-change";
 import { entriesOfDeletedBookings } from "./deleted-bookings";
 import { deleteSeriesOf } from "@/lib/series";
@@ -216,6 +216,11 @@ export async function anonymiseGuest(
     ),
   );
 
+  // ── The newsletter service ─────────────────────────────────────
+  // Before the log below, which can be all that knows of the sign-up.
+  const consented = guest.marketingConsent || (await askedInLog(tx, restaurantId, guestIds));
+  await leaveNewsletter(tx, { ...guest, consented }, true);
+
   // ── Audit log ──────────────────────────────────────────────────
   // Entries about this guest name them ("A. Müller, 12.10. 19:00 Uhr").
   // The log is append-only, the database refuses to rewrite an entry, so
@@ -282,9 +287,6 @@ export async function anonymiseGuest(
         or(...waiting),
       ),
     );
-
-  // ── The newsletter service ─────────────────────────────────────
-  await leaveNewsletter(tx, { ...guest, consented: guest.marketingConsent }, true);
 
   // ── The guest ──────────────────────────────────────────────────
   await tx.delete(guests).where(and(eq(guests.id, guest.id), eq(guests.restaurantId, restaurantId)));

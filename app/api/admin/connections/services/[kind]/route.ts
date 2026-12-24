@@ -38,7 +38,12 @@ async function open(params: Params["params"]): Promise<Response | { ctx: Restaur
 async function keyFor(restaurantId: string, kind: NewsletterKind, entered: Credentials | undefined): Promise<Credentials | Response> {
   const { fields } = NEWSLETTER_SERVICES[kind];
   if (entered) {
-    const errors = Object.fromEntries(fields.filter((f) => !entered[f]?.trim()).map((f) => [f, "Bitte füllen Sie dieses Feld aus."]));
+    const errors: Record<string, string> = {};
+    for (const f of fields) {
+      if (!entered[f]?.trim()) errors[f] = "Bitte füllen Sie dieses Feld aus.";
+      // Copied from a shortened display, for example with "…" in the middle.
+      else if (!/^[\x21-\x7e]+$/.test(entered[f].trim())) errors[f] = "Das ist kein vollständiger Schlüssel. Bitte kopieren Sie ihn noch einmal.";
+    }
     if (Object.keys(errors).length > 0) return validationError(errors);
     return Object.fromEntries(fields.map((f) => [f, entered[f].trim()]));
   }

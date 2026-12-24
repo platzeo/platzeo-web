@@ -26,11 +26,13 @@ The key needs `api.reservations.read`, `api.reservations.write`,
 
 ## Joomla and TYPO3
 
-The help articles offer both as downloads from `public/`. After a change raise
-the version (`platzeo.xml`, or `ext_emconf.php`), commit, and build the files
-from the commit:
+Both are under GPL-2.0-or-later, as the two systems ask for. The help articles
+offer them as downloads from `public/`. After a change raise the version
+(`platzeo.xml` and `public/platzeo-joomla.xml`, where Joomla sites look for
+updates, or `ext_emconf.php` and the file name, which TYPO3 reads the version
+from), commit, and build the files from the commit:
 
 ```sh
 git archive --format=zip -o public/platzeo-joomla.zip HEAD:integrations/joomla/plg_content_platzeo
-git archive --format=zip -o public/platzeo-typo3.zip HEAD:integrations/typo3/platzeo_booking
+git archive --format=zip -o public/platzeo_booking_1.0.0.zip HEAD:integrations/typo3/platzeo_booking
 ```

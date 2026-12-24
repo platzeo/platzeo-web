@@ -1,6 +1,6 @@
 /** The rows of `connections`: reading, saving and what the page "Verbindungen" sees of them. Server only. */
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { connections, newsletterContacts } from "@/lib/db/schema";
 import { sealer } from "./sealed";
@@ -65,6 +65,8 @@ export async function shownConnections(restaurantId: string) {
         ),
         eq(newsletterContacts.status, "pending"),
         inArray(newsletterContacts.wanted, ["off", "erased"]),
+        // Tried and refused. One that was asked for this second is on its way.
+        gt(newsletterContacts.attempts, 0),
       ),
     )
     .groupBy(newsletterContacts.connectionId);

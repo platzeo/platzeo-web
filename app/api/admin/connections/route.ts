@@ -3,9 +3,24 @@ import { db } from "@/lib/db";
 import { apiKeys, calendarFeeds, restaurants, webhooks } from "@/lib/db/schema";
 import { guestOrigin } from "@/lib/custom-domain/active";
 import { canStoreSecrets, shownConnections } from "@/lib/integrations/connections";
+import { guestLegalLinks, isGeneratedPrivacyUrl } from "@/lib/legal/links";
 import { listConnectedApplications } from "@/lib/oauth/grants";
 import { authorize } from "@/lib/permissions/authorize";
 import { channelsOf, offeredChannels, shownChannel } from "./channels/_lib";
+
+/** Do the guests read the privacy notice Platzeo writes? It names the connected services by itself. */
+async function usesGeneratedNotice(restaurantId: string): Promise<boolean> {
+  const [r] = await db
+    .select({
+      slug: restaurants.slug,
+      impressum: restaurants.impressum,
+      impressumUrl: restaurants.impressumUrl,
+      privacyUrl: restaurants.privacyUrl,
+    })
+    .from(restaurants)
+    .where(eq(restaurants.id, restaurantId));
+  return !!r && isGeneratedPrivacyUrl(guestLegalLinks(r).privacyUrl);
+}
 
 /**
  * GET /api/admin/connections: the state of every connection for the page
@@ -79,7 +94,12 @@ export async function GET() {
       },
       applications,
       bookingPage: restaurant && { active: restaurant[0]?.active === true, url: await guestOrigin(ctx.restaurant.slug) },
-      services: services && { list: services, newsletterOffered: canStoreSecrets() },
+      services: services && {
+        list: services,
+        newsletterOffered: canStoreSecrets(),
+        restaurantName: ctx.restaurant.name,
+        ownPrivacyNotice: !(await usesGeneratedNotice(restaurantId)),
+      },
     },
     { headers: { "Cache-Control": "no-store" } },
   );
