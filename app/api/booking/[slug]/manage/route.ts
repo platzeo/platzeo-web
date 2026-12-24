@@ -13,11 +13,7 @@ import {
   eventSignups,
 } from "@/lib/db/schema";
 import { eq, and, inArray } from "drizzle-orm";
-import {
-  sendBookingCancelledEmail,
-  sendEventSignupCancelledEmail,
-  sendResourceBookingCancelledEmail,
-} from "@/lib/email";
+import { queueActivityMail, queueReservationMail, queueSignupMail } from "@/lib/events/mail/guest-queue";
 import { dispatchWebhook } from "@/lib/webhooks";
 import { change, recordEvent, shortGuestName } from "@/lib/events";
 import { shortDate } from "@/lib/events/diff";
@@ -43,7 +39,6 @@ import {
   type CancelRefusal,
   type ManageKind,
 } from "@/lib/manage-links";
-import { formatRestaurantAddress } from "@/lib/restaurant-address";
 import { guestLangOf } from "@/lib/guest-language";
 
 /**
@@ -437,6 +432,9 @@ export async function POST(
     by: { guest: null },
     patch: (current) =>
       cancelRefusal({ status: current.status, startsAt: reservationStart(current) }, now) ? null : { status: "cancelled" },
+    also: async (tx, { after }) => {
+      await queueReservationMail(tx, "reservation.cancelled", after, { moment: after.updatedAt });
+    },
   });
   if (!result.ok) {
     const late =
@@ -446,32 +444,11 @@ export async function POST(
   }
   const updated = result.after;
 
-  // Fetch guest for email
   const [guest] = await db
     .select()
     .from(guests)
     .where(eq(guests.id, reservation.guestId))
     .limit(1);
-
-  if (guest) {
-    sendBookingCancelledEmail({
-      guestEmail: guest.email,
-      guestFirstName: guest.firstName,
-      guestLastName: guest.lastName,
-      restaurantName: restaurant.name,
-      restaurantAddress: formatRestaurantAddress(restaurant.address, restaurant.city),
-      restaurantPhone: restaurant.phone || "",
-      restaurantId: restaurant.id,
-      restaurantEmail: restaurant.email,
-      date: updated.date,
-      time: updated.time,
-      partySize: updated.partySize,
-      lang,
-      occasion: updated.occasion,
-      notes: updated.notes,
-      customFields: updated.customFields,
-    });
-  }
 
   dispatchWebhook({
     restaurantId: restaurant.id,
@@ -539,26 +516,11 @@ async function cancelResourceBooking(slug: string, token: string, requested: Boo
         },
         tx,
       );
+      await queueActivityMail(tx, "activity.cancelled", row);
     }
     return row;
   });
   if (!updated) return bookingErrorResponse("ALREADY_CANCELLED", 400, lang);
-
-  if (guest) {
-    void sendResourceBookingCancelledEmail({
-      to: guest.email,
-      guestName: `${guest.firstName} ${guest.lastName}`,
-      restaurantName: restaurant.name,
-      restaurantPhone: restaurant.phone || "",
-      restaurantId: restaurant.id,
-      restaurantEmail: restaurant.email,
-      resourceName: resource.name,
-      startsAt: booking.startsAt,
-      endsAt: booking.endsAt,
-      partySize: booking.partySize,
-      lang,
-    }).catch((err) => console.error("resource cancellation mail failed", err));
-  }
 
   return Response.json({ status: "cancelled", booking: { id: updated.id, status: updated.status } });
 }
@@ -603,24 +565,11 @@ async function cancelEventSignup(slug: string, token: string, requested: Booking
         },
         tx,
       );
+      await queueSignupMail(tx, "signup.cancelled", restaurant.id, event, row);
     }
     return row;
   });
   if (!updated) return bookingErrorResponse("ALREADY_CANCELLED", 400, lang);
-
-  void sendEventSignupCancelledEmail({
-    to: signup.email,
-    guestName: `${signup.firstName} ${signup.lastName}`,
-    restaurantName: restaurant.name,
-    restaurantPhone: restaurant.phone || "",
-    restaurantId: restaurant.id,
-    restaurantEmail: restaurant.email,
-    eventTitle: event.title,
-    eventStartsAt: event.startsAt,
-    eventEndsAt: event.endsAt,
-    partySize: signup.partySize,
-    lang,
-  }).catch((err) => console.error("event cancellation mail failed", err));
 
   return Response.json({ status: "cancelled", signup: { id: updated.id, status: updated.status } });
 }

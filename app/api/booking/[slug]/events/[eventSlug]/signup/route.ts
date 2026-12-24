@@ -4,15 +4,12 @@ import { db } from "@/lib/db";
 import { events, eventSignups, restaurants } from "@/lib/db/schema";
 import { and, eq, sql } from "drizzle-orm";
 import { eventSignupSchema } from "@/lib/validations";
-import { guestLangOf, withGuestLang } from "@/lib/guest-language";
 import { clientIp } from "@/lib/security";
 import { rateLimitDb } from "@/lib/api-rate-limit";
-import { sendEventSignupConfirmedEmail } from "@/lib/email";
+import { queueSignupMail } from "@/lib/events/mail/guest-queue";
 import { dateStrInTz } from "@/lib/dates";
 import { BookingConflictError, bookingLock, restaurantIsLive } from "@/lib/availability";
 import { bookingErrorResponse, bookingFieldErrors, requestedBookingLang, resolveBookingLang } from "@/lib/booking-errors";
-import { eventSignupManageUrl } from "@/lib/manage-links";
-import { formatRestaurantAddress } from "@/lib/restaurant-address";
 import { loadBookingGate } from "@/lib/billing/gate";
 import { recordEvent, initial, shortGuestName } from "@/lib/events";
 import { signupClosesAtOf } from "@/lib/event-signup-deadline";
@@ -228,6 +225,7 @@ export async function POST(
         },
         tx,
       );
+      await queueSignupMail(tx, "signup.confirmed", restaurant.id, event, row);
       return row;
     });
   } catch (err) {
@@ -243,31 +241,15 @@ export async function POST(
   // coming). At most one such mail per sign-up and hour: every repeat used
   // to send one, so anyone could fill a guest's inbox (S2GU-02). Nothing of
   // this is awaited: the answer must not wait for what only a repeat does.
-  void (async () => {
-    if (repeated && !(await rateLimitDb(`event-signup:again:${signup.id}`, 1, 3_600_000)).ok) return;
-    // Best-effort confirmation email: failures should not break the signup.
-    await sendEventSignupConfirmedEmail({
-      to: signup.email,
-      guestName: `${signup.firstName} ${signup.lastName}`,
-      restaurantName: restaurant.name,
-      restaurantPhone: restaurant.phone || "",
-      restaurantId: restaurant.id,
-      restaurantEmail: restaurant.email,
-      restaurantAddress: formatRestaurantAddress(restaurant.address, restaurant.city),
-      eventTitle: event.title,
-      eventStartsAt: event.startsAt,
-      eventEndsAt: event.endsAt,
-      partySize: signup.partySize,
-      priceCents: event.signupPriceCents,
-      // A repeated sign-up is answered in the language of this request, else
-      // in the one the sign-up was made in.
-      manageUrl: withGuestLang(eventSignupManageUrl(slug, signup.id), { lang: formLang ?? signup.lang }),
-      lang: formLang ?? guestLangOf(signup, restaurant.bookingLanguage),
-      repeated,
+  if (repeated) {
+    void (async () => {
+      if (!(await rateLimitDb(`event-signup:again:${signup.id}`, 1, 3_600_000)).ok) return;
+      // In the language of this request, else in the one the sign-up was made in.
+      await queueSignupMail(db, "signup.confirmed", restaurant.id, event, signup, { lang: formLang, repeated: true });
+    })().catch((err) => {
+      console.error("repeated event sign-up mail failed", err);
     });
-  })().catch((err) => {
-    console.error("event signup mail failed", err);
-  });
+  }
 
   await notBefore(startedAt);
   // A repeat on an event that has no room for this party: what a stranger

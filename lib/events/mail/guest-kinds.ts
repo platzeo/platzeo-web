@@ -1,0 +1,104 @@
+/**
+ * Mails to guests: which exist, what staff call them, how long each is worth
+ * sending, and the key that keeps one from going out twice.
+ *
+ * No imports, so the reservation drawer can use the names.
+ */
+
+/** Every mail to a guest, with the name staff read for it. */
+export const GUEST_MAIL_KINDS = {
+  "reservation.verify": "Link zum Bestätigen",
+  "reservation.confirmed": "Bestätigung",
+  "reservation.received": "Eingang der Anfrage",
+  "reservation.declined": "Absage",
+  "reservation.cancelled": "Stornierung",
+  "reservation.changed": "Neuer Termin",
+  "reservation.reopened": "Anfrage wieder offen",
+  "reservation.unconfirmed": "Bestätigung zurückgenommen",
+  "reservation.reminder": "Erinnerung",
+  "reservation.unanswered": "Anfrage noch offen",
+  "reservation.expired": "Reservierung verfallen",
+
+  "signup.confirmed": "Bestätigung der Anmeldung",
+  /** Cancelled by the guest, through the link in the mail. */
+  "signup.cancelled": "Stornierung der Anmeldung",
+  /** Cancelled by the restaurant. */
+  "signup.removed": "Stornierung der Anmeldung",
+  "signup.unconfirmed": "Bestätigung zurückgenommen",
+  "event.cancelled": "Absage der Veranstaltung",
+
+  "activity.confirmed": "Bestätigung der Buchung",
+  "activity.received": "Eingang der Anfrage",
+  /** Cancelled by the guest, through the link in the mail. */
+  "activity.cancelled": "Stornierung der Buchung",
+  /** Cancelled or declined by the restaurant. */
+  "activity.removed": "Stornierung der Buchung",
+  "activity.unconfirmed": "Bestätigung zurückgenommen",
+
+  "loyalty.card": "Treuekarte",
+
+  /** A sign-in link, or the link that confirms the address of an account. */
+  "account.link": "Anmeldelink",
+  /** The link for setting a password. */
+  "account.password": "Link für das Passwort",
+  "account.password_changed": "Passwort geändert",
+  "account.deleted": "Gästekonto gelöscht",
+} as const;
+
+export type GuestMailKind = keyof typeof GUEST_MAIL_KINDS;
+
+export function guestMailName(kind: string): string {
+  return (GUEST_MAIL_KINDS as Record<string, string>)[kind] ?? "Nachricht";
+}
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+
+/** How long a guest has to confirm a booking, from the moment the link went out. */
+export const CONFIRM_WITHIN_MS = 30 * MINUTE;
+
+/** The link itself is tried for this long. The table is held no longer than that. */
+export const LINK_GIVEN_UP_AFTER_MS = 24 * HOUR;
+
+/** A link somebody waits for at the screen: late is as good as never. */
+const AT_ONCE = new Set<GuestMailKind>(["account.link", "account.password"]);
+/** Pointless once the visit has begun. */
+const BEFORE_THE_VISIT = new Set<GuestMailKind>(["reservation.reminder", "reservation.unanswered"]);
+
+/**
+ * When a mail is given up. `visit` is the start of what it is about.
+ *
+ *  - sign-in and password links: after a quarter of an hour;
+ *  - the reminder: when the visit begins;
+ *  - the link that confirms a booking: after a day, or when the visit begins;
+ *  - everything else: after two days or when the visit begins, but never
+ *    within the first hour. A table cancelled five minutes before the visit
+ *    is worth a second try.
+ */
+export function givenUpAt(kind: GuestMailKind, visit: Date | null, now: Date): Date {
+  const after = (ms: number) => new Date(now.getTime() + ms);
+  if (AT_ONCE.has(kind)) return after(15 * MINUTE);
+  if (!visit) return after(48 * HOUR);
+  if (BEFORE_THE_VISIT.has(kind)) return visit;
+  const longest = kind === "reservation.verify" ? LINK_GIVEN_UP_AFTER_MS : 48 * HOUR;
+  return new Date(Math.max(Math.min(visit.getTime(), now.getTime() + longest), now.getTime() + HOUR));
+}
+
+/** Pauses after a failed attempt, by attempt number. The cron looks every minute. */
+const PAUSES_AT_ONCE = [0.5, 1, 1, 2, 2, 3];
+const PAUSES = [1, 2, 5, 10, 15, 30];
+
+export function pauseMs(kind: string, attempts: number): number {
+  const steps = AT_ONCE.has(kind as GuestMailKind) ? PAUSES_AT_ONCE : PAUSES;
+  return steps[Math.min(Math.max(attempts, 1), steps.length) - 1] * MINUTE;
+}
+
+/**
+ * What it is about, which mail, and the visit it names: a reservation that
+ * moved gets its reminder again, the same one is never sent twice. `moment`
+ * tells two mails apart that may both be due for one visit (confirmed, taken
+ * back, confirmed again): the time of the change that caused it.
+ */
+export function guestMailKey(kind: GuestMailKind, entityId: string, about: string | null, moment?: string | null): string {
+  return [kind, entityId, about, moment].filter(Boolean).join(":").slice(0, 200);
+}

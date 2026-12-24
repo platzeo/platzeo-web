@@ -15,7 +15,7 @@ import {
   createRestaurant,
   type BookableRestaurant,
 } from "../helpers/fixtures";
-import { auditOf } from "../helpers/events";
+import { auditOf, guestMailSettled } from "../helpers/events";
 import { request, requestUrl, type TestResponse } from "../helpers/http";
 import { clearInbox, mailLink, mailsTo, toTestUrl, waitForMail } from "../helpers/mailpit";
 
@@ -402,6 +402,7 @@ describe("verification and self-service links", () => {
     expect(res.json()).toMatchObject({ valid: false, code: "ALREADY_CANCELLED" });
     expect((await reservationOf(restaurant.id, body.email)).reservation.status).toBe("cancelled");
     await new Promise((r) => setTimeout(r, 1500));
+    await guestMailSettled();
     const subjects = (await mailsTo(body.email)).map((m) => m.subject);
     expect(subjects.some((s) => s.startsWith("Reservierung bestätigt")), subjects.join(" | ")).toBe(false);
   });
@@ -433,6 +434,7 @@ describe("verification and self-service links", () => {
       canCancel: true,
       reservation: { status: "confirmed", time: "18:00" },
     });
+    await guestMailSettled();
     const all = (await mailsTo(body.email)).filter((m) => m.subject.startsWith("Reservierung bestätigt –"));
     expect(all).toHaveLength(1);
   });
@@ -603,6 +605,7 @@ describe("verification and self-service links", () => {
     expect(told.html).toMatch(/Personen[\s\S]{0,200}>\s*2\s*</);
     expect((await signup({ email, partySize: 3 })).status).toBe(200);
     await new Promise((resolve) => setTimeout(resolve, 1500));
+    await guestMailSettled();
     expect((await mailsTo(email)).filter((m) => m.subject.startsWith("Sie sind bereits angemeldet"))).toHaveLength(1);
     expect(await seats()).toBe(2);
 

@@ -35,36 +35,32 @@
  *    open the admin or the staff app, so "Das Team freut sich auf Ihren
  *    Besuch" and "the restaurant was reminded" would both be untrue. The
  *    same for a restaurant that was locked when it was archived. Nothing is
- *    marked as sent, so a restaurant that is unlocked in time is reminded
- *    with the next run.
+ *    queued, so a restaurant that is unlocked in time is reminded with the
+ *    next run.
  *  - Job 1 runs for all of them: an unconfirmed booking holds a table and a
  *    unit of the plan, whatever state the restaurant is in.
+ *
+ * The mails to guests are queued here and sent by the outbox (lib/events/
+ * mail/guest-drain.ts): right away at the end of the run, later when the
+ * mail server is away, so a restart or an outage loses no reminder. Which
+ * visits were reminded already is read from the outbox by date and time: a
+ * reservation that moved is reminded again, and a mail that was dropped does
+ * not count. `reminder_sent_at` is set when the mail is queued. It only says
+ * that the reservation is taken care of, for a server process of an older
+ * version that runs next to this one during a deploy.
  *
  * Every function takes `now`, for the tests.
  */
 import { and, eq, inArray, isNull, lt, lte, ne, notInArray, or } from "drizzle-orm";
 import { db } from "@/lib/db";
-import {
-  bookingVerifications,
-  guests,
-  reservationManageTokens,
-  reservations,
-  restaurants,
-} from "@/lib/db/schema";
+import { bookingVerifications, guests, reservations, restaurants } from "@/lib/db/schema";
 import { ARCHIVED_STATUS } from "@/lib/billing/gate";
 import { addDaysStr, dateStrInTz, timeStrInTz, zonedDateTime } from "@/lib/dates";
-import {
-  sendBookingExpiredEmail,
-  sendBookingReminderEmail,
-  sendBookingUnansweredEmail,
-  type SendReservationEmailParams,
-} from "@/lib/email";
-import { recordEvent } from "@/lib/events";
+import { recordEvent, type Tx } from "@/lib/events";
+import { drainGuestMail, type GuestMailReport } from "@/lib/events/mail/guest-drain";
+import { guestMailsOf, queueReservationMail, reservationKey } from "@/lib/events/mail/guest-queue";
 import { isPlaceholderEmail } from "@/lib/guest-placeholder";
-import { guestLangOf, withGuestLang } from "@/lib/guest-language";
 import { awaitsVerification, changeReservation } from "@/lib/reservation-change";
-import { restaurantOrigin } from "@/lib/restaurant-url";
-import { appBaseUrl, generateSecureToken, hashToken } from "@/lib/security";
 import { dispatchWebhook } from "@/lib/webhooks";
 
 const HOUR = 3_600_000;
@@ -72,81 +68,23 @@ const HOUR = 3_600_000;
 export const REMINDER_MIN_LEAD_HOURS = 36;
 /** A request younger than this is not chased yet. */
 export const REQUEST_NUDGE_MIN_AGE_HOURS = 6;
+/** A run that comes this late still catches a visit whose day has begun by now. */
+const CATCH_UP_HOURS = 6;
+/** Reservations per transaction. */
+const BATCH = 50;
 
 export type ReminderReport = {
-  sent: number;
-  failed: number;
-  total: number;
+  /** Reminders queued by this run. */
+  reminders: number;
+  requestsNudged: number;
   expiredCancelled: number;
   expiredNotified: number;
-  requestsNudged: number;
+  /** What the outbox sent at the end of the run. */
+  mail: GuestMailReport;
 };
 
-type Row = {
-  reservation: typeof reservations.$inferSelect;
-  guest: typeof guests.$inferSelect;
-  restaurant: typeof restaurants.$inferSelect;
-};
-
-function mailParams(row: Row, manageUrl?: string): SendReservationEmailParams {
-  const { reservation, guest, restaurant } = row;
-  return {
-    guestEmail: guest.email,
-    guestFirstName: guest.firstName,
-    guestLastName: guest.lastName,
-    restaurantName: restaurant.name,
-    restaurantAddress: `${restaurant.address || ""}, ${restaurant.city || ""}`.replace(/^, |, $/g, ""),
-    restaurantPhone: restaurant.phone || "",
-    restaurantId: restaurant.id,
-    restaurantEmail: restaurant.email,
-    date: reservation.date,
-    time: reservation.time,
-    partySize: reservation.partySize,
-    // In the language the guest booked in; the restaurant's without one.
-    manageUrl: withGuestLang(manageUrl, reservation),
-    lang: guestLangOf(reservation, restaurant.bookingLanguage),
-    occasion: reservation.occasion,
-    notes: reservation.notes,
-    customFields: reservation.customFields,
-  };
-}
-
-async function loadRows(ids: string[]): Promise<Row[]> {
-  if (ids.length === 0) return [];
-  return db
-    .select({ reservation: reservations, guest: guests, restaurant: restaurants })
-    .from(reservations)
-    .innerJoin(guests, eq(reservations.guestId, guests.id))
-    .innerJoin(restaurants, eq(reservations.restaurantId, restaurants.id))
-    .where(inArray(reservations.id, ids));
-}
-
-/**
- * Manage tokens are stored hashed, so an existing row only tells us the
- * guest was issued a self-service link. For those a fresh token is minted
- * (batched) so the mail carries a working manage URL.
- */
-async function freshManageUrls(rows: Row[]): Promise<Map<string, string>> {
-  const ids = rows.map((r) => r.reservation.id);
-  if (ids.length === 0) return new Map();
-  const tokenRows = await db
-    .select({ reservationId: reservationManageTokens.reservationId })
-    .from(reservationManageTokens)
-    .where(inArray(reservationManageTokens.reservationId, ids));
-  const hasToken = new Set(tokenRows.map((t) => t.reservationId));
-
-  const urls = new Map<string, string>();
-  const inserts: (typeof reservationManageTokens.$inferInsert)[] = [];
-  const base = appBaseUrl();
-  for (const { reservation, restaurant } of rows) {
-    if (!hasToken.has(reservation.id)) continue;
-    const raw = generateSecureToken(32);
-    inserts.push({ reservationId: reservation.id, token: hashToken(raw) });
-    urls.set(reservation.id, `${base}/${restaurant.slug}/manage?token=${encodeURIComponent(raw)}`);
-  }
-  if (inserts.length > 0) await db.insert(reservationManageTokens).values(inserts);
-  return urls;
-}
+type Reservation = typeof reservations.$inferSelect;
+type Due = { reservation: Reservation; email: string };
 
 /**
  * Restaurants the platform has locked, also one that was locked when its
@@ -164,49 +102,107 @@ const platformLocked = () =>
       ),
     );
 
+const visitAt = (r: { date: string; time: string }) => zonedDateTime(r.date, r.time.slice(0, 5));
+/** The same time of day, the day before. */
+const dueAt = (r: { date: string; time: string }) => zonedDateTime(addDaysStr(r.date, -1), r.time.slice(0, 5));
+
 /**
- * Reservations of tomorrow in `status` whose time of day has come (so the
- * visit is at most 24 hours away) and that nobody was written to yet, in
- * restaurants that are not locked by the platform.
- * Claimed with `reminder_sent_at`, so an overlapping run cannot send twice.
+ * Reservations in `status` whose visit is at most a day away and that nobody
+ * was written to yet about this date and time, in restaurants that are not
+ * locked by the platform.
  */
-async function claimDue(status: "confirmed" | "pending", now: Date, keep: (row: typeof reservations.$inferSelect) => boolean) {
-  const tomorrow = addDaysStr(dateStrInTz(now), 1);
-  const clock = `${timeStrInTz(now)}:59`;
+async function findDue(status: "confirmed" | "pending", now: Date, keep: (row: Reservation) => boolean): Promise<Due[]> {
+  const today = dateStrInTz(now);
+  const tomorrow = addDaysStr(today, 1);
   const candidates = await db
-    .select()
+    .select({ reservation: reservations, email: guests.email })
     .from(reservations)
+    .innerJoin(guests, eq(guests.id, reservations.guestId))
     .where(
       and(
-        eq(reservations.date, tomorrow),
+        or(
+          and(eq(reservations.date, tomorrow), lte(reservations.time, `${timeStrInTz(now)}:59`)),
+          eq(reservations.date, today),
+        ),
         eq(reservations.status, status),
         ne(reservations.source, "walkin"),
-        isNull(reservations.reminderSentAt),
-        lte(reservations.time, clock),
         notInArray(reservations.restaurantId, platformLocked()),
       ),
-    );
-  const due = candidates.filter(keep).map((r) => r.id);
-  if (due.length === 0) return [];
-  const claimed = await db
-    .update(reservations)
-    .set({ reminderSentAt: now })
-    .where(and(inArray(reservations.id, due), isNull(reservations.reminderSentAt), eq(reservations.status, status)))
-    .returning({ id: reservations.id });
-  return claimed.map((c) => c.id);
+    )
+    // Always the same order, so two runs at once never wait for each other.
+    .orderBy(reservations.id);
+  const near = candidates.filter(
+    ({ reservation: r }) =>
+      keep(r) &&
+      visitAt(r) > now &&
+      // Today's visits only when the run just missed them around midnight.
+      (r.date === tomorrow || now.getTime() - dueAt(r).getTime() < CATCH_UP_HOURS * HOUR),
+  );
+  if (near.length === 0) return [];
+
+  const written = await guestMailsOf(
+    near.map((d) => d.reservation.id),
+    ["reservation.reminder", "reservation.unanswered"],
+  );
+  return near.filter(({ reservation: r }) => {
+    const mine = written.filter((mail) => mail.entityId === r.id);
+    if (mine.some((mail) => mail.about === reservationKey(r) && mail.status !== "skipped")) return false;
+    if (mine.length > 0 || !r.reminderSentAt) return true;
+    // Marked without a mail in the outbox: by an older version, or so long
+    // ago that the mail is cleaned up. The mark is about this visit unless
+    // it is older than any reminder for it could be.
+    return r.reminderSentAt.getTime() < dueAt(r).getTime() - 60_000;
+  });
 }
 
-async function release(reservationId: string): Promise<void> {
-  await db
-    .update(reservations)
-    .set({ reminderSentAt: null })
-    .where(eq(reservations.id, reservationId))
-    .catch((e) => console.error("[cron/reminders] could not release claim", e));
+/**
+ * Runs `step` for each of them, a batch per transaction. The claim: the row
+ * is locked, and only if it still has the date, the time and the status it
+ * was selected for. Staff may move or cancel a reservation in between, and
+ * the mail would then speak of a visit that is a week away.
+ */
+async function claimDue(due: Due[], now: Date, step: (tx: Tx, claimed: Due) => Promise<void>): Promise<void> {
+  for (let i = 0; i < due.length; i += BATCH) {
+    const batch = due.slice(i, i + BATCH);
+    await db.transaction(async (tx) => {
+      const unchanged = await tx
+        .select({ id: reservations.id })
+        .from(reservations)
+        .where(
+          or(
+            ...batch.map(({ reservation: r }) =>
+              and(
+                eq(reservations.id, r.id),
+                eq(reservations.date, r.date),
+                eq(reservations.time, r.time),
+                eq(reservations.status, r.status),
+              ),
+            ),
+          ),
+        )
+        .orderBy(reservations.id)
+        .for("update");
+      if (unchanged.length === 0) return;
+      const claimed = new Set(unchanged.map((r) => r.id));
+      await tx.update(reservations).set({ reminderSentAt: now }).where(inArray(reservations.id, [...claimed]));
+      for (const d of batch) if (claimed.has(d.reservation.id)) await step(tx, d);
+    });
+  }
 }
-
-const visitAt = (r: { date: string; time: string }) => zonedDateTime(r.date, r.time.slice(0, 5));
 
 // ─── Job 1: expired e-mail verifications ────────────────────────────
+
+/**
+ * The guest is told: one who overlooked the first mail would stand at the
+ * door without a table. Not for a visit that is already over.
+ */
+async function tellExpired(tx: Tx, row: Reservation, now: Date): Promise<boolean> {
+  if (visitAt(row) < now) return false;
+  const [guest] = await tx.select({ email: guests.email }).from(guests).where(eq(guests.id, row.guestId)).limit(1);
+  if (!guest || isPlaceholderEmail(guest.email)) return false;
+  await queueReservationMail(tx, "reservation.expired", row, { now });
+  return true;
+}
 
 export async function cancelExpiredVerifications(now: Date = new Date()): Promise<{ cancelled: number; notified: number }> {
   const expired = await db
@@ -222,9 +218,11 @@ export async function cancelExpiredVerifications(now: Date = new Date()): Promis
     );
   if (expired.length === 0) return { cancelled: 0, notified: 0 };
 
-  const cancelledRows: (typeof reservations.$inferSelect)[] = [];
+  const cancelledRows: Reservation[] = [];
+  let notified = 0;
   for (const { reservationId, restaurantId } of expired) {
     try {
+      let told = false;
       const change = await changeReservation({
         restaurantId,
         id: reservationId,
@@ -234,8 +232,13 @@ export async function cancelExpiredVerifications(now: Date = new Date()): Promis
         // The guest may have used the link this very moment.
         patch: async (current, tx) =>
           current.status === "pending" && (await awaitsVerification(tx, reservationId)) ? { status: "cancelled" } : null,
+        also: async (tx, { after }) => {
+          told = await tellExpired(tx, after, now);
+        },
       });
-      if (change.ok) cancelledRows.push(change.after);
+      if (!change.ok) continue;
+      cancelledRows.push(change.after);
+      if (told) notified++;
     } catch (err) {
       console.error("[cron/reminders] could not cancel an unconfirmed booking", { reservationId, err });
     }
@@ -253,78 +256,45 @@ export async function cancelExpiredVerifications(now: Date = new Date()): Promis
     }
   }
 
-  // The guest is told: until now the booking simply disappeared, and a guest
-  // who had overlooked the first mail stood at the door without a table.
-  let notified = 0;
-  for (const row of await loadRows(cancelledRows.map((r) => r.id))) {
-    if (isPlaceholderEmail(row.guest.email)) continue;
-    // Not for a visit that is already over.
-    if (visitAt(row.reservation).getTime() < now.getTime()) continue;
-    try {
-      await sendBookingExpiredEmail({ ...mailParams(row), bookingUrl: withGuestLang(restaurantOrigin(row.restaurant.slug), row.reservation) });
-      notified++;
-    } catch (err) {
-      console.error("[cron/reminders] expiry mail failed", { reservationId: row.reservation.id, err });
-    }
-  }
   return { cancelled: cancelledRows.length, notified };
 }
 
 // ─── Job 2: reminders for confirmed reservations ────────────────────
 
-export async function sendReminders(now: Date = new Date()): Promise<{ sent: number; failed: number; total: number }> {
-  const ids = await claimDue(
-    "confirmed",
-    now,
-    (r) => r.createdAt.getTime() <= visitAt(r).getTime() - REMINDER_MIN_LEAD_HOURS * HOUR,
-  );
-  const rows = (await loadRows(ids)).filter((row) => !isPlaceholderEmail(row.guest.email));
-  const manageUrls = await freshManageUrls(rows);
-
-  let sent = 0;
-  let failed = 0;
-  for (const row of rows) {
-    try {
-      await sendBookingReminderEmail(mailParams(row, manageUrls.get(row.reservation.id)));
-      sent++;
-    } catch (err) {
-      failed++;
-      console.error("[cron/reminders] reminder failed", {
-        reservationId: row.reservation.id,
-        restaurantId: row.restaurant.id,
-        err,
-      });
-      // Release the claim so the next run retries this one.
-      await release(row.reservation.id);
-    }
-  }
-  return { sent, failed, total: rows.length };
+export async function queueReminders(now: Date = new Date()): Promise<number> {
+  const due = (
+    await findDue("confirmed", now, (r) => r.createdAt.getTime() <= visitAt(r).getTime() - REMINDER_MIN_LEAD_HOURS * HOUR)
+  ).filter((d) => !isPlaceholderEmail(d.email));
+  let queued = 0;
+  await claimDue(due, now, async (tx, { reservation }) => {
+    // Null: a run at the same moment queued it.
+    if ((await queueReservationMail(tx, "reservation.reminder", reservation, { now })) !== null) queued++;
+  });
+  return queued;
 }
 
 // ─── Job 3: requests nobody answered ────────────────────────────────
 
-export async function nudgeUnansweredRequests(now: Date = new Date()): Promise<{ nudged: number }> {
+export async function nudgeUnansweredRequests(now: Date = new Date()): Promise<number> {
   // Pending for two reasons: the restaurant has not answered, or the guest
   // has not confirmed the e-mail address. Only the first is chased here; the
   // second has its own mail and its own deadline (job 1).
-  const unverified = db
+  const unverified = await db
     .select({ id: bookingVerifications.reservationId })
     .from(bookingVerifications)
     .where(isNull(bookingVerifications.verifiedAt));
-  const waitingForGuest = new Set((await unverified).map((v) => v.id));
+  const waitingForGuest = new Set(unverified.map((v) => v.id));
 
-  const ids = await claimDue(
+  const due = await findDue(
     "pending",
     now,
-    (r) =>
-      !waitingForGuest.has(r.id) && r.createdAt.getTime() <= now.getTime() - REQUEST_NUDGE_MIN_AGE_HOURS * HOUR,
+    (r) => !waitingForGuest.has(r.id) && r.createdAt.getTime() <= now.getTime() - REQUEST_NUDGE_MIN_AGE_HOURS * HOUR,
   );
-  const rows = await loadRows(ids);
-  const manageUrls = await freshManageUrls(rows);
-
   let nudged = 0;
-  for (const row of rows) {
-    const { reservation } = row;
+  await claimDue(due, now, async (tx, { reservation, email }) => {
+    if (!isPlaceholderEmail(email) && (await queueReservationMail(tx, "reservation.unanswered", reservation, { now })) === null) {
+      return;
+    }
     // The restaurant, once more. The mail is built when it is sent and is
     // dropped if the request was answered in the meantime.
     await recordEvent(
@@ -338,34 +308,26 @@ export async function nudgeUnansweredRequests(now: Date = new Date()): Promise<{
         mail: {
           kind: "reservation.request",
           entityId: reservation.id,
-          dedupe: "day-before",
+          dedupe: `day-before:${reservationKey(reservation)}`,
           payload: { reminder: true },
         },
       },
+      tx,
     );
     nudged++;
-    if (isPlaceholderEmail(row.guest.email)) continue;
-    try {
-      await sendBookingUnansweredEmail(mailParams(row, manageUrls.get(reservation.id)));
-    } catch (err) {
-      console.error("[cron/reminders] mail about an open request failed", { reservationId: reservation.id, err });
-      await release(reservation.id);
-      nudged--;
-    }
-  }
-  return { nudged };
+  });
+  return nudged;
 }
 
 export async function runReminderJobs(now: Date = new Date()): Promise<ReminderReport> {
   const expired = await cancelExpiredVerifications(now);
-  const reminders = await sendReminders(now);
-  const requests = await nudgeUnansweredRequests(now);
+  const reminders = await queueReminders(now);
+  const requestsNudged = await nudgeUnansweredRequests(now);
   return {
-    sent: reminders.sent,
-    failed: reminders.failed,
-    total: reminders.total,
+    reminders,
+    requestsNudged,
     expiredCancelled: expired.cancelled,
     expiredNotified: expired.notified,
-    requestsNudged: requests.nudged,
+    mail: await drainGuestMail({ now }),
   };
 }

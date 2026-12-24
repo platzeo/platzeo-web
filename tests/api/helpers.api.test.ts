@@ -22,7 +22,7 @@ describe("test environment", () => {
   });
 
   it("has a healthy server that reads the same database", async () => {
-    expect((await request("/api/health")).json()).toEqual({ ok: true });
+    expect((await request("/api/health")).json()).toMatchObject({ ok: true, mail: { state: "ok" } });
     await resetDb();
     const { restaurant } = await createOwnedRestaurant({ name: "Sichtbar für den Server" });
     const res = await request(`/api/booking/${restaurant.slug}`);

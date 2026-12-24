@@ -1,6 +1,6 @@
 /**
- * The in-process trigger of the mail drain. Kept apart from the drain
- * itself: record.ts is loaded wherever an event is recorded, and should not
+ * The in-process trigger of the mail drains, to guests and to restaurants. Kept apart from the drains
+ * themselves: record.ts is loaded wherever an event is recorded, and should not
  * pull the mail templates and the SMTP client in with it.
  */
 
@@ -21,10 +21,10 @@ export function scheduleMailDrain(): void {
   state.running = true;
   setImmediate(async () => {
     try {
-      const { drainRestaurantMail } = await import("./drain");
+      const [{ drainRestaurantMail }, { drainGuestMail }] = await Promise.all([import("./drain"), import("./guest-drain")]);
       do {
         state.again = false;
-        await drainRestaurantMail();
+        await Promise.all([drainGuestMail(), drainRestaurantMail()]);
       } while (state.again);
     } catch (err) {
       console.error("[mail] drain could not start:", err);

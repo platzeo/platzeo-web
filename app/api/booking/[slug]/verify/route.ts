@@ -7,10 +7,7 @@ import {
   guests,
 } from "@/lib/db/schema";
 import { eq, and, isNull } from "drizzle-orm";
-import {
-  sendBookingConfirmedEmail,
-  sendBookingPendingEmail,
-} from "@/lib/email";
+import { queueReservationMail } from "@/lib/events/mail/guest-queue";
 import { clientIp, hashToken } from "@/lib/security";
 import { rateLimitDb } from "@/lib/api-rate-limit";
 import { dispatchWebhook } from "@/lib/webhooks";
@@ -24,9 +21,7 @@ import {
   type BookingLang,
 } from "@/lib/booking-errors";
 import { awaitsVerification, changeReservation } from "@/lib/reservation-change";
-import { newReservationManageUrl } from "@/lib/manage-links";
-import { formatRestaurantAddress } from "@/lib/restaurant-address";
-import { guestLangOf, withGuestLang } from "@/lib/guest-language";
+import { guestLangOf } from "@/lib/guest-language";
 
 type VerifyFailure = "invalid" | "expired" | "already_verified" | "cancelled";
 
@@ -252,6 +247,8 @@ async function verify(request: NextRequest, slug: string, token: string | null, 
         .returning({ id: bookingVerifications.id });
       if (!used) throw new LinkUsed();
       await recordReservationVerified({ guest }, { before, after, guest }, tx);
+      // The first mail that says how the booking stands.
+      await queueReservationMail(tx, after.status === "confirmed" ? "reservation.confirmed" : "reservation.received", after);
     },
   }).catch((err: unknown) => {
     if (err instanceof LinkUsed) return null;
@@ -278,36 +275,6 @@ async function verify(request: NextRequest, slug: string, token: string | null, 
     event: "reservation.updated",
     data: { reservation: updated },
   });
-
-  if (guest) {
-    // Manage tokens are stored hashed, so the link from the booking request
-    // cannot be repeated here. This mail is the first one that says the
-    // reservation stands, so it gets a link of its own.
-    const emailParams = {
-      guestEmail: guest.email,
-      guestFirstName: guest.firstName,
-      guestLastName: guest.lastName,
-      restaurantName: restaurant.name,
-      restaurantAddress: formatRestaurantAddress(restaurant.address, restaurant.city),
-      restaurantPhone: restaurant.phone || "",
-      restaurantId: restaurant.id,
-      restaurantEmail: restaurant.email,
-      date: updated.date,
-      time: updated.time,
-      partySize: updated.partySize,
-      manageUrl: withGuestLang(await newReservationManageUrl(slug, reservation.id), reservation),
-      lang,
-      occasion: reservation.occasion,
-      notes: reservation.notes,
-      customFields: reservation.customFields,
-    };
-
-    if (newStatus === "confirmed") {
-      sendBookingConfirmedEmail(emailParams);
-    } else {
-      sendBookingPendingEmail(emailParams);
-    }
-  }
 
   return Response.json({
     valid: true,

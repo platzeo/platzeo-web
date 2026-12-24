@@ -2652,3 +2652,47 @@ export const restaurantMailOutbox = pgTable(
     index("restaurant_mail_outbox_created_idx").on(t.createdAt),
   ],
 );
+
+// One row per mail to a guest that is due (lib/events/mail/guest-drain.ts).
+// The same design as the outbox above, in a table of its own: the mails of a
+// guest account belong to no restaurant, and an older server process that
+// still drains the table above would settle a kind it does not know.
+
+export const guestMailOutbox = pgTable(
+  "guest_mail_outbox",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    /** Null for the mails about a guest account. */
+    restaurantId: uuid("restaurant_id").references(() => restaurants.id, { onDelete: "cascade" }),
+    /** See GUEST_MAIL_KINDS in lib/events/mail/guest-kinds.ts. */
+    kind: varchar("kind", { length: 40 }).notNull(),
+    /** Reservation, sign-up, activity booking, card or account; null when it is deleted already. */
+    entityId: uuid("entity_id"),
+    /** The visit the mail is about, "2026-12-24T19:00"; once sent, the one it named. */
+    about: varchar("about", { length: 20 }),
+    dedupeKey: varchar("dedupe_key", { length: 200 }).notNull(),
+    /** Facts of something that is deleted, and small flags. Emptied when the row is settled. */
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull().default({}),
+    /** pending | sent | skipped | failed | expired */
+    status: varchar("status", { length: 16 }).notNull().default("pending"),
+    /** skipped: outdated, told, gone, no_address, locked. failed: refused. pending: away (no mail server), broken (could not be built) */
+    reason: varchar("reason", { length: 32 }),
+    attempts: integer("attempts").notNull().default(0),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull().defaultNow(),
+    /** A worker has the row until then; runs out by itself after a crash. */
+    claimedUntil: timestamp("claimed_until", { withTimezone: true }),
+    /** From here on the mail is of no use and is given up. */
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    /** The mail server's answer without any address in it. */
+    lastError: text("last_error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    processedAt: timestamp("processed_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("guest_mail_outbox_dedupe_idx").on(t.dedupeKey),
+    index("guest_mail_outbox_pending_idx").on(t.nextAttemptAt).where(sql`${t.status} = 'pending'`),
+    index("guest_mail_outbox_entity_idx").on(t.entityId, t.id),
+    index("guest_mail_outbox_restaurant_idx").on(t.restaurantId),
+    index("guest_mail_outbox_created_idx").on(t.createdAt),
+  ],
+);

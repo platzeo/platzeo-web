@@ -10,16 +10,15 @@
  *  - activity bookings that have not ended
  * are set to cancelled, exactly as if staff had cancelled each of them: the
  * unit of the plan goes back (decision B4), the activity log gets one entry
- * per booking under the person who archived, and after the commit the
- * webhooks fire and every guest with an address gets the usual mail in the
- * language of the booking (the one the guest booked in, else the
- * restaurant's): "Reservierung storniert" for a confirmed reservation, the
+ * per booking under the person who archived, and every guest with an address
+ * gets the usual mail in the language of the booking (the one the guest
+ * booked in, else the restaurant's): "Reservierung storniert" for a confirmed reservation, the
  * declined wording for a request that was never confirmed, and the
  * cancellation mails of sign-ups and activity bookings.
  *
- * Two steps on purpose: `cancelBookingsAhead` inside the transaction,
- * `announceCancelledAhead` after it committed, so no guest hears about a
- * cancellation that was rolled back.
+ * The mails are queued in the same transaction (lib/events/mail/guest-queue.ts),
+ * so no guest hears about a cancellation that was rolled back. The webhooks
+ * and the report follow after the commit (`announceCancelledAhead`).
  */
 import { and, eq, gt, gte, inArray } from "drizzle-orm";
 import {
@@ -32,14 +31,12 @@ import {
   restaurants,
 } from "@/lib/db/schema";
 import { dateStrInTz, todayStr, zonedDateTime } from "@/lib/dates";
-import { sendBookingCancelledEmail, sendBookingDeclinedEmail } from "@/lib/email";
-import { sendEventSignupCancelledByRestaurantEmail } from "@/lib/email/event-notices";
 import { change, recordEvent, shortGuestName, type EventBy, type Tx } from "@/lib/events";
+import { queueActivityMail, queueMailForChange, queueSignupMail } from "@/lib/events/mail/guest-queue";
 import { isPlaceholderEmail } from "@/lib/guest-placeholder";
-import { guestLangOf } from "@/lib/guest-language";
 import { changeReservationIn } from "@/lib/reservation-change";
 import { statusMoments } from "@/lib/reservation-moments";
-import { bookingAuditLabel, sendBookingCancelledMail } from "@/lib/resource-admin";
+import { bookingAuditLabel } from "@/lib/resource-admin";
 import { dispatchWebhook } from "@/lib/webhooks";
 
 type Restaurant = typeof restaurants.$inferSelect;
@@ -60,14 +57,14 @@ export type CancelAheadReport = {
   reservations: number;
   eventSignups: number;
   activityBookings: number;
-  /** Mails that went out; a guest with two bookings gets one for each. */
+  /** Mails on their way; a guest with two bookings gets one for each. */
   guestsMailed: number;
   /** Cancelled bookings whose guest has no address to write to. */
   withoutAddress: number;
   /**
-   * The bookings whose guest heard nothing: no address, or the mail failed.
-   * Somebody has to call them, so they are named (the first
-   * `UNREACHED_LISTED`; `unreachedTotal` counts all of them).
+   * The bookings whose guest has no address. Somebody has to call them, so
+   * they are named (the first `UNREACHED_LISTED`; `unreachedTotal` counts
+   * all of them).
    */
   unreached: UnreachedBooking[];
   unreachedTotal: number;
@@ -84,7 +81,7 @@ export type UnreachedBooking = {
   /** Title of the event or name of the activity; null for a table. */
   what: string | null;
   partySize: number | null;
-  reason: "no_address" | "mail_failed";
+  reason: "no_address";
 };
 
 export const UNREACHED_LISTED = 100;
@@ -148,6 +145,9 @@ export async function cancelBookingsAhead(
           current.status === "pending" || current.status === "confirmed"
             ? { status: "cancelled", ...statusMoments(current, "cancelled", now) }
             : null,
+        also: async (tx, { before, after }) => {
+          await queueMailForChange(tx, { before, after });
+        },
       });
       if (change.ok) cancelledReservations.push({ before: change.before, after: change.after, guest });
     }
@@ -183,6 +183,7 @@ export async function cancelBookingsAhead(
         },
         tx,
       );
+      if (canMail(signup.email)) await queueSignupMail(tx, "signup.removed", restaurantId, found.event, signup);
       cancelledSignups.push({ signup, event: found.event });
     }
   }
@@ -237,25 +238,15 @@ export async function cancelBookingsAhead(
         },
         tx,
       );
-      cancelledBookings.push({ booking, guest: was.guest, resourceName, wasRequest: was.booking.status === "pending" });
+      const wasRequest = was.booking.status === "pending";
+      if (was.guest && canMail(was.guest.email)) {
+        await queueActivityMail(tx, "activity.removed", booking, { declined: wasRequest });
+      }
+      cancelledBookings.push({ booking, guest: was.guest, resourceName, wasRequest });
     }
   }
 
   return { reservations: cancelledReservations, signups: cancelledSignups, bookings: cancelledBookings };
-}
-
-/** Runs the jobs a few at a time: a restaurant can have hundreds of bookings ahead. */
-async function inTurn<T>(jobs: Array<() => Promise<T>>, width = 4): Promise<T[]> {
-  const results: T[] = new Array(jobs.length);
-  let next = 0;
-  const worker = async () => {
-    while (next < jobs.length) {
-      const i = next++;
-      results[i] = await jobs[i]();
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(width, jobs.length) }, worker));
-  return results;
 }
 
 const canMail = (email: string | null | undefined): email is string => {
@@ -264,20 +255,11 @@ const canMail = (email: string | null | undefined): email is string => {
 };
 
 /**
- * After the commit: webhooks, and one mail per cancelled booking. Never
- * throws; a mail that fails is logged and counted as not sent.
+ * After the commit: the webhooks, and who has to be called because there is
+ * no address to write to. Never throws. A mail that cannot be delivered
+ * later has its entry in the activity log.
  */
-export async function announceCancelledAhead(restaurant: Restaurant, cancelled: CancelledAhead): Promise<CancelAheadReport> {
-  const address = `${restaurant.address || ""}, ${restaurant.city || ""}`.replace(/^, |, $/g, "");
-  const forMail = {
-    id: restaurant.id,
-    name: restaurant.name,
-    slug: restaurant.slug,
-    phone: restaurant.phone,
-    email: restaurant.email,
-    bookingLanguage: restaurant.bookingLanguage,
-  };
-
+export function announceCancelledAhead(restaurant: Restaurant, cancelled: CancelledAhead): CancelAheadReport {
   for (const { after } of cancelled.reservations) {
     try {
       dispatchWebhook({ restaurantId: restaurant.id, event: "reservation.updated", data: { reservation: after } });
@@ -287,133 +269,58 @@ export async function announceCancelledAhead(restaurant: Restaurant, cancelled: 
     }
   }
 
-  const jobs: Array<() => Promise<boolean>> = [];
-  // What each job is about, by position, for the mails that fail.
-  const about: Array<Omit<UnreachedBooking, "reason">> = [];
   const unreached: UnreachedBooking[] = [];
-  let withoutAddress = 0;
   const fullName = (person: { firstName?: string | null; lastName?: string | null } | null) =>
     `${person?.firstName ?? ""} ${person?.lastName ?? ""}`.trim();
 
-  for (const { before, after, guest } of cancelled.reservations) {
-    const who = {
-      kind: "reservation" as const,
+  for (const { after, guest } of cancelled.reservations) {
+    if (after.source !== "walkin" && guest && canMail(guest.email)) continue;
+    unreached.push({
+      kind: "reservation",
       id: after.id,
       name: fullName(guest),
       phone: (guest?.phone ?? "").trim(),
       startsAt: zonedDateTime(after.date, after.time.slice(0, 5)).toISOString(),
       what: null,
       partySize: after.partySize,
-    };
-    if (after.source === "walkin" || !guest || !canMail(guest.email)) {
-      withoutAddress++;
-      unreached.push({ ...who, reason: "no_address" });
-      continue;
-    }
-    about.push(who);
-    const params = {
-      guestEmail: guest.email,
-      guestFirstName: guest.firstName,
-      guestLastName: guest.lastName,
-      restaurantName: restaurant.name,
-      restaurantAddress: address,
-      restaurantPhone: restaurant.phone || "",
-      restaurantId: restaurant.id,
-      restaurantEmail: restaurant.email,
-      date: after.date,
-      time: after.time,
-      partySize: after.partySize,
-      lang: guestLangOf(after, restaurant.bookingLanguage),
-      occasion: after.occasion,
-      notes: after.notes,
-      customFields: after.customFields,
-    };
-    // A request nobody confirmed was never a reservation: the same wording
-    // staff cause when they decline it.
-    jobs.push(() =>
-      (before.status === "pending" ? sendBookingDeclinedEmail(params) : sendBookingCancelledEmail(params)).then(
-        () => true,
-        (err) => {
-          console.error("[archive] cancellation mail failed", { reservationId: after.id, err });
-          return false;
-        },
-      ),
-    );
+      reason: "no_address",
+    });
   }
-
   for (const { signup, event } of cancelled.signups) {
-    const who = {
-      kind: "event_signup" as const,
+    if (canMail(signup.email)) continue;
+    unreached.push({
+      kind: "event_signup",
       id: signup.id,
       name: fullName(signup),
       phone: (signup.phone ?? "").trim(),
       startsAt: event.startsAt.toISOString(),
       what: event.title,
       partySize: signup.partySize,
-    };
-    if (!canMail(signup.email)) {
-      withoutAddress++;
-      unreached.push({ ...who, reason: "no_address" });
-      continue;
-    }
-    about.push(who);
-    jobs.push(() =>
-      sendEventSignupCancelledByRestaurantEmail({
-        to: signup.email.trim(),
-        guestName: `${signup.firstName} ${signup.lastName}`.trim(),
-        restaurantName: restaurant.name,
-        restaurantPhone: restaurant.phone,
-        restaurantId: restaurant.id,
-        restaurantEmail: restaurant.email,
-        eventTitle: event.title,
-        eventStartsAt: event.startsAt,
-        eventEndsAt: event.endsAt,
-        partySize: signup.partySize,
-        lang: guestLangOf(signup, restaurant.bookingLanguage),
-      }).catch((err) => {
-        console.error("[archive] sign-up cancellation mail failed", { signupId: signup.id, err });
-        return false;
-      }),
-    );
+      reason: "no_address",
+    });
   }
-
-  for (const { booking, guest, resourceName, wasRequest } of cancelled.bookings) {
-    const who = {
-      kind: "activity_booking" as const,
+  for (const { booking, guest, resourceName } of cancelled.bookings) {
+    if (guest && canMail(guest.email)) continue;
+    unreached.push({
+      kind: "activity_booking",
       id: booking.id,
       name: fullName(guest),
       phone: (guest?.phone ?? "").trim(),
       startsAt: booking.startsAt.toISOString(),
       what: resourceName,
       partySize: booking.partySize ?? null,
-    };
-    if (!guest || !canMail(guest.email)) {
-      withoutAddress++;
-      unreached.push({ ...who, reason: "no_address" });
-      continue;
-    }
-    about.push(who);
-    jobs.push(() =>
-      // `booking` is the row after the update, so its status no longer tells
-      // a request from a booking: a request gets the declined wording.
-      sendBookingCancelledMail(forMail, resourceName, booking, guest, { declined: wasRequest }).catch((err) => {
-        console.error("[archive] activity cancellation mail failed", { bookingId: booking.id, err });
-        return false;
-      }),
-    );
+      reason: "no_address",
+    });
   }
 
-  const sent = await inTurn(jobs);
-  sent.forEach((ok, i) => {
-    if (!ok) unreached.push({ ...about[i], reason: "mail_failed" });
-  });
   unreached.sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+  const total = cancelled.reservations.length + cancelled.signups.length + cancelled.bookings.length;
   return {
     reservations: cancelled.reservations.length,
     eventSignups: cancelled.signups.length,
     activityBookings: cancelled.bookings.length,
-    guestsMailed: sent.filter(Boolean).length,
-    withoutAddress,
+    guestsMailed: total - unreached.length,
+    withoutAddress: unreached.length,
     unreached: unreached.slice(0, UNREACHED_LISTED),
     unreachedTotal: unreached.length,
   };

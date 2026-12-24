@@ -10,6 +10,7 @@
  */
 import { eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
+import { addDaysStr, todayStr, zonedDateTime } from "@/lib/dates";
 import "../helpers/billing";
 import { db, resetDb, schema } from "../helpers/db";
 import { uniqueEmail } from "../helpers/env";
@@ -21,9 +22,11 @@ const reminders = await import("@/lib/reminders");
 const mail = await import("@/lib/events/mail/drain");
 
 const HOUR = 3_600_000;
-// 10 November 2026, 19:00 in Berlin (winter time). "Tomorrow" is the 11th.
-const NOW = new Date("2026-11-10T18:00:00Z");
-const TOMORROW = "2026-11-11";
+// 19:00 in Berlin, two days from now. Ahead of the real clock, so the test
+// server leaves the mails alone that are due then: it drains the same table.
+const TODAY = addDaysStr(todayStr(), 2);
+const NOW = zonedDateTime(TODAY, "19:00");
+const TOMORROW = addDaysStr(TODAY, 1);
 
 let home: OwnedRestaurant;
 let restaurantAddress: string;
@@ -101,13 +104,19 @@ beforeAll(async () => {
   unverified = await reservation({ name: "unbestaetigt", time: "18:00", status: "pending", verificationExpiresInHours: 5 });
   expired = await reservation({ name: "verfallen", time: "17:00", status: "pending", verificationExpiresInHours: -2 });
   walkin = await reservation({ name: "laufkundschaft", time: "12:00", source: "walkin" });
-  otherDay = await reservation({ name: "uebermorgen", time: "12:00", date: "2026-11-12" });
+  otherDay = await reservation({ name: "uebermorgen", time: "12:00", date: addDaysStr(TOMORROW, 1) });
 });
 
 describe("the evening before", () => {
   it("reminds the confirmed reservation whose time has come, and nobody else", async () => {
     const report = await reminders.runReminderJobs(NOW);
-    expect(report).toEqual({ sent: 1, failed: 0, total: 1, expiredCancelled: 1, expiredNotified: 1, requestsNudged: 1 });
+    expect(report).toEqual({
+      reminders: 1,
+      requestsNudged: 1,
+      expiredCancelled: 1,
+      expiredNotified: 1,
+      mail: { sent: 3, skipped: 0, retried: 0, failed: 0 },
+    });
 
     expect(await subjects(confirmed.email)).toEqual(["Erinnerung: Reservierung morgen – Gasthaus Probe"]);
     expect((await row(confirmed.id)).reminderSentAt).toEqual(NOW);
@@ -164,7 +173,13 @@ describe("the evening before", () => {
 
   it("a second run at the same moment sends nothing", async () => {
     const again = await reminders.runReminderJobs(NOW);
-    expect(again).toEqual({ sent: 0, failed: 0, total: 0, expiredCancelled: 0, expiredNotified: 0, requestsNudged: 0 });
+    expect(again).toEqual({
+      reminders: 0,
+      requestsNudged: 0,
+      expiredCancelled: 0,
+      expiredNotified: 0,
+      mail: { sent: 0, skipped: 0, retried: 0, failed: 0 },
+    });
     expect(await subjects(confirmed.email)).toHaveLength(1);
     expect(await subjects(request.email)).toHaveLength(1);
     expect(await subjects(expired.email)).toHaveLength(1);
@@ -176,7 +191,7 @@ describe("the evening before", () => {
     const report = await reminders.runReminderJobs(at2030);
     // `later` (20:15) is due now. The confirmed former request was made an
     // hour before NOW: too close to its visit for a reminder.
-    expect(report).toMatchObject({ sent: 1, requestsNudged: 0, expiredCancelled: 0 });
+    expect(report).toMatchObject({ reminders: 1, requestsNudged: 0, expiredCancelled: 0, mail: { sent: 1 } });
     expect(await subjects(later.email)).toEqual(["Erinnerung: Reservierung morgen – Gasthaus Probe"]);
     expect(await subjects(freshRequest.email)).toEqual([]);
     expect(await subjects(justBooked.email)).toEqual([]);

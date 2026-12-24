@@ -280,6 +280,14 @@ of failed tests are in `tests/.output/`.
 - `toTestUrl(link)`: maps `https://<slug>.platzeo.de/…` and
   `https://www.platzeo.de/…` onto the test server.
 
+`tests/helpers/fake-smtp.ts`
+- `startFakeSmtp()`: a mail server for code that runs in the test process. It
+  accepts, refuses the address, asks to try later, says nothing, or is closed.
+- App code in the test process shares the mail outbox with the test server.
+  Put its clock a day ahead (`vi.useFakeTimers({ toFake: ["Date"] })`), then
+  the server, on the real clock, leaves the rows alone. `guestMailSettled()`
+  in `tests/helpers/events.ts` waits for the mails the server sends.
+
 `tests/helpers/routes.ts`
 - `apiRoutes("app/api/admin")`, `routeCalls(routes)`: the route files on
   disk with their methods, for sweeps over every route.

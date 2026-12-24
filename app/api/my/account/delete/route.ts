@@ -6,7 +6,6 @@ import { db } from "@/lib/db";
 import { guestAccounts } from "@/lib/db/schema";
 import { rateLimitDb } from "@/lib/api-rate-limit";
 import { GUEST_SESSION_COOKIE, guestCookieOptions, requireGuestAuth } from "@/lib/guest-auth";
-import { sendGuestAccountDeletedEmail } from "@/lib/email/account-mails";
 import { FRESH_SESSION_MS, currentSessionCreatedAt, deleteAccount } from "../../_lib/account-data";
 import { refuseForeignOrigin } from "@/lib/guest-origin";
 
@@ -74,17 +73,9 @@ export async function POST(req: Request) {
     }
   }
 
-  const result = await deleteAccount(user.id, { deleteCards: parsed.data.deleteCards });
   // One last mail to the address, in the account's language: the owner
-  // learns of it also when somebody else sat at an open session. Not awaited.
-  if (result.deleted) {
-    sendGuestAccountDeletedEmail({
-      email: account.email,
-      firstName: account.firstName,
-      lang: account.locale,
-      cardsDeleted: result.cardsDeleted,
-    }).catch((err) => console.error("[guest delete] notice failed:", err));
-  }
+  // learns of it also when somebody else sat at an open session.
+  const result = await deleteAccount(user.id, { deleteCards: parsed.data.deleteCards });
   // The session rows went with the account; the cookie goes too.
   (await cookies()).set(GUEST_SESSION_COOKIE, "", guestCookieOptions(0));
   return Response.json({ ok: true, cardsDeleted: result.cardsDeleted });

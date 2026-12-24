@@ -174,6 +174,8 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
       { label: "cancel", body: { status: "cancelled" }, needs: ["reservations.cancel"] },
     ],
   ),
+  ...p("GET", `${A}/reservations/[id]/mail`, "reservations.read"),
+  ...p("POST", `${A}/reservations/[id]/mail`, "reservations.update"),
   ...p("GET", `${A}/reservations/summary`, "reservations.read"),
   ...p("GET", `${A}/reservations/upcoming`, "reservations.read"),
   ...p("GET", `${A}/reservations/week`, "reservations.read"),

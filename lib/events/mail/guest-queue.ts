@@ -1,0 +1,410 @@
+/**
+ * Puts a mail to a guest into `guest_mail_outbox`. Every mail to a guest
+ * starts here.
+ *
+ * Pass the transaction of the change the mail is about: the row is then
+ * committed with the booking or not at all, and the database announces it on
+ * commit, which makes the server processes send it (guest-drain.ts). The
+ * caller never waits for a mail server and never fails with one.
+ *
+ * Names, dates and addresses are not stored: they are read when the mail is
+ * sent (guest-build.ts). A mail about something that is deleted in the same
+ * step is the exception, its facts travel in the payload until it is sent.
+ */
+import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { db, type Database } from "@/lib/db";
+import {
+  eventSignups,
+  events,
+  guestMailOutbox,
+  guests,
+  resourceBookings,
+  resources,
+  type reservations,
+} from "@/lib/db/schema";
+import { dateStrInTz, timeStrInTz, zonedDateTime } from "@/lib/dates";
+import { isPlaceholderEmail } from "@/lib/guest-placeholder";
+import { EVENTS_CHANNEL, type NotifyPayload } from "../channel";
+import { listenForQueues } from "../wake";
+import { CONFIRM_WITHIN_MS, LINK_GIVEN_UP_AFTER_MS, givenUpAt, guestMailKey, type GuestMailKind } from "./guest-kinds";
+
+type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
+type DbOrTx = Database | Tx;
+
+type Reservation = typeof reservations.$inferSelect;
+
+export type GuestMailRequest = {
+  kind: GuestMailKind;
+  restaurantId: string | null;
+  /** The reservation, sign-up, activity booking, card or account. */
+  entityId: string | null;
+  /** Start of the visit the mail is about. */
+  visit?: Date | null;
+  /** Tells two mails of one kind about the same visit apart (guestMailKey). */
+  moment?: Date | string | null;
+  payload?: Record<string, unknown>;
+  now?: Date;
+};
+
+/** "2026-12-24T19:00", in the time of the restaurant. */
+export const visitKey = (visit: Date) => `${dateStrInTz(visit)}T${timeStrInTz(visit)}`;
+export const reservationKey = (r: Pick<Reservation, "date" | "time">) => `${r.date}T${r.time.slice(0, 5)}`;
+
+/**
+ * Queue one mail. The id of its row, or null when this very mail is queued
+ * or sent already.
+ */
+export async function queueGuestMail(conn: DbOrTx, request: GuestMailRequest, about?: string): Promise<number | null> {
+  const now = request.now ?? new Date();
+  const visit = request.visit ?? null;
+  const named = about ?? (visit ? visitKey(visit) : null);
+  const moment = request.moment instanceof Date ? request.moment.getTime().toString(36) : request.moment;
+  const [row] = await conn
+    .insert(guestMailOutbox)
+    .values({
+      restaurantId: request.restaurantId,
+      kind: request.kind,
+      entityId: request.entityId,
+      about: named,
+      dedupeKey: guestMailKey(request.kind, request.entityId ?? "", named, moment),
+      payload: request.payload ?? {},
+      nextAttemptAt: now,
+      expiresAt: givenUpAt(request.kind, visit, now),
+      createdAt: now,
+    })
+    .onConflictDoNothing({ target: guestMailOutbox.dedupeKey })
+    .returning({ id: guestMailOutbox.id });
+  if (!row) return null;
+
+  if (request.entityId) {
+    // An earlier mail about the same thing that waits for its next attempt
+    // is looked at now: it may not be true any more, and this one goes out
+    // after it. One that is being sent at this moment is left alone.
+    await conn.execute(sql`
+      UPDATE guest_mail_outbox SET next_attempt_at = ${now.toISOString()}::timestamptz
+      WHERE id IN (
+        SELECT id FROM guest_mail_outbox
+        WHERE entity_id = ${request.entityId} AND status = 'pending' AND id < ${row.id}
+          AND next_attempt_at > ${now.toISOString()}::timestamptz
+        FOR UPDATE SKIP LOCKED
+      )
+    `);
+  }
+
+  const payload: NotifyPayload = { r: "", m: 1 };
+  await conn.execute(sql`SELECT pg_notify(${EVENTS_CHANNEL}, ${JSON.stringify(payload)})`);
+  listenForQueues();
+  return row.id;
+}
+
+// ── Reservations ──────────────────────────────────────────────────
+
+export type ReservationMailOptions = {
+  moment?: Date | string | null;
+  /** The visit before a change. */
+  previous?: Pick<Reservation, "date" | "time">;
+  /** What the mail about a reopened request takes back. */
+  ending?: "declined" | "guest" | "expired";
+  /** Written in this language instead of the booking's. */
+  lang?: string | null;
+  /** Send it although the guest got the same mail before. */
+  again?: boolean;
+  now?: Date;
+};
+
+export function queueReservationMail(
+  conn: DbOrTx,
+  kind: GuestMailKind,
+  reservation: Pick<Reservation, "id" | "restaurantId" | "date" | "time">,
+  options: ReservationMailOptions = {},
+): Promise<number | null> {
+  const { previous, ending, lang, again } = options;
+  return queueGuestMail(
+    conn,
+    {
+      kind,
+      restaurantId: reservation.restaurantId,
+      entityId: reservation.id,
+      visit: zonedDateTime(reservation.date, reservation.time.slice(0, 5)),
+      moment: options.moment,
+      payload: {
+        ...(previous ? { previous: reservationKey(previous) } : {}),
+        ...(ending ? { ending } : {}),
+        ...(lang ? { lang } : {}),
+        ...(again ? { again: true } : {}),
+      },
+      now: options.now,
+    },
+    reservationKey(reservation),
+  );
+}
+
+/**
+ * Until when an online booking waits for the guest's confirmation while the
+ * link has not been sent: a day, at the latest until the visit begins. The
+ * half hour a guest has starts when the mail server took the mail
+ * (guest-build.ts). A link that cannot be delivered must not keep a table
+ * for weeks: within the day staff see it in the reservation and can confirm
+ * the booking themselves.
+ */
+export function holdUntilLinkIsSent(reservation: { date: string; time: string }, now: Date = new Date()): Date {
+  const visit = zonedDateTime(reservation.date, reservation.time.slice(0, 5)).getTime();
+  const longest = Math.min(visit, now.getTime() + LINK_GIVEN_UP_AFTER_MS);
+  return new Date(Math.max(longest, now.getTime() + CONFIRM_WITHIN_MS));
+}
+
+export type GuestNotified = "confirmed" | "declined" | "cancelled" | "changed" | "reopened" | "unconfirmed";
+
+/**
+ * Which mail a change by the restaurant causes:
+ *  - confirmed (from a request, or a cancellation taken back): confirmation;
+ *  - a request declined: its own wording, it was never a reservation;
+ *  - cancelled: cancellation;
+ *  - a "no" taken back: the guest holds a mail that says it was declined,
+ *    cancelled or ran out, and is told that the request is open again;
+ *  - a "yes" taken back ("Rückgängig" after "Bestätigen", S2CE-1): the guest
+ *    is told that the confirmation does not hold yet;
+ *  - date or time changed while the visit is ahead: the new time.
+ */
+export function guestMailForChange(
+  before: Pick<Reservation, "status" | "date" | "time">,
+  after: Pick<Reservation, "status" | "date" | "time">,
+): GuestNotified | null {
+  if (before.status !== after.status) {
+    if (after.status === "confirmed" && (before.status === "pending" || before.status === "cancelled")) return "confirmed";
+    if (after.status === "cancelled") return before.status === "pending" ? "declined" : "cancelled";
+    if (after.status === "pending" && before.status === "cancelled") return "reopened";
+    if (after.status === "pending" && before.status === "confirmed") return "unconfirmed";
+  }
+  const moved = reservationKey(before) !== reservationKey(after);
+  return moved && (after.status === "pending" || after.status === "confirmed") ? "changed" : null;
+}
+
+/**
+ * Queue the mail a change by the restaurant causes, in the transaction of
+ * the change. Answers which one, or null when the guest gets none: a
+ * walk-in, a guest without an address, a change nobody has to be told.
+ */
+export async function queueMailForChange(
+  tx: DbOrTx,
+  change: { before: Reservation; after: Reservation; ending?: ReservationMailOptions["ending"] | null },
+): Promise<GuestNotified | null> {
+  const { before, after } = change;
+  const kind = guestMailForChange(before, after);
+  if (!kind || after.source === "walkin") return null;
+  const [guest] = await tx.select({ email: guests.email }).from(guests).where(eq(guests.id, after.guestId)).limit(1);
+  if (!guest || isPlaceholderEmail(guest.email)) return null;
+  await queueReservationMail(tx, `reservation.${kind}`, after, {
+    moment: after.updatedAt,
+    ...(kind === "changed" ? { previous: before } : {}),
+    ...(kind === "reopened" ? { ending: change.ending ?? "declined" } : {}),
+  });
+  return kind;
+}
+
+// ── Event sign-ups and activity bookings ──────────────────────────
+
+type Signup = Pick<typeof eventSignups.$inferSelect, "id" | "updatedAt">;
+type Booking = Pick<typeof resourceBookings.$inferSelect, "id" | "restaurantId" | "startsAt" | "updatedAt">;
+
+export function queueSignupMail(
+  conn: DbOrTx,
+  kind: Extract<GuestMailKind, `signup.${string}`>,
+  restaurantId: string,
+  event: { startsAt: Date },
+  signup: Signup,
+  options: { lang?: string | null; repeated?: boolean; now?: Date } = {},
+): Promise<number | null> {
+  const now = options.now ?? new Date();
+  return queueGuestMail(conn, {
+    kind,
+    restaurantId,
+    entityId: signup.id,
+    visit: event.startsAt,
+    moment: options.repeated ? now : signup.updatedAt,
+    payload: {
+      ...(options.lang ? { lang: options.lang } : {}),
+      ...(options.repeated ? { again: true } : {}),
+    },
+    now,
+  });
+}
+
+export function queueActivityMail(
+  conn: DbOrTx,
+  kind: Extract<GuestMailKind, `activity.${string}`>,
+  booking: Booking,
+  options: {
+    /** An open request that is turned down: the guest never had a booking. */
+    declined?: boolean;
+    /** The booking is deleted in the same step: what the mail needs to know. */
+    snapshot?: ActivitySnapshot;
+    now?: Date;
+  } = {},
+): Promise<number | null> {
+  return queueGuestMail(conn, {
+    kind,
+    restaurantId: booking.restaurantId,
+    entityId: booking.id,
+    visit: booking.startsAt,
+    moment: booking.updatedAt,
+    payload: {
+      ...(options.declined ? { declined: true } : {}),
+      ...(options.snapshot ? { snapshot: options.snapshot } : {}),
+    },
+    now: options.now,
+  });
+}
+
+// ── Mails about something that is deleted ─────────────────────────
+
+/** What the mail about an activity booking says that is deleted by the time it is sent. */
+export type ActivitySnapshot = {
+  guestId: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  resourceName: string;
+  startsAt: string;
+  endsAt: string;
+  partySize: number;
+  lang: string | null;
+};
+
+export function activitySnapshot(
+  guest: Pick<typeof guests.$inferSelect, "id" | "firstName" | "lastName" | "email">,
+  resourceName: string | null | undefined,
+  booking: Pick<typeof resourceBookings.$inferSelect, "startsAt" | "endsAt" | "partySize" | "lang">,
+): ActivitySnapshot {
+  return {
+    guestId: guest.id,
+    email: guest.email,
+    firstName: guest.firstName,
+    lastName: guest.lastName,
+    resourceName: resourceName ?? "Aktivität",
+    startsAt: booking.startsAt.toISOString(),
+    endsAt: booking.endsAt.toISOString(),
+    partySize: booking.partySize,
+    lang: booking.lang,
+  };
+}
+
+/** The same for a sign-up. */
+export type SignupSnapshot = {
+  email: string;
+  firstName: string;
+  lastName: string;
+  partySize: number;
+  lang: string | null;
+  title: string;
+  startsAt: string;
+  endsAt: string;
+};
+
+export function signupSnapshot(
+  signup: Pick<typeof eventSignups.$inferSelect, "email" | "firstName" | "lastName" | "partySize" | "lang">,
+  event: Pick<typeof events.$inferSelect, "title" | "startsAt" | "endsAt">,
+): SignupSnapshot {
+  return {
+    email: signup.email,
+    firstName: signup.firstName,
+    lastName: signup.lastName,
+    partySize: signup.partySize,
+    lang: signup.lang,
+    title: event.title,
+    startsAt: event.startsAt.toISOString(),
+    endsAt: event.endsAt.toISOString(),
+  };
+}
+
+const waitingFor = (id: SQL | typeof resourceBookings.id | typeof eventSignups.id, kinds: GuestMailKind[]) =>
+  sql`EXISTS (
+    SELECT 1 FROM ${guestMailOutbox}
+    WHERE ${guestMailOutbox.entityId} = ${id} AND ${guestMailOutbox.status} = 'pending'
+      AND ${inArray(guestMailOutbox.kind, kinds)}
+  )`;
+
+async function keepFacts(tx: Tx, entityId: string, kinds: GuestMailKind[], snapshot: ActivitySnapshot | SignupSnapshot) {
+  await tx
+    .update(guestMailOutbox)
+    .set({ payload: sql`${guestMailOutbox.payload} || (${JSON.stringify({ snapshot })}::text)::jsonb` })
+    .where(
+      and(eq(guestMailOutbox.entityId, entityId), eq(guestMailOutbox.status, "pending"), inArray(guestMailOutbox.kind, kinds)),
+    );
+}
+
+/**
+ * Before activity bookings are deleted: a cancellation of one of them that
+ * still waits for the mail server gets the facts it needs, or the guest
+ * would never hear of it. `which` picks the bookings.
+ */
+export async function keepWaitingActivityMails(tx: Tx, which: SQL): Promise<void> {
+  const kinds: GuestMailKind[] = ["activity.cancelled", "activity.removed"];
+  const rows = await tx
+    .select({ booking: resourceBookings, guest: guests, resourceName: resources.name })
+    .from(resourceBookings)
+    .innerJoin(guests, eq(guests.id, resourceBookings.guestId))
+    .innerJoin(resources, eq(resources.id, resourceBookings.resourceId))
+    .where(and(which, eq(resourceBookings.status, "cancelled"), waitingFor(resourceBookings.id, kinds)))
+    .orderBy(resourceBookings.id)
+    .for("update", { of: resourceBookings });
+  for (const { booking, guest, resourceName } of rows) {
+    await keepFacts(tx, booking.id, kinds, activitySnapshot(guest, resourceName, booking));
+  }
+}
+
+/** The same before event sign-ups are deleted. */
+export async function keepWaitingSignupMails(tx: Tx, which: SQL): Promise<void> {
+  const kinds: GuestMailKind[] = ["signup.cancelled", "signup.removed"];
+  const rows = await tx
+    .select({ signup: eventSignups, event: events })
+    .from(eventSignups)
+    .innerJoin(events, eq(events.id, eventSignups.eventId))
+    .where(and(which, eq(eventSignups.status, "cancelled"), waitingFor(eventSignups.id, kinds)))
+    .orderBy(eventSignups.id)
+    .for("update", { of: eventSignups });
+  for (const { signup, event } of rows) await keepFacts(tx, signup.id, kinds, signupSnapshot(signup, event));
+}
+
+// ── Guest accounts ────────────────────────────────────────────────
+
+/**
+ * A mail of a guest account. The routes limit how often one may be asked
+ * for, so each call is a mail of its own.
+ */
+export function queueAccountMail(
+  conn: DbOrTx,
+  kind: Extract<GuestMailKind, `account.${string}`>,
+  accountId: string | null,
+  payload: Record<string, unknown> = {},
+): Promise<number | null> {
+  return queueGuestMail(conn, { kind, restaurantId: null, entityId: accountId, moment: crypto.randomUUID(), payload });
+}
+
+/**
+ * Sign-in and password links that were asked for and are not sent yet are
+ * void from now on, like the ones that were (setGuestPassword in
+ * lib/guest-auth.ts). A link whose mail is being built at this moment is
+ * waited for: its token exists afterwards and can be voided with the rest.
+ */
+export async function endWaitingLinks(tx: Tx, accountId: string, now: Date): Promise<void> {
+  await tx
+    .update(guestMailOutbox)
+    .set({ status: "skipped", reason: "outdated", payload: {}, claimedUntil: null, processedAt: now })
+    .where(
+      and(
+        eq(guestMailOutbox.entityId, accountId),
+        eq(guestMailOutbox.status, "pending"),
+        inArray(guestMailOutbox.kind, ["account.link", "account.password"]),
+      ),
+    );
+}
+
+/** Mails of these reservations and kinds, oldest first (the reminder job). */
+export function guestMailsOf(entityIds: string[], kinds: GuestMailKind[], conn: DbOrTx = db) {
+  return conn
+    .select()
+    .from(guestMailOutbox)
+    .where(and(inArray(guestMailOutbox.entityId, entityIds), inArray(guestMailOutbox.kind, kinds)))
+    .orderBy(guestMailOutbox.id);
+}

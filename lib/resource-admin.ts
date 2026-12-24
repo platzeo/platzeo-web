@@ -1,23 +1,15 @@
 /**
  * What the admin routes for activities share: the opening windows of a day,
- * the free-unit rule, the guest as a booking shows it, and the mails the
- * restaurant causes (a booking confirmed, a booking cancelled, a request
- * declined).
+ * the free-unit rule and the guest as a booking shows it.
  *
  * Server only. The pure parts live in lib/resource-slots.ts.
  */
 import { and, eq, gt, inArray, lt, ne, sql } from "drizzle-orm";
 import { db, type Database } from "@/lib/db";
-import { guests, resourceBlocks, resourceBookings, resources, restaurants } from "@/lib/db/schema";
+import { guests, resourceBlocks, resourceBookings, resources } from "@/lib/db/schema";
 import { resourceBlockConflicts, unitsInUse } from "@/lib/availability";
 import { dateStrInTz, timeStrInTz } from "@/lib/dates";
-import { withRestaurantBrand } from "@/lib/email/brand";
-import { sendMail } from "@/lib/email/transport";
-import { formatEmailDate, resourceBookingConfirmedHtml } from "@/lib/email/templates";
-import { sendResourceBookingCancelledByRestaurantEmail } from "@/lib/email/resource-booking-cancelled";
 import { displayEmail, isPlaceholderEmail } from "@/lib/guest-placeholder";
-import { newResourceBookingManageUrl } from "@/lib/manage-links";
-import { guestLangOf, withGuestLang } from "@/lib/guest-language";
 import type { Permission } from "@/lib/permissions/catalogue";
 import { loadResourceDay } from "@/lib/resource-hours";
 import { bookingDays, bookingInstantProblem, type BookingTimeProblem } from "@/lib/resource-slots";
@@ -155,120 +147,16 @@ export function isComing(booking: Pick<Booking, "status" | "endsAt">, now: Date 
 
 // ─── Mails ──────────────────────────────────────────────────────────
 
-export interface RestaurantForMail {
-  /** The mail takes the restaurant's colour and logo by this. */
-  id: string;
-  name: string;
-  slug: string;
-  phone: string | null;
-  /** The restaurant's own address: an answer to a guest mail goes there. */
-  email: string | null;
-  bookingLanguage: string | null;
-}
-
-export async function loadRestaurantForMail(restaurantId: string): Promise<RestaurantForMail | null> {
-  const [row] = await db
-    .select({
-      id: restaurants.id,
-      name: restaurants.name,
-      slug: restaurants.slug,
-      phone: restaurants.phone,
-      email: restaurants.email,
-      bookingLanguage: restaurants.bookingLanguage,
-    })
-    .from(restaurants)
-    .where(eq(restaurants.id, restaurantId))
-    .limit(1);
-  return row ?? null;
-}
-
-type BookingForMail = Pick<Booking, "id" | "startsAt" | "endsAt" | "partySize" | "priceCents"> &
-  Partial<Pick<Booking, "status" | "lang">>;
-type GuestForMail = Pick<Guest, "firstName" | "lastName" | "email">;
-
 /** Can this guest be written to at all? */
 export function hasMailAddress(guest: Pick<Guest, "email"> | null | undefined): boolean {
   return !!guest && !isPlaceholderEmail(guest.email);
 }
 
-/**
- * "Buchung bestätigt" with a link to look at the booking and cancel it. The
- * link carries a new token; the one of an earlier mail keeps working.
- * Resolves to whether the mail went out, and never throws.
- */
-export async function sendBookingConfirmedMail(
-  restaurant: RestaurantForMail,
-  resourceName: string,
-  booking: BookingForMail,
-  guest: GuestForMail,
-): Promise<boolean> {
-  if (!hasMailAddress(guest)) return false;
-  try {
-    // In the language the guest booked in; the restaurant's for a booking staff entered.
-    const manageUrl = withGuestLang(await newResourceBookingManageUrl(restaurant.slug, booking.id), booking);
-    const lang = guestLangOf(booking, restaurant.bookingLanguage);
-    return await sendMail({
-      to: guest.email,
-      subject: lang === "en" ? `Booking confirmed – ${resourceName}` : `Buchung bestätigt – ${resourceName}`,
-      html: await withRestaurantBrand(resourceBookingConfirmedHtml({
-        lang,
-        guestName: `${guest.firstName} ${guest.lastName}`.trim(),
-        restaurantName: restaurant.name,
-        restaurantPhone: restaurant.phone || "",
-        resourceName,
-        date: formatEmailDate(dateStrInTz(booking.startsAt), lang),
-        time: timeStrInTz(booking.startsAt),
-        endTime: timeStrInTz(booking.endsAt),
-        partySize: booking.partySize,
-        priceCents: booking.priceCents,
-        manageUrl,
-        pending: false,
-      }), { restaurantId: restaurant.id }),
-      fromName: restaurant.name,
-      replyTo: restaurant.email,
-    });
-  } catch (err) {
-    console.error("resource booking confirmation mail failed", err);
-    return false;
-  }
-}
-
-/**
- * "Ihre Buchung wurde storniert", or for a request that was still open "Ihre
- * Anfrage konnte nicht bestätigt werden": the guest never had a booking.
- * Which one is `declined`; left out, a booking row that is still `pending`
- * (the row as it was before it was cancelled or deleted) counts as a request.
- * Resolves to whether the mail went out.
- */
-export async function sendBookingCancelledMail(
-  restaurant: RestaurantForMail,
-  resourceName: string,
-  booking: BookingForMail,
-  guest: GuestForMail,
-  options: { declined?: boolean } = {},
-): Promise<boolean> {
-  if (!hasMailAddress(guest)) return false;
-  return sendResourceBookingCancelledByRestaurantEmail({
-    to: guest.email,
-    guestName: `${guest.firstName} ${guest.lastName}`.trim(),
-    restaurantName: restaurant.name,
-    restaurantPhone: restaurant.phone,
-    restaurantId: restaurant.id,
-    restaurantEmail: restaurant.email,
-    resourceName,
-    startsAt: booking.startsAt,
-    endsAt: booking.endsAt,
-    partySize: booking.partySize,
-    lang: guestLangOf(booking, restaurant.bookingLanguage),
-    declined: options.declined ?? booking.status === "pending",
-  });
-}
-
 // ─── Bookings of an activity that are still to come ─────────────────
 
 /** Open and confirmed bookings of an activity that have not ended, with their guests. */
-export async function comingBookingsOf(restaurantId: string, resourceId: string, now: Date = new Date()) {
-  return db
+export async function comingBookingsOf(restaurantId: string, resourceId: string, conn: DbOrTx = db, now: Date = new Date()) {
+  return conn
     .select({ booking: resourceBookings, guest: guests })
     .from(resourceBookings)
     .innerJoin(guests, eq(resourceBookings.guestId, guests.id))

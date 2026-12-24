@@ -181,9 +181,7 @@ export function ArchiveNotice({ outcome, onDismiss }: { outcome: ArchiveOutcome;
                   ) : (
                     "Keine Telefonnummer hinterlegt"
                   )}
-                  {booking.reason === "mail_failed"
-                    ? " · die E-Mail konnte nicht gesendet werden"
-                    : " · keine E-Mail-Adresse"}
+                  {" · keine E-Mail-Adresse"}
                 </span>
               </li>
             ))}

@@ -3,7 +3,7 @@
  * event stream, look at what the fake push transport recorded.
  */
 import http from "node:http";
-import { and, asc, desc, eq, gt, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, lte } from "drizzle-orm";
 import { db, schema } from "./db";
 import { TEST_HOST, TEST_PORT } from "./env";
 import { request, randomIp, type CookieJar } from "./http";
@@ -12,6 +12,21 @@ export type AuditRow = typeof schema.auditLog.$inferSelect;
 
 /** The cron secret the test server runs with (scripts/test-env.mjs). */
 export const CRON_SECRET = "test-only-cron-secret";
+
+/** Send the mails to guests that are due, and wait until none is left. */
+export async function guestMailSettled(timeoutMs = 10_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    await request("/api/cron/events?job=push", { bearer: CRON_SECRET });
+    const waiting = await db
+      .select({ id: schema.guestMailOutbox.id, kind: schema.guestMailOutbox.kind })
+      .from(schema.guestMailOutbox)
+      .where(and(eq(schema.guestMailOutbox.status, "pending"), lte(schema.guestMailOutbox.createdAt, new Date())));
+    if (waiting.length === 0) return;
+    if (Date.now() > deadline) throw new Error(`Still waiting: ${waiting.map((w) => w.kind).join(", ")}`);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
 
 // ── Audit log ───────────────────────────────────────────────────────
 

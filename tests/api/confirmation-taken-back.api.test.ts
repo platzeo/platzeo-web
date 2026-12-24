@@ -20,6 +20,7 @@ import "../helpers/billing";
 import { login } from "../helpers/auth";
 import { db, resetDb, schema } from "../helpers/db";
 import { uniqueEmail } from "../helpers/env";
+import { guestMailSettled } from "../helpers/events";
 import { createOwnedRestaurant, type OwnedRestaurant } from "../helpers/fixtures";
 import { request, type CookieJar } from "../helpers/http";
 import { expectNoMail, mailsTo, waitForMail } from "../helpers/mailpit";
@@ -90,6 +91,7 @@ describe("a reservation confirmed and taken back (S2CE-1)", () => {
     expect(mail.text).toContain("3");
     expect(mail.html).not.toContain("Dear ");
     // The confirmation, then this one: nothing else.
+    await guestMailSettled();
     expect((await mailsTo(r.email)).map((m) => m.subject).sort()).toEqual([
       "Ihre Reservierung ist noch nicht bestätigt – Zum Rückweg",
       "Reservierung bestätigt – Zum Rückweg",

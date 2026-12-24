@@ -41,9 +41,7 @@ import { ACTIONS, REALTIME_TOPICS, type AuditAction } from "./catalogue";
 import type { Change } from "./diff";
 import { EVENTS_CHANNEL, type NotifyPayload } from "./channel";
 import { mailDedupeKey, mailForEvent, type MailRequest } from "./mail/kinds";
-import { scheduleMailDrain } from "./mail/schedule";
-import { scheduleDrain } from "./push/drain";
-import { ensureListening, onMailQueued, onPushQueued } from "./realtime";
+import { listenForQueues } from "./wake";
 
 export type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
@@ -250,16 +248,7 @@ export async function recordEvent(by: EventBy, event: EventInput, tx?: Tx): Prom
     const notified = tx
       ? await tx.transaction((savepoint) => write(savepoint, by, event))
       : await db.transaction((own) => write(own, by, event));
-    // Inside a test runner the code under test runs in the test process:
-    // there is no stream to serve, and a listening connection would keep the
-    // worker alive. The drain is called by the tests themselves.
-    if (notified && !process.env.VITEST) {
-      // Make sure this process hears its own notifications: that is what
-      // drains the push outbox and the mail outbox right after commit.
-      onPushQueued(scheduleDrain);
-      onMailQueued(scheduleMailDrain);
-      void ensureListening();
-    }
+    if (notified) listenForQueues();
   } catch (err) {
     console.error(`[events] could not record ${event.action}:`, err);
   }

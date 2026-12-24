@@ -13,9 +13,8 @@ import {
   guestAccountIsVerified,
   guestCookieOptions,
   guestSignupProof,
-  issueMagicLinkToken,
 } from "@/lib/guest-auth";
-import { sendGuestMagicLinkEmail } from "@/lib/email";
+import { queueAccountMail } from "@/lib/events/mail/guest-queue";
 import { clientIp } from "@/lib/security";
 import { guestLangFromHeader } from "@/lib/loyalty/guest-i18n";
 import { GUEST_PASSWORD_MAX, GUEST_PASSWORD_MIN } from "@/lib/guest-account-texts";
@@ -72,7 +71,6 @@ export async function POST(request: NextRequest) {
 
   // The language of the pages the guest is using, kept with the account.
   const lang = guestLangFromHeader(request.headers.get("accept-language"));
-  const baseUrl = process.env.AUTH_URL || "http://localhost:3000";
 
   // An account with this address exists already. Nothing about it is
   // changed: a third party posting a password must not take over a
@@ -118,37 +116,34 @@ export async function POST(request: NextRequest) {
     const rlEmail = await rateLimitDb(`my:magic:email:${email}`, 3, 60 * 60_000);
     if (rlEmail.ok) {
       try {
-        const token = await issueMagicLinkToken(existing.id, verified ? "magic" : "verify");
-        sendGuestMagicLinkEmail({
-          email,
-          firstName: existing.firstName,
-          loginUrl: `${baseUrl}/my/magic/${token}${verified ? "" : "?purpose=verify"}`,
-          lang: existing.locale,
-        }).catch((err) => console.error("[guest signup] sign-in link send failed:", err));
+        await queueAccountMail(db, "account.link", existing.id, { purpose: verified ? "magic" : "verify" });
       } catch (err) {
-        console.error("[guest signup] issue sign-in token failed:", err);
+        console.error("[guest signup] sign-in mail failed:", err);
       }
     }
     await hold();
     return Response.json({ ok: true, verificationRequired: true });
   }
 
-  const { id: accountId } = await findOrCreateGuestAccount({
-    email,
-    firstName: data.firstName,
-    lastName: data.lastName,
-    phone: data.phone,
+  // The account and the mail that confirms its address, together. We
+  // deliberately do NOT issue a session cookie here - the caller must click
+  // the link to prove they own the address before being logged in. Until
+  // then the password does not work either (login route).
+  const passwordHash = data.password ? await bcrypt.hash(data.password, 12) : null;
+  const accountId = await db.transaction(async (tx) => {
+    const { id } = await findOrCreateGuestAccount(
+      { email, firstName: data.firstName, lastName: data.lastName, phone: data.phone },
+      tx,
+    );
+    await tx
+      .update(guestAccounts)
+      .set({ locale: lang, ...(passwordHash ? { passwordHash } : {}) })
+      .where(eq(guestAccounts.id, id));
+    await queueAccountMail(tx, "account.link", id, { purpose: "verify" });
+    return id;
   });
 
-  await db.update(guestAccounts).set({ locale: lang }).where(eq(guestAccounts.id, accountId));
-
-  if (data.password) {
-    const passwordHash = await bcrypt.hash(data.password, 12);
-    await db
-      .update(guestAccounts)
-      .set({ passwordHash })
-      .where(eq(guestAccounts.id, accountId));
-
+  if (passwordHash) {
     // The password only survives the verification when the link is opened
     // in this browser (markEmailProven in lib/guest-auth.ts).
     const cookieStore = await cookies();
@@ -157,25 +152,6 @@ export async function POST(request: NextRequest) {
       guestSignupProof(accountId, passwordHash),
       guestCookieOptions(GUEST_SIGNUP_COOKIE_MAX_AGE),
     );
-  }
-
-  // Send email verification magic link. We deliberately do NOT issue a
-  // session cookie here - the caller must click the link to prove they
-  // own the address before being logged in. Until then the password does
-  // not work either (login route).
-  try {
-    const verifyToken = await issueMagicLinkToken(accountId, "verify");
-    const loginUrl = `${baseUrl}/my/magic/${verifyToken}?purpose=verify`;
-    sendGuestMagicLinkEmail({
-      email,
-      firstName: data.firstName,
-      loginUrl,
-      lang,
-    }).catch((err) =>
-      console.error("[guest signup] magic-link send failed:", err),
-    );
-  } catch (err) {
-    console.error("[guest signup] issue verify token failed:", err);
   }
 
   await hold();

@@ -1,0 +1,132 @@
+/**
+ * Whether a mail to a guest is still true when it is about to be sent, and
+ * what it has to say then. Pure, so every case can be tested without a
+ * database (tests/unit/guest-mail-rules.test.ts).
+ *
+ * Mails about one reservation are sent in the order they were queued (the
+ * claim in guest-drain.ts), so everything in `history` is settled: sent,
+ * dropped or given up.
+ */
+import type { GuestMailKind } from "./guest-kinds";
+
+/** An earlier mail about the same reservation, sign-up or booking. */
+export type EarlierMail = {
+  kind: string;
+  about: string | null;
+  status: string;
+  processedAt: Date | null;
+};
+
+export type MailInQuestion = {
+  kind: GuestMailKind;
+  /** The visit as it was when the mail was queued, "2026-12-24T19:00". */
+  about: string | null;
+  createdAt: Date;
+  /** Asked for again (the guest booked twice, staff pressed "Erneut senden"). */
+  again?: boolean;
+  /** The visit before a change. */
+  previous?: string | null;
+};
+
+export type Decision = { send: true; previous?: string | null } | { send: false; reason: "outdated" | "told" };
+
+const outdated: Decision = { send: false, reason: "outdated" };
+const told: Decision = { send: false, reason: "told" };
+
+/** The state a mail needs to be true. */
+const NEEDS: Partial<Record<GuestMailKind, readonly string[]>> = {
+  "reservation.verify": ["pending"],
+  "reservation.confirmed": ["confirmed"],
+  "reservation.received": ["pending"],
+  "reservation.declined": ["cancelled"],
+  "reservation.cancelled": ["cancelled"],
+  "reservation.changed": ["pending", "confirmed"],
+  "reservation.reopened": ["pending"],
+  "reservation.unconfirmed": ["pending"],
+  "reservation.reminder": ["confirmed"],
+  "reservation.unanswered": ["pending"],
+  "reservation.expired": ["cancelled"],
+  "signup.confirmed": ["confirmed"],
+  "signup.cancelled": ["cancelled"],
+  "signup.removed": ["cancelled"],
+  "signup.unconfirmed": ["pending"],
+  "activity.confirmed": ["confirmed"],
+  "activity.received": ["pending"],
+  "activity.cancelled": ["cancelled"],
+  "activity.removed": ["cancelled"],
+  "activity.unconfirmed": ["pending"],
+};
+
+/** Mails that say when the guest is expected. */
+const NAMES_THE_VISIT = new Set<string>([
+  "reservation.confirmed",
+  "reservation.received",
+  "reservation.changed",
+  "reservation.reopened",
+  "reservation.unconfirmed",
+  "reservation.reminder",
+  "reservation.unanswered",
+]);
+
+/** What a mail takes back. Without that mail in the inbox there is nothing to take back. */
+const TAKES_BACK: Partial<Record<GuestMailKind, readonly string[]>> = {
+  "reservation.reopened": ["reservation.declined", "reservation.cancelled", "reservation.expired"],
+  "reservation.unconfirmed": ["reservation.confirmed"],
+  "signup.unconfirmed": ["signup.confirmed"],
+  "activity.unconfirmed": ["activity.confirmed"],
+};
+
+/** Is what the mail says the case right now? `about`: the visit as it is now. */
+export function stillTrue(
+  mail: Pick<MailInQuestion, "kind" | "about">,
+  now: { status: string; about: string; awaitingGuest?: boolean },
+): boolean {
+  if (!(NEEDS[mail.kind] ?? []).includes(now.status)) return false;
+  // Pending has two reasons: the guest has not confirmed the address yet, or
+  // the restaurant has not answered.
+  if (mail.kind === "reservation.verify") return now.awaitingGuest === true;
+  if (mail.kind === "reservation.unanswered" || mail.kind === "reservation.received") {
+    if (now.awaitingGuest) return false;
+  }
+  // These two are about one visit. One that moved gets its own.
+  if (mail.kind === "reservation.reminder" || mail.kind === "reservation.unanswered") return mail.about === now.about;
+  return true;
+}
+
+export function decide(
+  mail: MailInQuestion,
+  now: { status: string; about: string; awaitingGuest?: boolean },
+  history: readonly EarlierMail[],
+): Decision {
+  if (!stillTrue(mail, now)) return outdated;
+  if (mail.again) return { send: true };
+
+  let lastSent = -1;
+  history.forEach((h, i) => {
+    if (h.status === "sent") lastSent = i;
+  });
+  const last = lastSent >= 0 ? history[lastSent] : null;
+  /** Mails since then that never left: the guest doesn't know what they said. */
+  const unsaid = history.slice(lastSent + 1);
+
+  const takesBack = TAKES_BACK[mail.kind];
+  if (takesBack) {
+    const taken = history.filter((h) => takesBack.includes(h.kind)).pop();
+    if (taken && taken.status !== "sent") return { send: false, reason: "told" };
+  }
+
+  if (mail.kind === "reservation.changed") {
+    // A mail that left after the change was queued named the visit as it is.
+    const sentSince = !!last?.processedAt && last.processedAt > mail.createdAt;
+    const unsaidMove = unsaid.some((h) => h.kind === "reservation.changed");
+    const known = last && NAMES_THE_VISIT.has(last.kind) && (sentSince || unsaidMove) ? last.about : null;
+    const previous = known ?? mail.previous ?? null;
+    if (previous === now.about) return told;
+    return { send: true, previous };
+  }
+
+  // Confirmed, taken back, confirmed again while no mail got through: the
+  // guest has read exactly this already.
+  if (last && unsaid.length > 0 && last.kind === mail.kind && last.about === now.about) return told;
+  return { send: true };
+}

@@ -51,6 +51,16 @@ export type NotificationSettingsAnswer = {
   fallback: { source: "settings" | "restaurant" | "owners" | "none"; addresses: string[] };
 };
 
+/** A mail to a guest that was not delivered (/api/admin/reservations/[id]/mail). */
+export type FailedGuestMail = {
+  kind: string;
+  /** What staff call the mail, "Bestätigung". */
+  name: string;
+  reason: "refused" | "late";
+  /** Null without the right to see contact data. */
+  address: string | null;
+};
+
 export class ApiError extends Error {
   status: number;
   /** Machine-readable error code from the server (e.g. a BookingErrorCode), if any. */
@@ -171,6 +181,10 @@ export const api = {
     searchReservations: (query: string) =>
       request<AdminReservation[]>(`/api/admin/reservations?q=${encodeURIComponent(query)}`),
     getReservation: (id: string) => request<AdminReservation>(`/api/admin/reservations/${id}`),
+    /** The mail the guest of this reservation did not get, or null. */
+    getGuestMail: (id: string) => request<{ failed: FailedGuestMail | null }>(`/api/admin/reservations/${id}/mail`),
+    resendGuestMail: (id: string) =>
+      request<{ state: "sent" | "waiting" | "failed" | "skipped" }>(`/api/admin/reservations/${id}/mail`, { method: "POST" }),
     /** The guest with exactly this e-mail address, if there is one. */
     lookupGuest: (email: string) =>
       request<GuestLookup[]>(`/api/admin/guests?email=${encodeURIComponent(email)}`),

@@ -127,7 +127,7 @@ export async function POST(request: NextRequest, { params }: Params) {
 
   // After the commit: nobody is told about a cancellation that did not happen.
   const cancelled: CancelAheadReport | null = ahead.cancelled
-    ? await announceCancelledAhead(result.restaurant, ahead.cancelled)
+    ? announceCancelledAhead(result.restaurant, ahead.cancelled)
     : null;
 
   return Response.json({

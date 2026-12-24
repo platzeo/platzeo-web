@@ -13,6 +13,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { db, resetDb, schema } from "../helpers/db";
 import { uniqueEmail } from "../helpers/env";
+import { guestMailSettled } from "../helpers/events";
 import { request, tenantRequest, type CookieJar } from "../helpers/http";
 import { mailsTo } from "../helpers/mailpit";
 import { buildRolesWorld, sessionOf, type RolesWorld } from "../helpers/roles";
@@ -417,6 +418,7 @@ describe("issuing to a guest who has a card (AC-118)", () => {
     expect(again.status).toBe(200);
     expect(again.json<Json>()).toMatchObject({ created: false, firstName: "Dora", lastName: "Doppelt", emailSent: null });
 
+    await guestMailSettled();
     const mails = await mailsTo(email);
     expect(mails).toHaveLength(1);
     expect(mails[0].subject).toBe(`Ihre Treuekarte für ${world.a1.restaurant.name}`);

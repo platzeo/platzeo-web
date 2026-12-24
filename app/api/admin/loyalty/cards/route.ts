@@ -1,7 +1,6 @@
 import { hasNulByte } from "@/lib/api-errors";
 import { authorize } from "@/lib/permissions/authorize";
 import { ensureLoyaltyProgram, issueCard, readLoyaltyProgram } from "@/lib/loyalty/issuance";
-import { sendCardMail } from "@/lib/loyalty/card-mail";
 import {
   CARD_LIST_LABELS,
   CARD_LIST_MAX_LIMIT,
@@ -143,14 +142,10 @@ export async function POST(req: Request) {
       expiresAt,
       adminNotes: parsed.data.adminNotes,
       by: ctx, // records loyalty.card.issued when the card is new
+      // A guest who has a card already is not mailed again without being
+      // asked: staff see "hat bereits eine Karte" and can send it from there.
+      mail: parsed.data.sendEmail ? "new" : undefined,
     });
-
-    // A guest who has a card already is not mailed again without being
-    // asked: staff see "hat bereits eine Karte" and can send it from there.
-    let emailSent: boolean | null = null;
-    if (parsed.data.sendEmail && card.created) {
-      emailSent = (await sendCardMail(card.cardId)).sent;
-    }
 
     // The QR token stays out of the answer: it is the card.
     return Response.json(
@@ -161,7 +156,7 @@ export async function POST(req: Request) {
         created: card.created,
         firstName: card.firstName,
         lastName: card.lastName,
-        emailSent,
+        emailSent: parsed.data.sendEmail && card.created ? true : null,
       },
       { status: card.created ? 201 : 200 },
     );

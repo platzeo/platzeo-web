@@ -7,17 +7,13 @@ import { authorize } from "@/lib/permissions/authorize";
 import { recordEvent, diff, touched } from "@/lib/events";
 import { apiError, isUuid, readJson, validationError } from "@/lib/api-errors";
 import { resourceLocks } from "@/lib/availability";
-import { dateStrInTz, timeStrInTz } from "@/lib/dates";
-import { guestLangOf } from "@/lib/guest-language";
-import { sendNotConfirmedEmail } from "@/lib/email/not-confirmed";
+import { dateStrInTz } from "@/lib/dates";
+import { activitySnapshot, keepWaitingActivityMails, queueActivityMail } from "@/lib/events/mail/guest-queue";
 import {
   bookingAuditLabel,
   hasMailAddress,
   isComing,
-  loadRestaurantForMail,
   noUnitFree,
-  sendBookingCancelledMail,
-  sendBookingConfirmedMail,
 } from "@/lib/resource-admin";
 import { inHouseBlock, loadHouseBlocks } from "@/lib/resource-event-blocks";
 
@@ -38,6 +34,21 @@ async function loadBooking(id: string, restaurantId: string) {
     .where(and(eq(resourceBookings.id, id), eq(resourceBookings.restaurantId, restaurantId)))
     .limit(1);
   return row;
+}
+
+/** The mail a change causes, while the booking is still to come. */
+function mailFor(before: Booking, after: Booking) {
+  if (after.endsAt <= new Date()) return null;
+  // Confirmed again after a cancellation counts too: the last thing the
+  // guest read was that the booking is off.
+  if ((before.status === "pending" || before.status === "cancelled") && after.status === "confirmed") {
+    return "activity.confirmed" as const;
+  }
+  if (isComing(before) && after.status === "cancelled") return "activity.removed" as const;
+  // A confirmation taken back (S2CE-1): the guest holds a mail that says the
+  // booking is confirmed, and is told that it does not hold yet.
+  if (before.status === "confirmed" && after.status === "pending") return "activity.unconfirmed" as const;
+  return null;
 }
 
 const patchSchema = z.object({
@@ -103,7 +114,7 @@ export async function PATCH(
   if (data.partySize !== undefined) updates.partySize = data.partySize;
 
   class Full extends Error {}
-  let result: { before: Booking; updated: Booking; takesUnitAgain: boolean } | null;
+  let result: { before: Booking; updated: Booking; takesUnitAgain: boolean; guestNotified: boolean } | null;
   try {
     result = await db.transaction(async (tx) => {
       // Who takes a unit waits for the others who do, then reads the booking
@@ -128,7 +139,9 @@ export async function PATCH(
         .set(updates)
         .where(and(eq(resourceBookings.id, id), eq(resourceBookings.restaurantId, restaurantId)))
         .returning();
-      return { before, updated, takesUnitAgain };
+      const mail = data.notifyGuest !== false && hasMailAddress(guest) ? mailFor(before, updated) : null;
+      if (mail) await queueActivityMail(tx, mail, updated, { declined: before.status === "pending" });
+      return { before, updated, takesUnitAgain, guestNotified: mail !== null };
     });
   } catch (err) {
     if (err instanceof Full) {
@@ -141,7 +154,7 @@ export async function PATCH(
     return apiError("INTERNAL_ERROR");
   }
   if (!result) return apiError("NOT_FOUND", NOT_FOUND);
-  const { before, updated, takesUnitAgain } = result;
+  const { before, updated, takesUnitAgain, guestNotified } = result;
 
   // Notes can hold personal data: that they changed is recorded, not what they say.
   const changes = [
@@ -163,51 +176,6 @@ export async function PATCH(
     });
   }
 
-  // The two changes a guest has to hear about, while the booking is still to come.
-  let guestNotified = false;
-  const stillToCome = updated.endsAt > new Date();
-  // Confirmed again after a cancellation counts too: the last thing the
-  // guest read was that the booking is off.
-  const confirmedNow =
-    (before.status === "pending" || before.status === "cancelled") && updated.status === "confirmed";
-  const cancelledNow = isComing(before) && updated.status === "cancelled";
-  // A confirmation taken back (S2CE-1): the guest holds a mail that says the
-  // booking is confirmed. It left at once, so the guest is told that it does
-  // not hold yet.
-  const unconfirmedNow = before.status === "confirmed" && updated.status === "pending";
-  if (
-    data.notifyGuest !== false &&
-    stillToCome &&
-    (confirmedNow || cancelledNow || unconfirmedNow) &&
-    guest &&
-    hasMailAddress(guest)
-  ) {
-    const restaurant = await loadRestaurantForMail(restaurantId);
-    if (restaurant) {
-      const name = resource?.name ?? "Aktivität";
-      guestNotified = confirmedNow
-        ? await sendBookingConfirmedMail(restaurant, name, updated, guest)
-        : unconfirmedNow
-          ? await sendNotConfirmedEmail({
-              kind: "activity",
-              restaurantId: restaurant.id,
-              to: guest.email,
-              guestName: `${guest.firstName} ${guest.lastName}`.trim(),
-              restaurantName: restaurant.name,
-              restaurantPhone: restaurant.phone,
-              restaurantEmail: restaurant.email,
-              title: name,
-              date: dateStrInTz(updated.startsAt),
-              time: `${timeStrInTz(updated.startsAt)}–${timeStrInTz(updated.endsAt)}`,
-              partySize: updated.partySize,
-              lang: guestLangOf(updated, restaurant.bookingLanguage),
-            })
-          : await sendBookingCancelledMail(restaurant, name, updated, guest, {
-              declined: before.status === "pending",
-            });
-    }
-  }
-
   // The booking page offers no activity while an event takes the whole
   // house. A booking that is put (back) into such a time is said, not
   // refused, as when staff enter one (LG-08, S2BK-3).
@@ -216,7 +184,7 @@ export async function PATCH(
     data.status !== undefined &&
     updated.status !== before.status &&
     (updated.status === "pending" || updated.status === "confirmed");
-  if (holdsNow && stillToCome) {
+  if (holdsNow && updated.endsAt > new Date()) {
     try {
       const blocks = await loadHouseBlocks(restaurantId, updated.startsAt, updated.endsAt);
       if (inHouseBlock(blocks, updated.startsAt, updated.endsAt)) {
@@ -253,13 +221,24 @@ export async function DELETE(
   const found = await loadBooking(id, restaurantId);
   if (!found) return apiError("NOT_FOUND", NOT_FOUND);
 
-  const [deleted] = await db
-    .delete(resourceBookings)
-    .where(and(eq(resourceBookings.id, id), eq(resourceBookings.restaurantId, restaurantId)))
-    .returning();
+  let guestNotified = false;
+  const deleted = await db.transaction(async (tx) => {
+    await keepWaitingActivityMails(tx, eq(resourceBookings.id, id));
+    const [row] = await tx
+      .delete(resourceBookings)
+      .where(and(eq(resourceBookings.id, id), eq(resourceBookings.restaurantId, restaurantId)))
+      .returning();
+    if (row && notify && isComing(row) && found.guest && hasMailAddress(found.guest)) {
+      await queueActivityMail(tx, "activity.removed", row, {
+        declined: row.status === "pending",
+        snapshot: activitySnapshot(found.guest, found.resource?.name, row),
+      });
+      guestNotified = true;
+    }
+    return row;
+  });
   if (!deleted) return apiError("NOT_FOUND", NOT_FOUND);
 
-  const wasComing = isComing(deleted);
   await recordEvent(ctx, {
     action: "resource.booking.deleted",
     entity: {
@@ -269,19 +248,6 @@ export async function DELETE(
     },
     realtime: { date: dateStrInTz(deleted.startsAt) },
   });
-
-  let guestNotified = false;
-  if (notify && wasComing && found.guest && hasMailAddress(found.guest)) {
-    const restaurant = await loadRestaurantForMail(restaurantId);
-    if (restaurant) {
-      guestNotified = await sendBookingCancelledMail(
-        restaurant,
-        found.resource?.name ?? "Aktivität",
-        deleted,
-        found.guest,
-      );
-    }
-  }
 
   return Response.json({ success: true, guestNotified });
 }

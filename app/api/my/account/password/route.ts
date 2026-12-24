@@ -15,8 +15,6 @@ import {
 } from "@/lib/guest-auth";
 import { GUEST_PASSWORD_MAX, GUEST_PASSWORD_MIN } from "@/lib/guest-account-texts";
 import { recordEvent, shortGuestName } from "@/lib/events";
-import { sendGuestPasswordChangedEmail } from "@/lib/email/account-mails";
-import { appBaseUrl } from "@/lib/security";
 import { refuseForeignOrigin } from "@/lib/guest-origin";
 
 const schema = z.object({
@@ -98,7 +96,8 @@ export async function POST(req: Request) {
     return Response.json({ error: "password_unchanged", field: "newPassword" }, { status: 400 });
   }
 
-  // Ends every session of the account, this one included, and voids the open links.
+  // Ends every session of the account, this one included, voids the open links, and
+  // mails the owner of the address, whoever sat at the keyboard.
   await setGuestPassword(user.id, await bcrypt.hash(newPassword, 12));
 
   // A guest account belongs to no restaurant: the entry goes to the platform's log.
@@ -111,15 +110,6 @@ export async function POST(req: Request) {
       summary: "Passwort des Gästekontos geändert",
     },
   );
-
-  // The owner of the address learns of it, whoever sat at the keyboard.
-  // Not awaited: the change stands whether or not the mail goes out.
-  sendGuestPasswordChangedEmail({
-    email: account.email,
-    firstName: account.firstName,
-    lang: account.locale,
-    resetUrl: `${appBaseUrl()}/my/forgot-password`,
-  }).catch((err) => console.error("[guest password] notice failed:", err));
 
   // Sign this browser in again.
   const cookieStore = await cookies();

@@ -9,7 +9,8 @@ import { apiError, readJson, validationError } from "@/lib/api-errors";
 import { bookingLock } from "@/lib/availability";
 import { dateStrInTz } from "@/lib/dates";
 import { recordEvent, initial, shortGuestName } from "@/lib/events";
-import { eventNotFound, loadEvent, seatUsage, sendSignupConfirmation } from "../../_lib/shared";
+import { queueSignupMail } from "@/lib/events/mail/guest-queue";
+import { eventNotFound, loadEvent, mailableAddress, seatUsage } from "../../_lib/shared";
 
 export async function GET(
   _request: NextRequest,
@@ -73,6 +74,8 @@ export async function POST(
   const data = parsed.data;
   const email = (data.email ?? "").toLowerCase();
 
+  const notify = data.notifyGuest !== false && mailableAddress(email) !== null;
+
   let signup: typeof eventSignups.$inferSelect;
   try {
     signup = await db.transaction(async (tx) => {
@@ -116,6 +119,7 @@ export async function POST(
         },
         tx,
       );
+      if (notify) await queueSignupMail(tx, "signup.confirmed", ctx.restaurantId, event, row);
       return row;
     });
   } catch (err) {
@@ -136,8 +140,5 @@ export async function POST(
     throw err;
   }
 
-  const guestNotified =
-    data.notifyGuest !== false && (await sendSignupConfirmation(ctx.restaurantId, event, signup));
-
-  return Response.json({ ...signup, guestNotified }, { status: 201 });
+  return Response.json({ ...signup, guestNotified: notify }, { status: 201 });
 }

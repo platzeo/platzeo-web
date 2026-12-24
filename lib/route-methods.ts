@@ -41,6 +41,7 @@ export const ROUTE_METHODS: Readonly<Record<string, readonly string[]>> = {
   "/api/admin/me/restaurant": ["POST"],
   "/api/admin/reservations": ["GET", "POST"],
   "/api/admin/reservations/[id]": ["GET", "PATCH"],
+  "/api/admin/reservations/[id]/mail": ["GET", "POST"],
   "/api/admin/reservations/summary": ["GET"],
   "/api/admin/reservations/upcoming": ["GET"],
   "/api/admin/reservations/week": ["GET"],

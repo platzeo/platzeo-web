@@ -12,7 +12,7 @@
  * building blocks. German or English, in the language of the booking.
  */
 import { escapeHtml as h } from "@/lib/security";
-import { sendMail } from "./transport";
+import type { MailMessage } from "./transport";
 import { withRestaurantBrand } from "./brand";
 import {
   TEXT_PRIMARY,
@@ -146,18 +146,12 @@ export function notConfirmedSubject(data: Pick<NotConfirmedMail, "kind" | "lang"
   return COPY[lang][data.kind].subject(data.restaurantName, data.title ?? "");
 }
 
-/** Resolves to whether the mail went out. Never throws. */
-export async function sendNotConfirmedEmail(data: NotConfirmedMail): Promise<boolean> {
-  try {
-    return await sendMail({
-      to: data.to,
-      subject: notConfirmedSubject(data),
-      html: await withRestaurantBrand(notConfirmedHtml(data), data),
-      fromName: data.restaurantName,
-      replyTo: data.restaurantEmail,
-    });
-  } catch (err) {
-    console.error("not confirmed mail failed", err);
-    return false;
-  }
+export async function notConfirmedMail(data: NotConfirmedMail): Promise<MailMessage> {
+  return {
+    to: data.to,
+    subject: notConfirmedSubject(data),
+    html: await withRestaurantBrand(notConfirmedHtml(data), data),
+    fromName: data.restaurantName,
+    replyTo: data.restaurantEmail,
+  };
 }

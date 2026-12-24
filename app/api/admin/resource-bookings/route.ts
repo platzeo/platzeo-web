@@ -20,6 +20,7 @@ import {
   zonedMidnight,
 } from "@/lib/dates";
 import { recordEvent, initial } from "@/lib/events";
+import { queueActivityMail } from "@/lib/events/mail/guest-queue";
 import { isPlaceholderEmail, phoneOnlyGuestEmail, PLACEHOLDER_EMAIL_DOMAIN } from "@/lib/guest-placeholder";
 import {
   BOOKING_TIME_WARNINGS,
@@ -27,9 +28,7 @@ import {
   bookingGuestView,
   bookingTimeProblemFor,
   hasMailAddress,
-  loadRestaurantForMail,
   noUnitFree,
-  sendBookingConfirmedMail,
 } from "@/lib/resource-admin";
 import { computeResourcePriceCents } from "@/lib/resource-pricing";
 import { matchesSearch, parseSearch } from "@/lib/search";
@@ -360,6 +359,8 @@ export async function POST(request: NextRequest) {
   });
   const candidate = { startsAt, endsAt };
 
+  const guestNotified = hasEmail && data.notifyGuest !== false;
+
   class Full extends Error {}
   let created: { booking: typeof resourceBookings.$inferSelect; guest: typeof guests.$inferSelect };
   try {
@@ -427,6 +428,7 @@ export async function POST(request: NextRequest) {
         },
         tx,
       );
+      if (guestNotified) await queueActivityMail(tx, "activity.confirmed", booking);
       return { booking, guest };
     });
   } catch (err) {
@@ -456,12 +458,6 @@ export async function POST(request: NextRequest) {
     }
   } catch (err) {
     console.error("checking the events around a resource booking failed", err);
-  }
-
-  let guestNotified = false;
-  if (hasEmail && data.notifyGuest !== false) {
-    const restaurant = await loadRestaurantForMail(restaurantId);
-    if (restaurant) guestNotified = await sendBookingConfirmedMail(restaurant, resource.name, booking, guest);
   }
 
   return Response.json(

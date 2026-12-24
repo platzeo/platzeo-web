@@ -31,6 +31,7 @@ import "../helpers/billing";
 import { login } from "../helpers/auth";
 import { db, resetDb, schema } from "../helpers/db";
 import { uniqueEmail } from "../helpers/env";
+import { guestMailSettled } from "../helpers/events";
 import { createOwnedRestaurant, type OwnedRestaurant } from "../helpers/fixtures";
 import { request, type CookieJar } from "../helpers/http";
 import { mailLink, mailsTo, waitForMail } from "../helpers/mailpit";
@@ -86,6 +87,7 @@ describe("the confirmation follows the language of the form (WP-S1)", () => {
     expect(mail.html).not.toContain(" Uhr");
     expect(mail.text).toContain("Dear Erika Mustermann,");
     expect(mail.text).not.toContain("Reservierung");
+    await guestMailSettled();
     expect(await mailsTo(body.email)).toHaveLength(1);
   });
 
@@ -278,12 +280,14 @@ describe("activity bookings the restaurant confirms again or turns down (AC-205,
     expect(confirmed.subject).toBe("Buchung bestätigt – Kegelbahn");
     expect(confirmed.html).toContain("18:00–19:00 Uhr");
     expect(confirmed.text).toContain("Ihre Buchung von Kegelbahn bei Zur Sprache ist bestätigt.");
+    await guestMailSettled();
     expect(await mailsTo(b.email)).toHaveLength(2);
 
     // Without a mail when staff say so.
     await patch(germanOwner, b.id, { status: "cancelled", notifyGuest: false });
     const quiet = await patch(germanOwner, b.id, { status: "confirmed", notifyGuest: false });
     expect(quiet.json<Json>().guestNotified).toBe(false);
+    await guestMailSettled();
     expect(await mailsTo(b.email)).toHaveLength(2);
   });
 
@@ -535,7 +539,7 @@ describe("sign-ups and activity bookings follow the language of the form (S2ML-0
     expect(off.html).toContain("has cancelled your sign-up");
 
     expect((await put({ status: "confirmed" })).json<Json>()).toMatchObject({ guestNotified: true });
-    await waitForMail({ to: body.email, subject: "Sign-up confirmed" });
+    await guestMailSettled();
     const all = await mailsTo(body.email);
     expect(all.map((m) => m.subject).sort()).toEqual([
       "Sign-up confirmed – Jazz Night",
@@ -645,7 +649,7 @@ describe("sign-ups and activity bookings follow the language of the form (S2ML-0
     expect(off.html).toContain("has cancelled your booking of");
 
     expect((await patchBooking(id, { status: "confirmed" })).json<Json>()).toMatchObject({ guestNotified: true });
-    await waitForMail({ to: body.email, subject: "Booking confirmed" });
+    await guestMailSettled();
     const all = await mailsTo(body.email);
     expect(all.map((m) => m.subject).sort()).toEqual([
       "Booking confirmed – Bowling lane",
@@ -820,7 +824,8 @@ describe("the cron and archiving write in the language of the booking", () => {
     const cancelled = await appDb.transaction((tx) =>
       archiveCancel.cancelBookingsAhead(tx, { system: "system" }, closing.restaurant),
     );
-    const report = await archiveCancel.announceCancelledAhead(closing.restaurant, cancelled);
+    const report = archiveCancel.announceCancelledAhead(closing.restaurant, cancelled);
+    await guestMailSettled();
     expect(report).toMatchObject({ reservations: 3, eventSignups: 1, activityBookings: 4, guestsMailed: 8 });
 
     const only = async (to: string) => (await mailsTo(to)).map((m) => m.subject);

@@ -5,7 +5,6 @@ import { hasNulByte } from "@/lib/api-errors";
 import { rateLimitDb } from "@/lib/api-rate-limit";
 import { clientIp } from "@/lib/security";
 import { loyaltyAccessFor } from "@/lib/loyalty/access";
-import { sendCardMail } from "@/lib/loyalty/card-mail";
 import { getLoyaltyStrings, resolveGuestLang } from "@/lib/loyalty/guest-i18n";
 import { issueCard } from "@/lib/loyalty/issuance";
 import { loyaltyConsentText } from "@/lib/consent-text";
@@ -110,7 +109,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
   }
 
   try {
-    const card = await issueCard({
+    await issueCard({
       restaurantId: restaurant.id,
       email: parsed.data.email,
       firstName: parsed.data.firstName,
@@ -120,14 +119,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
       // The sentence next to the box, in the page's language (the restaurant's).
       consentText: loyaltyConsentText(program.signupConsentText, resolveGuestLang(restaurant.bookingLanguage)),
       by: "guest", // records loyalty.card.signup when the card is new
+      mail: "always",
     });
 
-    // The card exists at this point; a mail failure must not turn into a 500
-    // (the guest would retry and hit the rate limit). Report it instead. The
-    // answer is the same whether the card is new or the address had one
+    // The answer is the same whether the card is new or the address had one
     // already, so the form does not tell who has a card.
-    const mail = await sendCardMail(card.cardId, { selfSignup: card.created });
-    return Response.json({ ok: true, emailSent: mail.sent });
+    return Response.json({ ok: true, emailSent: true });
   } catch (err) {
     console.error("[loyalty] Public issue failed:", err);
     return refuse(500, t.errGeneric, { code: "INTERNAL_ERROR" });

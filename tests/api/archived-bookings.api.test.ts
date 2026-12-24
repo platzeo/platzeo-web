@@ -22,7 +22,7 @@ import { forgetLogins, login } from "../helpers/auth";
 import { createOrg, createOrgRestaurant, usageRow } from "../helpers/billing";
 import { db, resetDb, schema } from "../helpers/db";
 import { uniqueEmail, uniqueSlug } from "../helpers/env";
-import { auditMark, auditSince } from "../helpers/events";
+import { auditMark, auditSince, guestMailSettled } from "../helpers/events";
 import { createPlatformAdmin, createUser, type TestUser } from "../helpers/fixtures";
 import { request, type CookieJar, type TestResponse } from "../helpers/http";
 import { mailsTo, waitForMail } from "../helpers/mailpit";
@@ -36,7 +36,10 @@ type Reservation = typeof schema.reservations.$inferSelect;
 const json = <T = Record<string, unknown>>(res: TestResponse) => res.json<T>();
 const archive = (jar: CookieJar, id: string, body: unknown = { confirm: true }) =>
   request(`/api/platform/restaurants/${id}/archive`, { method: "POST", jar, json: body });
-const subjects = async (to: string) => (await mailsTo(to)).map((m) => m.subject).sort();
+const subjects = async (to: string) => {
+  await guestMailSettled();
+  return (await mailsTo(to)).map((m) => m.subject).sort();
+};
 const reservationRow = async (id: string) =>
   (await db.select().from(schema.reservations).where(eq(schema.reservations.id, id)))[0];
 
@@ -554,7 +557,7 @@ describe("the reminder cron and the state of the restaurant", () => {
     const paused = await due(pausedRestaurant, "pausiert");
 
     const report = await reminders.runReminderJobs(NOW);
-    expect(report.failed).toBe(0);
+    expect(report.mail).toMatchObject({ retried: 0, failed: 0 });
     expect(report.expiredCancelled).toBe(1);
 
     const reminder = (name: string) => `Erinnerung: Reservierung morgen – ${name}`;

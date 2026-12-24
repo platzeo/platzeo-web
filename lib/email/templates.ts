@@ -18,6 +18,8 @@ export interface ReservationEmailData {
   occasion?: string | null;
   notes?: string | null;
   customFields?: { label: string; value: string }[] | null;
+  /** The visit is today: a reminder that got through late must not say "tomorrow". */
+  today?: boolean;
 }
 
 const BRAND_GREEN = "#14422b";
@@ -106,16 +108,16 @@ const COPY = {
     },
     reminder: {
       kicker: "Erinnerung",
-      title: "Wir freuen uns auf morgen",
-      intro: (r: string) =>
-        `eine kurze Erinnerung an Ihre Reservierung <strong>morgen</strong> bei <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong>. Das Team freut sich auf Ihren Besuch.`,
+      title: (today?: boolean) => (today ? "Wir freuen uns auf heute" : "Wir freuen uns auf morgen"),
+      intro: (r: string, today?: boolean) =>
+        `eine kurze Erinnerung an Ihre Reservierung <strong>${today ? "heute" : "morgen"}</strong> bei <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong>. Das Team freut sich auf Ihren Besuch.`,
       contact: "Sollten Sie verhindert sein, stornieren Sie bitte &uuml;ber den obigen Link oder kontaktieren Sie",
     },
     unanswered: {
       kicker: "Anfrage noch offen",
-      title: "Ihre Anfrage f&uuml;r morgen ist noch nicht best&auml;tigt",
-      intro: (r: string) =>
-        `<strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> hat Ihre Reservierungsanfrage f&uuml;r <strong>morgen</strong> noch nicht beantwortet. Sie ist deshalb noch <strong>keine best&auml;tigte Reservierung</strong>. Wir haben das Restaurant gerade noch einmal an Ihre Anfrage erinnert. Sobald es antwortet, erhalten Sie eine E-Mail.`,
+      title: (today?: boolean) => `Ihre Anfrage f&uuml;r ${today ? "heute" : "morgen"} ist noch nicht best&auml;tigt`,
+      intro: (r: string, today?: boolean) =>
+        `<strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> hat Ihre Reservierungsanfrage f&uuml;r <strong>${today ? "heute" : "morgen"}</strong> noch nicht beantwortet. Sie ist deshalb noch <strong>keine best&auml;tigte Reservierung</strong>. Wir haben das Restaurant gerade noch einmal an Ihre Anfrage erinnert. Sobald es antwortet, erhalten Sie eine E-Mail.`,
       contact: "Wenn Sie vorher Gewissheit brauchen, erreichen Sie",
     },
     expired: {
@@ -252,16 +254,16 @@ const COPY = {
     },
     reminder: {
       kicker: "Reminder",
-      title: "See you tomorrow",
-      intro: (r: string) =>
-        `a quick reminder of your reservation <strong>tomorrow</strong> at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong>. The team looks forward to your visit.`,
+      title: (today?: boolean) => (today ? "See you today" : "See you tomorrow"),
+      intro: (r: string, today?: boolean) =>
+        `a quick reminder of your reservation <strong>${today ? "today" : "tomorrow"}</strong> at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong>. The team looks forward to your visit.`,
       contact: "If you cannot make it, please cancel via the link above or contact",
     },
     unanswered: {
       kicker: "Request still open",
-      title: "Your request for tomorrow is not confirmed yet",
-      intro: (r: string) =>
-        `<strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> has not answered your reservation request for <strong>tomorrow</strong> yet. It is therefore <strong>not a confirmed reservation</strong>. We have just reminded the restaurant of your request. You will receive an e-mail as soon as it answers.`,
+      title: (today?: boolean) => `Your request for ${today ? "today" : "tomorrow"} is not confirmed yet`,
+      intro: (r: string, today?: boolean) =>
+        `<strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> has not answered your reservation request for <strong>${today ? "today" : "tomorrow"}</strong> yet. It is therefore <strong>not a confirmed reservation</strong>. We have just reminded the restaurant of your request. You will receive an e-mail as soon as it answers.`,
       contact: "If you need to be sure before that, please contact",
     },
     expired: {
@@ -701,9 +703,9 @@ export function bookingUnansweredHtml(data: ReservationEmailData): string {
   const c = copy(data.lang);
   return layout(`
     ${kicker(c.unanswered.kicker, "#b8860b")}
-    ${headline(c.unanswered.title, TEXT_PRIMARY)}
+    ${headline(c.unanswered.title(data.today), TEXT_PRIMARY)}
     ${paragraph(c.greeting(data.guestName))}
-    ${paragraph(c.unanswered.intro(data.restaurantName))}
+    ${paragraph(c.unanswered.intro(data.restaurantName, data.today))}
     ${detailsBlock(data)}
     ${manageBlock(data.manageUrl, data.lang)}
     ${restaurantContactLine(data, c.unanswered.contact)}
@@ -732,9 +734,9 @@ export function bookingReminderHtml(data: ReservationEmailData): string {
   const c = copy(data.lang);
   return layout(`
     ${kicker(c.reminder.kicker)}
-    ${headline(c.reminder.title)}
+    ${headline(c.reminder.title(data.today))}
     ${paragraph(c.greeting(data.guestName))}
-    ${paragraph(c.reminder.intro(data.restaurantName))}
+    ${paragraph(c.reminder.intro(data.restaurantName, data.today))}
     ${detailsBlock(data)}
     ${manageBlock(data.manageUrl, data.lang)}
     ${restaurantContactLine(data, c.reminder.contact)}

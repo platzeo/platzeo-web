@@ -10,7 +10,10 @@ export const EVENTS_CHANNEL = "platzeo_events";
  * types only, never names or contact data.
  */
 export type NotifyPayload = {
-  /** Restaurant; "*" for a close that applies wherever the person is connected. */
+  /**
+   * Restaurant; "*" for a close that applies wherever the person is
+   * connected; "" for a mail to a guest, which no stream is about.
+   */
   r: string;
   /** Id of the realtime_events row; absent when nothing is published. */
   i?: number;
@@ -24,6 +27,6 @@ export type NotifyPayload = {
   c?: { u?: string; d?: string; all?: boolean };
   /** Id of a push_outbox row that is ready to be sent. */
   o?: number;
-  /** Id of a restaurant_mail_outbox row that is ready to be sent. */
+  /** A mail is ready to be sent (restaurant_mail_outbox or guest_mail_outbox). */
   m?: number;
 };

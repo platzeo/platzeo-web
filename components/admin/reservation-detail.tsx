@@ -20,6 +20,7 @@ import { ApiError, api } from "@/lib/api";
 import type { AdminReservation } from "@/lib/api-types";
 import { adminErrorMessage } from "@/lib/admin-errors";
 import { ErrorLine } from "@/components/admin/error-line";
+import { GuestMailFailure } from "@/components/admin/guest-mail-failure";
 import { todayStr } from "@/lib/dates";
 import type { Reservation, ReservationStatus } from "@/lib/types";
 import { DECLINED_LABEL, allowedNextStatuses } from "@/lib/reservation-status";
@@ -519,6 +520,15 @@ export function ReservationDetail() {
 
           {mode === "view" ? (
             <>
+              {hasMail && reservation.source !== "walkin" && reservation.date >= today && (
+                <GuestMailFailure
+                  key={reservation.id}
+                  reservationId={reservation.id}
+                  version={`${reservation.status} ${reservation.date} ${reservation.time}`}
+                  canResend={canEdit}
+                />
+              )}
+
               {/* Detail rows */}
               <dl className="space-y-0">
                 {[

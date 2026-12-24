@@ -21,6 +21,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { db, resetDb, schema } from "../helpers/db";
 import { uniqueEmail } from "../helpers/env";
+import { guestMailSettled } from "../helpers/events";
 import { createUser } from "../helpers/fixtures";
 import { request, tenantRequest, type CookieJar, type TestResponse } from "../helpers/http";
 import { expectNoMail, mailsTo, waitForMail } from "../helpers/mailpit";
@@ -549,6 +550,7 @@ describe("status changes", () => {
     // Back to confirmed: the guest read that it is off, so they hear that it is on again (AC-205).
     const back = await patch(`/api/admin/resource-bookings/${b.id}`, host, { status: "confirmed" });
     expect(json(back).guestNotified).toBe(true);
+    await guestMailSettled();
     expect(await mailsTo(g.email)).toHaveLength(3);
   });
 
@@ -618,6 +620,7 @@ describe("deleting", () => {
     await waitForMail({ to: withMail.email, subject: "Ihre Buchung wurde storniert" });
     // The open request never was a booking: its guest reads that it was turned down (V2A-502).
     await waitForMail({ to: alsoMail.email, subject: "Ihre Anfrage konnte nicht bestätigt werden" });
+    await guestMailSettled();
     expect(await mailsTo(withMail.email)).toHaveLength(1);
     expect(await db.select().from(schema.resources).where(eq(schema.resources.id, res.id))).toHaveLength(0);
     expect(await db.select().from(schema.resourceBookings).where(eq(schema.resourceBookings.resourceId, res.id))).toHaveLength(0);
@@ -647,6 +650,7 @@ describe("deleting", () => {
     expect(json(await del(`/api/admin/resource-bookings/${second.id}?notifyGuest=0`, owner)).guestNotified).toBe(false);
     const past = await booking(res.id, g.id, -6, "18:00", "completed");
     expect(json(await del(`/api/admin/resource-bookings/${past.id}`, owner)).guestNotified).toBe(false);
+    await guestMailSettled();
     expect(await mailsTo(g.email)).toHaveLength(1);
   });
 });

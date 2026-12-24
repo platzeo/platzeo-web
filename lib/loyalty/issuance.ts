@@ -12,6 +12,7 @@ import {
 import { cardNumberSuffix, loyaltyQrToken, findUniqueShortHash } from "./short-hash";
 import { upsertLoyaltyClass, upsertLoyaltyObject } from "./google-pass";
 import { defaultExpiry } from "./expiry";
+import { queueCardMail } from "./card-mail";
 import { LoyaltyWriteError } from "./write-guards";
 import { dispatchWebhook } from "@/lib/webhooks";
 import { recordEvent, change, touched, shortGuestName, type EventBy } from "@/lib/events";
@@ -155,6 +156,11 @@ export interface IssueCardInput {
    * page. Left out: nothing is recorded.
    */
   by?: EventBy | "guest";
+  /**
+   * The mail with the card, queued together with it: for a new card only, or
+   * also when the guest had one already. Left out: none.
+   */
+  mail?: "new" | "always";
 }
 
 export interface IssuedCard {
@@ -246,6 +252,7 @@ export async function issueCard(input: IssueCardInput): Promise<IssuedCard> {
     const cardWhere = and(eq(loyaltyCards.programId, program.id), eq(loyaltyCards.guestId, guestId));
     const [existingCard] = await tx.select().from(loyaltyCards).where(cardWhere).limit(1);
     if (existingCard) {
+      if (input.mail === "always") await queueCardMail(tx, { id: existingCard.id, restaurantId: input.restaurantId });
       return { card: existingCard, created: false, guest, guestCreated, accountId };
     }
 
@@ -330,12 +337,16 @@ export async function issueCard(input: IssueCardInput): Promise<IssuedCard> {
           tx,
         );
       }
+      if (input.mail) {
+        await queueCardMail(tx, { id: card.id, restaurantId: input.restaurantId }, { selfSignup: input.by === "guest" });
+      }
       return { card, created: true, guest, guestCreated, accountId };
     }
 
     // Lost the race against a concurrent issue for the same guest.
     const [raced] = await tx.select().from(loyaltyCards).where(cardWhere).limit(1);
     if (!raced) throw new Error("Card lookup failed after insert");
+    if (input.mail === "always") await queueCardMail(tx, { id: raced.id, restaurantId: input.restaurantId });
     return { card: raced, created: false, guest, guestCreated, accountId };
   });
 

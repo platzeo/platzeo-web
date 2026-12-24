@@ -10,23 +10,16 @@ import {
   shifts,
   reservations,
   bookingVerifications,
-  reservationManageTokens,
   events,
 } from "@/lib/db/schema";
 import { eq, and, sql, gte, lte, inArray, isNull, getTableColumns } from "drizzle-orm";
-import {
-  sendBookingConfirmedEmail,
-  sendBookingPendingEmail,
-  sendBookingVerificationEmail,
-} from "@/lib/email";
+import { holdUntilLinkIsSent, queueReservationMail } from "@/lib/events/mail/guest-queue";
 import { bookingReserveApiSchema } from "@/lib/validations";
-import { withGuestLang } from "@/lib/guest-language";
 import { matchCustomFieldAnswers } from "@/lib/booking-fields";
 import { dispatchWebhook } from "@/lib/webhooks";
 import { recordEvent, recordReservationCreated, shortGuestName } from "@/lib/events";
 import { newsletterConsentText } from "@/lib/consent-text";
 import {
-  appBaseUrl,
   clientIp,
   generateSecureToken,
   hashToken,
@@ -54,14 +47,12 @@ import {
   requestedBookingLang,
   resolveBookingLang,
 } from "@/lib/booking-errors";
-import { formatRestaurantAddress } from "@/lib/restaurant-address";
 // Which reservations hold a table, and when a table is not free right now,
 // is one rule for the whole product: lib/table-state.ts.
 import { HOLDING_STATUSES, notFreeRightNow, rightNow } from "@/lib/table-state";
 import { loadBookingGate } from "@/lib/billing/gate";
 import { consumeReservationQuota, type ConsumeResult } from "@/lib/billing/quota";
 import { sendQuotaMailsInBackground } from "@/lib/billing/notify";
-import { newReservationManageUrl } from "@/lib/manage-links";
 
 const CORS = { "Access-Control-Allow-Origin": "*" };
 
@@ -270,9 +261,6 @@ export async function POST(
   const dayStart = zonedMidnight(date);
   const dayEnd = zonedMidnight(addDaysStr(date, 2));
 
-  const manageToken = generateSecureToken(32);
-  const verifyToken = needsVerification ? generateSecureToken(32) : null;
-
   let result:
     | {
         repeat?: undefined;
@@ -470,22 +458,22 @@ export async function POST(
         })
         .returning();
 
-      // Manage token: persist only the SHA-256 hash so a DB leak does not
-      // yield live cancel credentials.
-      await tx.insert(reservationManageTokens).values({
-        reservationId: reservation.id,
-        token: hashToken(manageToken),
-      });
-
-      if (verifyToken) {
+      if (needsVerification) {
+        // The link and its half hour come with the mail
+        // (lib/events/mail/guest-build.ts). Until it is sent the booking
+        // does not run out.
         await tx.insert(bookingVerifications).values({
           reservationId: reservation.id,
-          token: hashToken(verifyToken),
-          expiresAt: new Date(Date.now() + 30 * 60 * 1000), // 30 minutes
+          token: hashToken(generateSecureToken(32)),
+          expiresAt: holdUntilLinkIsSent(reservation),
         });
       }
 
-      await recordReservationCreated({ guest }, { reservation, guest, awaitingVerification: !!verifyToken }, tx);
+      await recordReservationCreated({ guest }, { reservation, guest, awaitingVerification: needsVerification }, tx);
+
+      // The mail to the guest: the link that confirms the booking, the
+      // confirmation, or that the request arrived.
+      await queueReservationMail(tx, guestMailFor(reservation, needsVerification), reservation);
 
       // Count the reservation against the organisation's monthly allowance.
       // Last step on purpose: it takes the counter lock, which is held until
@@ -514,11 +502,10 @@ export async function POST(
     // The address hears again what stands, at most once an hour per
     // booking. Nothing of this is awaited: the answer must not wait for
     // what only a repeat does.
-    void resendForRepeat(result.repeat, {
-      slug,
-      restaurant,
-      lang: formLang ?? resolveBookingLang(result.repeat.reservation.lang ?? restaurant.bookingLanguage),
-    }).catch((err) => console.error("repeated booking mail failed", err));
+    void resendForRepeat(
+      result.repeat.reservation,
+      formLang ?? resolveBookingLang(result.repeat.reservation.lang ?? restaurant.bookingLanguage),
+    ).catch((err) => console.error("repeated booking mail failed", err));
     await notBefore(startedAt);
     const blocked = conflict as BookingConflictError | null;
     if (blocked) return bookingErrorResponse(blocked.code, blocked.status, lang, blocked.params, CORS);
@@ -582,130 +569,36 @@ export async function POST(
     guest: { firstName, lastName, email },
   };
 
-  // Always derive guest-facing URLs from the trusted app base URL so a forged
-  // Host header cannot rewrite where manage/verify links point.
-  const base = appBaseUrl();
-  // With the form's language, so the page opens in the language of the mail.
-  const manageUrl = withGuestLang(`${base}/${slug}/manage?token=${encodeURIComponent(manageToken)}`, reservation);
-
-  // If email verification required, send verification email instead of confirmation
-  if (verifyToken) {
-    const verifyUrl = withGuestLang(`${base}/${slug}/verify?token=${encodeURIComponent(verifyToken)}`, reservation);
-
-    sendBookingVerificationEmail({
-      guestEmail: guest.email,
-      guestName: `${guest.firstName} ${guest.lastName}`,
-      restaurantName: restaurant.name,
-      restaurantAddress: formatRestaurantAddress(restaurant.address, restaurant.city),
-      restaurantPhone: restaurant.phone || "",
-      restaurantId: restaurant.id,
-      restaurantEmail: restaurant.email,
-      verifyUrl,
-      date,
-      time,
-      partySize,
-      lang,
-    });
-
-    await notBefore(startedAt);
-    return Response.json(
-      { ...publicReservation, verificationRequired: true },
-      { status: 201, headers: CORS }
-    );
-  }
-
-  // Send confirmation or pending email (source is always "online" here, not walkin)
-  const emailParams = {
-    guestEmail: guest.email,
-    guestFirstName: guest.firstName,
-    guestLastName: guest.lastName,
-    restaurantName: restaurant.name,
-    restaurantAddress: formatRestaurantAddress(restaurant.address, restaurant.city),
-    restaurantPhone: restaurant.phone || "",
-    restaurantId: restaurant.id,
-    restaurantEmail: restaurant.email,
-    date,
-    time,
-    partySize,
-    manageUrl,
-    lang,
-    occasion: reservation.occasion,
-    notes: reservation.notes,
-    customFields: reservation.customFields,
-  };
-
-  if (status === "confirmed") {
-    sendBookingConfirmedEmail(emailParams);
-  } else {
-    sendBookingPendingEmail(emailParams);
-  }
-
   await notBefore(startedAt);
-  return Response.json(publicReservation, { status: 201, headers: CORS });
+  return Response.json(needsVerification ? { ...publicReservation, verificationRequired: true } : publicReservation, {
+    status: 201,
+    headers: CORS,
+  });
+}
+
+/** Which mail tells the guest how an online booking stands. */
+function guestMailFor(reservation: { status: string }, awaitingGuest: boolean) {
+  if (awaitingGuest) return "reservation.verify" as const;
+  return reservation.status === "confirmed" ? ("reservation.confirmed" as const) : ("reservation.received" as const);
 }
 
 /**
- * The mail for an exact repeat: the one the standing booking got, with a new
- * link (links are stored hashed and cannot be sent again). A booking still
- * waiting for its e-mail confirmation gets a new confirmation link, which
- * replaces the one before; one that waits for the restaurant gets the
- * request mail; a confirmed one the confirmation. At most one per hour.
+ * The mail for an exact repeat: the one the standing booking got. One still
+ * waiting for its e-mail confirmation gets the confirmation link, one that
+ * waits for the restaurant the request mail, a confirmed one the
+ * confirmation. At most one per hour.
  */
 async function resendForRepeat(
-  repeat: Repeat,
-  ctx: {
-    slug: string;
-    restaurant: typeof restaurants.$inferSelect;
-    lang: ReturnType<typeof resolveBookingLang>;
-  },
+  reservation: Repeat["reservation"],
+  lang: ReturnType<typeof resolveBookingLang>,
 ): Promise<void> {
-  const { reservation, guest } = repeat;
   if (!(await rateLimitDb(`reserve:again:${reservation.id}`, 1, 3_600_000)).ok) return;
-  const { slug, restaurant, lang } = ctx;
-  const base = appBaseUrl();
-  const common = {
-    restaurantName: restaurant.name,
-    restaurantAddress: formatRestaurantAddress(restaurant.address, restaurant.city),
-    restaurantPhone: restaurant.phone || "",
-    restaurantId: restaurant.id,
-    restaurantEmail: restaurant.email,
-    date: reservation.date,
-    time: reservation.time.slice(0, 5),
-    partySize: reservation.partySize,
-    lang,
-  };
-
   const [open] = await db
     .select({ id: bookingVerifications.id })
     .from(bookingVerifications)
     .where(and(eq(bookingVerifications.reservationId, reservation.id), isNull(bookingVerifications.verifiedAt)))
     .limit(1);
-  if (open) {
-    const verifyToken = generateSecureToken(32);
-    await db
-      .update(bookingVerifications)
-      .set({ token: hashToken(verifyToken) })
-      .where(and(eq(bookingVerifications.id, open.id), isNull(bookingVerifications.verifiedAt)));
-    await sendBookingVerificationEmail({
-      ...common,
-      guestEmail: guest.email,
-      guestName: `${guest.firstName} ${guest.lastName}`,
-      verifyUrl: withGuestLang(`${base}/${slug}/verify?token=${encodeURIComponent(verifyToken)}`, { lang }),
-    });
-    return;
-  }
-
-  const params = {
-    ...common,
-    guestEmail: guest.email,
-    guestFirstName: guest.firstName,
-    guestLastName: guest.lastName,
-    manageUrl: withGuestLang(await newReservationManageUrl(slug, reservation.id), { lang }),
-    occasion: reservation.occasion,
-    notes: reservation.notes,
-    customFields: reservation.customFields,
-  };
-  if (reservation.status === "confirmed") await sendBookingConfirmedEmail(params);
-  else await sendBookingPendingEmail(params);
+  await db.transaction((tx) =>
+    queueReservationMail(tx, guestMailFor(reservation, !!open), reservation, { lang, again: true, moment: new Date() }),
+  );
 }
-

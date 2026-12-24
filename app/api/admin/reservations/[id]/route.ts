@@ -4,9 +4,7 @@ import { db } from "@/lib/db";
 import {
   reservations,
   guests,
-  restaurants,
   tables,
-  reservationManageTokens,
 } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
 import { authorize, notFound, type RestaurantContext } from "@/lib/permissions/authorize";
@@ -15,28 +13,18 @@ import type { RestaurantPermission } from "@/lib/permissions/catalogue";
 import { canSeeReservationDate, guestOnReservation } from "@/lib/permissions/day-plan";
 import { withMailFlag } from "@/lib/reservation-guest-mail";
 import { statusMoments } from "@/lib/reservation-moments";
-import {
-  sendBookingConfirmedEmail,
-  sendBookingCancelledEmail,
-  sendBookingDeclinedEmail,
-  sendBookingChangedEmail,
-} from "@/lib/email";
+import { queueMailForChange, type GuestNotified } from "@/lib/events/mail/guest-queue";
 import { dispatchWebhook, type WebhookEvent } from "@/lib/webhooks";
 import { recordEvent } from "@/lib/events";
 import { changeReservation, type Reservation, type ReservationPatch } from "@/lib/reservation-change";
-import { isPlaceholderEmail } from "@/lib/guest-placeholder";
-import { guestLangOf, withGuestLang } from "@/lib/guest-language";
 import { MAX_VISIT_MINUTES } from "@/lib/booking-fields";
 import { isDateStr } from "@/lib/dates";
-import { appBaseUrl, generateSecureToken, hashToken } from "@/lib/security";
 import {
   RESERVATION_STATUSES,
   RESERVATION_STATUS_LABEL,
   reservationStatusLabel,
 } from "@/lib/reservation-status";
 import { cancelledRequestKind } from "@/lib/reservation-declined";
-import { sendReservationReopenedEmail } from "@/lib/email/reservation-reopened";
-import { sendNotConfirmedEmail } from "@/lib/email/not-confirmed";
 
 const RESERVATION_NOT_FOUND = "Reservierung nicht gefunden";
 
@@ -222,6 +210,7 @@ export async function PATCH(
     return next;
   };
 
+  let guestNotified: GuestNotified | null = null;
   const result = await changeReservation({
     restaurantId,
     id,
@@ -229,6 +218,13 @@ export async function PATCH(
     revision: data.revision,
     visible: (current) => isVisible(ctx, current),
     patch,
+    // The mail to the guest, if the change causes one. `notifyGuest: false`
+    // switches it off: the caller (the staff app, an integration) tells the
+    // guest itself or has a reason not to. The web admin sends the flag only
+    // for a new date or time.
+    also: async (tx, { before, after, requestEnding }) => {
+      if (data.notifyGuest !== false) guestNotified = await queueMailForChange(tx, { before, after, ending: requestEnding });
+    },
   });
 
   if (!result.ok) {
@@ -266,183 +262,6 @@ export async function PATCH(
   const wasWithdrawn = requestEnding !== null && !wasDeclined;
 
   const statusChanged = data.status !== undefined && data.status !== existing.status;
-  const whenChanged =
-    updated.date !== existing.date || updated.time.slice(0, 5) !== existing.time.slice(0, 5);
-
-  // Mail to the guest. Never for walk-ins or guests without an address.
-  //  - confirmed (from a request, or a cancellation taken back): confirmation
-  //  - a request declined: its own wording, it was never a reservation
-  //  - cancelled: cancellation
-  //  - date or time changed by staff on a reservation that is still ahead:
-  //    the guest is told the new time (decision: they should know)
-  // `notifyGuest: false` switches every one of them off: the caller (the
-  // staff app, an integration) tells the guest itself or has a reason not
-  // to. The web admin never sends the flag for a status change.
-  const statusMail =
-    statusChanged && updated.status === "confirmed" &&
-    (existing.status === "pending" || existing.status === "cancelled")
-      ? "confirmed"
-      : statusChanged && updated.status === "cancelled"
-        ? existing.status === "pending"
-          ? "declined"
-          : "cancelled"
-        : null;
-  const changeMail =
-    !statusMail &&
-    whenChanged &&
-    data.notifyGuest !== false &&
-    (updated.status === "pending" || updated.status === "confirmed");
-
-  let guestNotified: "confirmed" | "declined" | "cancelled" | "changed" | null = null;
-  if ((statusMail || changeMail) && data.notifyGuest !== false && updated.source !== "walkin") {
-    const [guest] = await db
-      .select()
-      .from(guests)
-      .where(eq(guests.id, updated.guestId))
-      .limit(1);
-    const [restaurant] = await db
-      .select()
-      .from(restaurants)
-      .where(eq(restaurants.id, updated.restaurantId))
-      .limit(1);
-
-    if (guest && restaurant && !isPlaceholderEmail(guest.email)) {
-      // Manage tokens are stored hashed at rest, so the link of the first
-      // mail cannot be rebuilt. A mail that confirms or changes a
-      // reservation gets a fresh one, so the guest can still cancel.
-      let manageUrl: string | undefined;
-      if (statusMail === "confirmed" || changeMail) {
-        const manageToken = generateSecureToken(32);
-        await db.insert(reservationManageTokens).values({
-          reservationId: updated.id,
-          token: hashToken(manageToken),
-        });
-        manageUrl = withGuestLang(
-          `${appBaseUrl()}/${restaurant.slug}/manage?token=${encodeURIComponent(manageToken)}`,
-          updated,
-        );
-      }
-      const emailParams = {
-        guestEmail: guest.email,
-        guestFirstName: guest.firstName,
-        guestLastName: guest.lastName,
-        restaurantName: restaurant.name,
-        restaurantAddress: `${restaurant.address || ""}, ${restaurant.city || ""}`.replace(/^, |, $/g, ""),
-        restaurantPhone: restaurant.phone || "",
-        restaurantId: updated.restaurantId,
-        restaurantEmail: restaurant.email,
-        date: updated.date,
-        time: updated.time,
-        partySize: updated.partySize,
-        manageUrl,
-        // The language the guest booked in; the restaurant's when staff entered it.
-        lang: guestLangOf(updated, restaurant.bookingLanguage),
-        occasion: updated.occasion,
-        notes: updated.notes,
-        customFields: updated.customFields,
-      };
-
-      guestNotified = statusMail ?? "changed";
-      if (statusMail === "confirmed") {
-        sendBookingConfirmedEmail(emailParams);
-      } else if (statusMail === "declined") {
-        sendBookingDeclinedEmail(emailParams);
-      } else if (statusMail === "cancelled") {
-        sendBookingCancelledEmail(emailParams);
-      } else {
-        sendBookingChangedEmail({
-          ...emailParams,
-          previousDate: existing.date,
-          previousTime: existing.time,
-        });
-      }
-    }
-  }
-
-  // A "no" taken back: the request is open again. The guest holds a mail
-  // that says it was declined (or cancelled), so the guest is told that this
-  // no longer applies and that the confirmation is still to come.
-  let reopened = false;
-  if (
-    statusChanged &&
-    existing.status === "cancelled" &&
-    updated.status === "pending" &&
-    data.notifyGuest !== false &&
-    updated.source !== "walkin"
-  ) {
-    const [guest] = await db.select().from(guests).where(eq(guests.id, updated.guestId)).limit(1);
-    const [restaurant] = await db
-      .select({
-        name: restaurants.name,
-        phone: restaurants.phone,
-        email: restaurants.email,
-        bookingLanguage: restaurants.bookingLanguage,
-      })
-      .from(restaurants)
-      .where(eq(restaurants.id, updated.restaurantId))
-      .limit(1);
-    if (guest && restaurant && !isPlaceholderEmail(guest.email)) {
-      reopened = true;
-      sendReservationReopenedEmail({
-        guestEmail: guest.email,
-        guestFirstName: guest.firstName,
-        guestLastName: guest.lastName,
-        restaurantName: restaurant.name,
-        restaurantPhone: restaurant.phone,
-        restaurantId: updated.restaurantId,
-        restaurantEmail: restaurant.email,
-        date: updated.date,
-        time: updated.time,
-        partySize: updated.partySize,
-        lang: guestLangOf(updated, restaurant.bookingLanguage),
-        // What the guest holds: a refusal, the own cancellation, or the
-        // notice that the request ran out. The mail takes back that one.
-        ending: requestEnding ?? "declined",
-      }).catch((err) => console.error("reservation reopened mail failed", err));
-    }
-  }
-
-  // A "yes" taken back: "Rückgängig" after "Bestätigen" in the admin, the
-  // way back to a request in the staff app, an integration (S2CE-1). The
-  // confirmation mail left when the reservation was confirmed (it is sent
-  // at once, nothing holds it back to be withdrawn), so the guest is told
-  // that it does not hold yet. The rule is here, not in a page, so that
-  // every client follows it.
-  let unconfirmed = false;
-  if (
-    statusChanged &&
-    existing.status === "confirmed" &&
-    updated.status === "pending" &&
-    data.notifyGuest !== false &&
-    updated.source !== "walkin"
-  ) {
-    const [guest] = await db.select().from(guests).where(eq(guests.id, updated.guestId)).limit(1);
-    const [restaurant] = await db
-      .select({
-        name: restaurants.name,
-        phone: restaurants.phone,
-        email: restaurants.email,
-        bookingLanguage: restaurants.bookingLanguage,
-      })
-      .from(restaurants)
-      .where(eq(restaurants.id, updated.restaurantId))
-      .limit(1);
-    if (guest && restaurant && !isPlaceholderEmail(guest.email)) {
-      unconfirmed = await sendNotConfirmedEmail({
-        kind: "reservation",
-        restaurantId: updated.restaurantId,
-        to: guest.email,
-        guestName: `${guest.firstName} ${guest.lastName}`.trim(),
-        restaurantName: restaurant.name,
-        restaurantPhone: restaurant.phone,
-        restaurantEmail: restaurant.email,
-        date: updated.date,
-        time: updated.time.slice(0, 5),
-        partySize: updated.partySize,
-        lang: guestLangOf(updated, restaurant.bookingLanguage),
-      });
-    }
-  }
 
   if (tablesChanged) {
     // The tables changed with it: the floor plan of every open client follows.
@@ -480,6 +299,6 @@ export async function PATCH(
     // Cancelled out of a request by the restaurant: a declined request.
     declined: updated.status === "cancelled" && (statusChanged ? existing.status === "pending" : wasDeclined),
     withdrawn: updated.status === "cancelled" && !statusChanged && wasWithdrawn,
-    guestNotified: reopened ? "reopened" : unconfirmed ? "unconfirmed" : guestNotified,
+    guestNotified,
   });
 }

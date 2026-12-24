@@ -81,7 +81,11 @@ export type ReservationChangeInput = {
   /** Details of the entry in the activity log; false: the caller writes its own in `also`. */
   record?: false | { expired?: boolean; guest?: { id?: string; firstName?: string | null; lastName?: string | null } | null };
   /** More work in the same transaction, after the change. A throw undoes it all. */
-  also?: (tx: Tx, change: { before: Reservation; after: Reservation }) => Promise<void>;
+  also?: (
+    tx: Tx,
+    /** `requestEnding`: `before` was cancelled as a request, and how. */
+    change: { before: Reservation; after: Reservation; requestEnding: CancelledRequestEnding | null },
+  ) => Promise<void>;
   now?: Date;
 };
 
@@ -330,7 +334,7 @@ export async function changeReservationIn(tx: Tx, input: ReservationChangeInput)
   }
 
   if (touched.length === 0) {
-    await input.also?.(tx, { before, after: before });
+    await input.also?.(tx, { before, after: before, requestEnding });
     return { ok: true, before, after: before, changed: false, tablesChanged: false, requestEnding };
   }
 
@@ -398,7 +402,7 @@ export async function changeReservationIn(tx: Tx, input: ReservationChangeInput)
   // Table status follows the seated party (lib/table-state.ts): seating
   // occupies its tables, ending or moving it frees the ones it left.
   const tablesChanged = await syncTablesForReservation(tx, restaurantId, before, after);
-  await input.also?.(tx, { before, after });
+  await input.also?.(tx, { before, after, requestEnding });
   return { ok: true, before, after, changed: true, tablesChanged, requestEnding };
 }
 

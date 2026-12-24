@@ -1,4 +1,4 @@
-import { sendMail } from "./transport";
+import { sendMail, type MailMessage } from "./transport";
 import { withRestaurantBrand } from "./brand";
 import { dateStrInTz, timeStrInTz } from "@/lib/dates";
 import { eventTimeRange } from "./event-time";
@@ -33,6 +33,11 @@ import {
 
 export type { EmailLang };
 
+// Two kinds of functions here. A mail to a guest is only built: `…Mail`
+// returns it and the outbox sends it (lib/events/mail/guest-drain.ts), so
+// that no guest mail is lost when the mail server is away. A mail to
+// somebody who works with platzeo is sent at once: `send…Email`.
+
 /** `restaurants.bookingLanguage` (or anything) → "de" | "en", default "de". */
 export function emailLang(lang: string | null | undefined): EmailLang {
   return lang === "en" ? "en" : "de";
@@ -61,6 +66,8 @@ export interface SendReservationEmailParams {
   notes?: string | null;
   /** Eigene Felder – shown when present. */
   customFields?: { label: string; value: string }[] | null;
+  /** The reminder and the note about an open request: the visit is today, not tomorrow. */
+  today?: boolean;
 }
 
 const SUBJECTS = {
@@ -70,8 +77,8 @@ const SUBJECTS = {
     cancelled: (r: string) => `Reservierung storniert – ${r}`,
     declined: (r: string) => `Ihre Anfrage konnte nicht bestätigt werden – ${r}`,
     changed: (r: string) => `Reservierung geändert – ${r}`,
-    reminder: (r: string) => `Erinnerung: Reservierung morgen – ${r}`,
-    unanswered: (r: string) => `Ihre Anfrage für morgen ist noch nicht bestätigt – ${r}`,
+    reminder: (r: string, today?: boolean) => `Erinnerung: Reservierung ${today ? "heute" : "morgen"} – ${r}`,
+    unanswered: (r: string, today?: boolean) => `Ihre Anfrage für ${today ? "heute" : "morgen"} ist noch nicht bestätigt – ${r}`,
     expired: (r: string) => `Reservierung verfallen – ${r}`,
     verification: (r: string) => `Reservierung bestätigen – ${r}`,
     magicLink: "Ihr Anmeldelink – platzeo",
@@ -88,8 +95,8 @@ const SUBJECTS = {
     cancelled: (r: string) => `Reservation cancelled – ${r}`,
     declined: (r: string) => `Your request could not be confirmed – ${r}`,
     changed: (r: string) => `Reservation changed – ${r}`,
-    reminder: (r: string) => `Reminder: your reservation tomorrow – ${r}`,
-    unanswered: (r: string) => `Your request for tomorrow is not confirmed yet – ${r}`,
+    reminder: (r: string, today?: boolean) => `Reminder: your reservation ${today ? "today" : "tomorrow"} – ${r}`,
+    unanswered: (r: string, today?: boolean) => `Your request for ${today ? "today" : "tomorrow"} is not confirmed yet – ${r}`,
     expired: (r: string) => `Reservation expired – ${r}`,
     verification: (r: string) => `Please confirm your reservation – ${r}`,
     magicLink: "Your sign-in link – platzeo",
@@ -135,60 +142,61 @@ function buildData(params: SendReservationEmailParams): ReservationEmailData {
     occasion: params.occasion ?? null,
     notes: params.notes ?? null,
     customFields: params.customFields ?? null,
+    today: params.today,
   };
 }
 
-export async function sendBookingConfirmedEmail(params: SendReservationEmailParams) {
+export async function bookingConfirmedMail(params: SendReservationEmailParams): Promise<MailMessage> {
   const data = buildData(params);
-  await sendMail({
+  return {
     to: params.guestEmail,
     subject: SUBJECTS[data.lang].confirmed(params.restaurantName),
     html: await withRestaurantBrand(bookingConfirmedHtml(data), params),
     fromName: params.restaurantName,
     replyTo: params.restaurantEmail,
-  });
+  };
 }
 
-export async function sendBookingPendingEmail(params: SendReservationEmailParams) {
+export async function bookingPendingMail(params: SendReservationEmailParams): Promise<MailMessage> {
   const data = buildData(params);
-  await sendMail({
+  return {
     to: params.guestEmail,
     subject: SUBJECTS[data.lang].pending(params.restaurantName),
     html: await withRestaurantBrand(bookingPendingHtml(data), params),
     fromName: params.restaurantName,
     replyTo: params.restaurantEmail,
-  });
+  };
 }
 
-export async function sendBookingCancelledEmail(params: SendReservationEmailParams) {
+export async function bookingCancelledMail(params: SendReservationEmailParams): Promise<MailMessage> {
   const data = buildData(params);
-  await sendMail({
+  return {
     to: params.guestEmail,
     subject: SUBJECTS[data.lang].cancelled(params.restaurantName),
     html: await withRestaurantBrand(bookingCancelledHtml(data), params),
     fromName: params.restaurantName,
     replyTo: params.restaurantEmail,
-  });
+  };
 }
 
 /** The restaurant declined a request (it never became a reservation). */
-export async function sendBookingDeclinedEmail(params: SendReservationEmailParams) {
+export async function bookingDeclinedMail(params: SendReservationEmailParams): Promise<MailMessage> {
   const data = buildData(params);
-  await sendMail({
+  return {
     to: params.guestEmail,
     subject: SUBJECTS[data.lang].declined(params.restaurantName),
     html: await withRestaurantBrand(bookingDeclinedHtml(data), params),
     fromName: params.restaurantName,
     replyTo: params.restaurantEmail,
-  });
+  };
 }
 
 /** Staff changed the date or time; previousDate and previousTime are what the guest knew. */
-export async function sendBookingChangedEmail(
+export async function bookingChangedMail(
   params: SendReservationEmailParams & { previousDate: string; previousTime: string },
-) {
+): Promise<MailMessage> {
   const data = buildData(params);
-  await sendMail({
+  return {
     to: params.guestEmail,
     subject: SUBJECTS[data.lang].changed(params.restaurantName),
     html: await withRestaurantBrand(bookingChangedHtml({
@@ -198,45 +206,45 @@ export async function sendBookingChangedEmail(
     }), params),
     fromName: params.restaurantName,
     replyTo: params.restaurantEmail,
-  });
+  };
 }
 
-export async function sendBookingReminderEmail(params: SendReservationEmailParams) {
+export async function bookingReminderMail(params: SendReservationEmailParams): Promise<MailMessage> {
   const data = buildData(params);
-  await sendMail({
+  return {
     to: params.guestEmail,
-    subject: SUBJECTS[data.lang].reminder(params.restaurantName),
+    subject: SUBJECTS[data.lang].reminder(params.restaurantName, params.today),
     html: await withRestaurantBrand(bookingReminderHtml(data), params),
     fromName: params.restaurantName,
     replyTo: params.restaurantEmail,
-  });
+  };
 }
 
 /**
  * The evening before the visit, for a request the restaurant has not
  * answered: it is not confirmed, and the restaurant was reminded.
  */
-export async function sendBookingUnansweredEmail(params: SendReservationEmailParams) {
+export async function bookingUnansweredMail(params: SendReservationEmailParams): Promise<MailMessage> {
   const data = buildData(params);
-  await sendMail({
+  return {
     to: params.guestEmail,
-    subject: SUBJECTS[data.lang].unanswered(params.restaurantName),
+    subject: SUBJECTS[data.lang].unanswered(params.restaurantName, params.today),
     html: await withRestaurantBrand(bookingUnansweredHtml(data), params),
     fromName: params.restaurantName,
     replyTo: params.restaurantEmail,
-  });
+  };
 }
 
 /** The booking ran out of time because its e-mail address was never confirmed. */
-export async function sendBookingExpiredEmail(params: SendReservationEmailParams & { bookingUrl?: string }) {
+export async function bookingExpiredMail(params: SendReservationEmailParams & { bookingUrl?: string }): Promise<MailMessage> {
   const data = buildData(params);
-  await sendMail({
+  return {
     to: params.guestEmail,
     subject: SUBJECTS[data.lang].expired(params.restaurantName),
     html: await withRestaurantBrand(bookingExpiredHtml({ ...data, bookingUrl: params.bookingUrl }), params),
     fromName: params.restaurantName,
     replyTo: params.restaurantEmail,
-  });
+  };
 }
 
 /** The link that confirms the address of a new signup (lib/sign-in-links.ts). */
@@ -293,7 +301,7 @@ export async function sendUserInviteEmail(params: {
   });
 }
 
-export async function sendBookingVerificationEmail(params: {
+export async function bookingVerificationMail(params: {
   restaurantId: string;
   guestEmail: string;
   guestName: string;
@@ -307,9 +315,9 @@ export async function sendBookingVerificationEmail(params: {
   restaurantPhone?: string;
   restaurantEmail?: string | null;
   lang?: EmailLang | string | null;
-}) {
+}): Promise<MailMessage> {
   const lang = emailLang(params.lang);
-  await sendMail({
+  return {
     to: params.guestEmail,
     subject: SUBJECTS[lang].verification(params.restaurantName),
     html: await withRestaurantBrand(bookingVerificationHtml({
@@ -326,7 +334,7 @@ export async function sendBookingVerificationEmail(params: {
     }), params),
     fromName: params.restaurantName,
     replyTo: params.restaurantEmail,
-  });
+  };
 }
 
 export async function sendPasswordResetEmail(params: {
@@ -343,26 +351,26 @@ export async function sendPasswordResetEmail(params: {
 }
 
 /** Guest account: the link for setting a new password, in the account's language. */
-export async function sendGuestPasswordResetEmail(reset: { email: string; firstName: string; resetUrl: string; lang?: string | null }) {
+export async function guestPasswordResetMail(reset: { email: string; firstName: string; resetUrl: string; lang?: string | null }): Promise<MailMessage> {
   const resetLang = emailLang(reset.lang);
   const resetSubject = resetLang === "en" ? "Reset your password – platzeo" : "Passwort zurücksetzen – platzeo";
   const resetHtml = guestPasswordResetHtml({ lang: resetLang, firstName: reset.firstName, resetUrl: reset.resetUrl });
-  await sendMail({ to: reset.email, subject: resetSubject, html: resetHtml, fromName: "platzeo" });
+  return { to: reset.email, subject: resetSubject, html: resetHtml, fromName: "platzeo" };
 }
 
-export async function sendGuestMagicLinkEmail(params: {
+export async function guestMagicLinkMail(params: {
   email: string;
   firstName: string;
   loginUrl: string;
   lang?: EmailLang | string | null;
-}) {
+}): Promise<MailMessage> {
   const lang = emailLang(params.lang);
   // A link that confirms the address of an account carries `purpose=verify`
   // (sign-up, and a login with a password before the address was confirmed).
   // Its mail says so; it used to be the plain "your sign-in link" mail.
   const confirm = /[?&]purpose=verify(?:&|$)/.test(params.loginUrl);
   const confirmSubject = lang === "en" ? "Confirm your email address – platzeo" : "Bitte bestätigen Sie Ihre E-Mail-Adresse – platzeo";
-  await sendMail({
+  return {
     to: params.email,
     subject: confirm ? confirmSubject : SUBJECTS[lang].magicLink,
     html: guestMagicLinkHtml({
@@ -372,10 +380,10 @@ export async function sendGuestMagicLinkEmail(params: {
       confirm,
     }),
     fromName: "platzeo",
-  });
+  };
 }
 
-export async function sendEventSignupConfirmedEmail(params: {
+export async function eventSignupConfirmedMail(params: {
   restaurantId: string;
   to: string;
   guestName: string;
@@ -395,11 +403,11 @@ export async function sendEventSignupConfirmedEmail(params: {
   lang?: EmailLang | string | null;
   /** The address signed up a second time: the mail says that the first sign-up stands. */
   repeated?: boolean;
-}) {
+}): Promise<MailMessage> {
   const lang = emailLang(params.lang);
   const date = dateStrInTz(params.eventStartsAt);
   const time = eventTimeRange(params.eventStartsAt, params.eventEndsAt);
-  await sendMail({
+  return {
     to: params.to,
     subject: (params.repeated ? SUBJECTS[lang].eventSignupRepeated : SUBJECTS[lang].eventSignup)(params.eventTitle),
     html: await withRestaurantBrand(eventSignupConfirmedHtml({
@@ -419,7 +427,7 @@ export async function sendEventSignupConfirmedEmail(params: {
     }), params),
     fromName: params.restaurantName,
     replyTo: params.restaurantEmail,
-  });
+  };
 }
 
 /**
@@ -430,7 +438,7 @@ export async function sendEventSignupConfirmedEmail(params: {
 type MailLangParam = { restaurantId: string; lang?: EmailLang | string | null; restaurantEmail?: string | null };
 
 /** The guest cancelled an event sign-up through the manage link. */
-export async function sendEventSignupCancelledEmail(params: MailLangParam & {
+export async function eventSignupCancelledMail(params: MailLangParam & {
   to: string;
   guestName: string;
   restaurantName: string;
@@ -440,9 +448,9 @@ export async function sendEventSignupCancelledEmail(params: MailLangParam & {
   /** When the event ends; shown as in the confirmation when given (S2CB-02). */
   eventEndsAt?: Date | null;
   partySize: number;
-}) {
+}): Promise<MailMessage> {
   const mailLang = emailLang(params.lang);
-  await sendMail({
+  return {
     to: params.to,
     subject: SUBJECTS[mailLang].eventCancelled(params.eventTitle),
     html: await withRestaurantBrand(eventSignupCancelledHtml({
@@ -458,11 +466,11 @@ export async function sendEventSignupCancelledEmail(params: MailLangParam & {
     }), params),
     fromName: params.restaurantName,
     replyTo: params.restaurantEmail,
-  });
+  };
 }
 
 /** The guest cancelled an activity booking through the manage link. */
-export async function sendResourceBookingCancelledEmail(params: MailLangParam & {
+export async function resourceBookingCancelledMail(params: MailLangParam & {
   to: string;
   guestName: string;
   restaurantName: string;
@@ -471,9 +479,9 @@ export async function sendResourceBookingCancelledEmail(params: MailLangParam & 
   startsAt: Date;
   endsAt: Date;
   partySize: number;
-}) {
+}): Promise<MailMessage> {
   const mailLang = emailLang(params.lang);
-  await sendMail({
+  return {
     to: params.to,
     subject: SUBJECTS[mailLang].resourceCancelled(params.resourceName),
     html: await withRestaurantBrand(resourceBookingCancelledHtml({
@@ -490,10 +498,10 @@ export async function sendResourceBookingCancelledEmail(params: MailLangParam & 
     }), params),
     fromName: params.restaurantName,
     replyTo: params.restaurantEmail,
-  });
+  };
 }
 
-export async function sendResourceBookingConfirmedEmail(params: {
+export async function resourceBookingConfirmedMail(params: {
   restaurantId: string;
   to: string;
   guestName: string;
@@ -508,7 +516,7 @@ export async function sendResourceBookingConfirmedEmail(params: {
   pending?: boolean;
   restaurantEmail?: string | null;
   lang?: EmailLang | string | null;
-}) {
+}): Promise<MailMessage> {
   const lang = emailLang(params.lang);
   const date = dateStrInTz(params.startsAt);
   const time = timeStrInTz(params.startsAt);
@@ -516,7 +524,7 @@ export async function sendResourceBookingConfirmedEmail(params: {
   const subject = params.pending
     ? SUBJECTS[lang].resourcePending(params.resourceName)
     : SUBJECTS[lang].resourceConfirmed(params.resourceName);
-  await sendMail({
+  return {
     to: params.to,
     subject,
     html: await withRestaurantBrand(resourceBookingConfirmedHtml({
@@ -536,10 +544,10 @@ export async function sendResourceBookingConfirmedEmail(params: {
     }), params),
     fromName: params.restaurantName,
     replyTo: params.restaurantEmail,
-  });
+  };
 }
 
-export async function sendLoyaltyCardIssuedEmail(params: {
+export async function loyaltyCardIssuedMail(params: {
   restaurantId: string;
   email: string;
   firstName: string;
@@ -558,9 +566,9 @@ export async function sendLoyaltyCardIssuedEmail(params: {
   /** The restaurant's own address: an answer to the mail goes there. */
   restaurantEmail?: string | null;
   lang?: EmailLang | string | null;
-}) {
+}): Promise<MailMessage> {
   const lang = emailLang(params.lang);
-  await sendMail({
+  return {
     to: params.email,
     subject: getLoyaltyStrings(lang).mailSubject(params.restaurantName),
     html: await withRestaurantBrand(guestLoyaltyCardIssuedHtml({
@@ -580,5 +588,5 @@ export async function sendLoyaltyCardIssuedEmail(params: {
     }), params),
     fromName: params.restaurantName,
     replyTo: params.restaurantEmail,
-  });
+  };
 }

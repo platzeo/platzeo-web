@@ -7,16 +7,14 @@ import {
   reservations,
   resources,
   resourceBookings,
-  resourceBookingManageTokens,
   resourceBlocks,
 } from "@/lib/db/schema";
 import { and, eq, gt, lt, sql } from "drizzle-orm";
 import { resourceBookingPublicSchema } from "@/lib/validations";
-import { withGuestLang } from "@/lib/guest-language";
-import { clientIp, generateSecureToken, hashToken } from "@/lib/security";
+import { clientIp } from "@/lib/security";
 import { rateLimitDb } from "@/lib/api-rate-limit";
 import { computeResourcePriceCents } from "@/lib/resource-pricing";
-import { sendResourceBookingConfirmedEmail } from "@/lib/email";
+import { queueActivityMail } from "@/lib/events/mail/guest-queue";
 import { dateStrInTz, timeStrInTz } from "@/lib/dates";
 import {
   BookingConflictError,
@@ -34,7 +32,6 @@ import {
   type BookingErrorCode,
   type BookingErrorParams,
 } from "@/lib/booking-errors";
-import { manageUrl as manageLink } from "@/lib/manage-links";
 import { resourceTimeProblem } from "@/lib/resource-hours";
 import { isOfferedDuration } from "@/lib/resource-slots";
 import { inHouseBlock, loadHouseBlocks } from "@/lib/resource-event-blocks";
@@ -250,12 +247,7 @@ export async function POST(
   const status =
     resource.confirmationMode === "request" ? "pending" : "confirmed";
 
-  const manageToken = generateSecureToken(32);
-
-  let created: {
-    booking: typeof resourceBookings.$inferSelect;
-    guest: typeof guests.$inferSelect;
-  };
+  let created: { booking: typeof resourceBookings.$inferSelect };
 
   try {
     created = await db.transaction(async (tx) => {
@@ -338,11 +330,6 @@ export async function POST(
         })
         .returning();
 
-      await tx.insert(resourceBookingManageTokens).values({
-        bookingId: booking.id,
-        token: hashToken(manageToken),
-      });
-
       await recordEvent(
         { guest: { id: guest.id, firstName: guest.firstName, lastName: guest.lastName } },
         {
@@ -359,8 +346,9 @@ export async function POST(
         },
         tx,
       );
+      await queueActivityMail(tx, status === "pending" ? "activity.received" : "activity.confirmed", booking);
 
-      return { booking, guest };
+      return { booking };
     });
   } catch (err) {
     if (err instanceof BookingConflictError) {
@@ -369,28 +357,7 @@ export async function POST(
     throw err;
   }
 
-  const { booking, guest } = created;
-
-  const manageUrl = withGuestLang(manageLink(slug, "resource", manageToken), booking);
-
-  void sendResourceBookingConfirmedEmail({
-    to: guest.email,
-    guestName: `${guest.firstName} ${guest.lastName}`,
-    restaurantName: restaurant.name,
-    restaurantPhone: restaurant.phone || "",
-    restaurantId: restaurant.id,
-    restaurantEmail: restaurant.email,
-    resourceName: resource.name,
-    startsAt,
-    endsAt,
-    partySize: data.partySize,
-    priceCents,
-    manageUrl,
-    pending: status === "pending",
-    lang,
-  }).catch((err) => {
-    console.error("resource booking mail failed", err);
-  });
+  const { booking } = created;
 
   return Response.json(
     {

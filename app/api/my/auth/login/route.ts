@@ -14,10 +14,9 @@ import {
   guestAccountIsVerified,
   guestCookieOptions,
   guestSignupProof,
-  issueMagicLinkToken,
 } from "@/lib/guest-auth";
-import { sendGuestMagicLinkEmail } from "@/lib/email";
-import { appBaseUrl, clientIp } from "@/lib/security";
+import { queueAccountMail } from "@/lib/events/mail/guest-queue";
+import { clientIp } from "@/lib/security";
 import { loginAttemptLimit, rateLimitDb, rememberLoginAddress } from "@/lib/api-rate-limit";
 import { claimGuestRecords } from "../../_lib/link-records";
 import { refuseForeignOrigin } from "@/lib/guest-origin";
@@ -44,20 +43,14 @@ function decoyPasswordHash(): Promise<string> {
  * client address of one account and ten an hour for the account.
  */
 async function mailLoginLink(
-  account: { id: string; firstName: string; locale: string | null; emailVerifiedAt: Date | null; passwordHash: string | null },
-  email: string,
+  account: { id: string; emailVerifiedAt: Date | null },
   ip: string,
 ): Promise<void> {
   try {
     if (!(await rateLimitDb(`my:login:proof-mail:${account.id}:${ip}`, 3, 60 * 60_000)).ok) return;
     if (!(await rateLimitDb(`my:login:proof-mail:${account.id}`, 10, 60 * 60_000)).ok) return;
-    const verified = guestAccountIsVerified(account);
-    const token = await issueMagicLinkToken(account.id, verified ? "magic" : "verify");
-    await sendGuestMagicLinkEmail({
-      email,
-      firstName: account.firstName,
-      loginUrl: `${appBaseUrl()}/my/magic/${token}${verified ? "" : "?purpose=verify"}`,
-      lang: account.locale,
+    await queueAccountMail(db, "account.link", account.id, {
+      purpose: guestAccountIsVerified(account) ? "magic" : "verify",
     });
   } catch (err) {
     console.error("[guest login] login link for a held-up login failed:", err);
@@ -110,8 +103,6 @@ export async function POST(request: NextRequest) {
   const [account] = await db
     .select({
       id: guestAccounts.id,
-      firstName: guestAccounts.firstName,
-      locale: guestAccounts.locale,
       passwordHash: guestAccounts.passwordHash,
       emailVerifiedAt: guestAccounts.emailVerifiedAt,
     })
@@ -124,7 +115,7 @@ export async function POST(request: NextRequest) {
     // password and whether or not there is an account. The mail is the
     // proof: its link signs the guest in.
     const right = await bcrypt.compare(parsed.data.password, account?.passwordHash ?? (await decoyPasswordHash()));
-    if (right && account?.passwordHash) void mailLoginLink(account, email, ip);
+    if (right && account?.passwordHash) void mailLoginLink(account, ip);
     return Response.json({ error: "confirm_by_mail" }, { status: 403 });
   }
 
@@ -155,17 +146,9 @@ export async function POST(request: NextRequest) {
     const rlVerify = await rateLimitDb(`my:verify-mail:${email}`, 3, 60 * 60_000);
     if (rlVerify.ok) {
       try {
-        const verifyToken = await issueMagicLinkToken(account.id, "verify");
-        sendGuestMagicLinkEmail({
-          email,
-          firstName: account.firstName,
-          loginUrl: `${appBaseUrl()}/my/magic/${verifyToken}?purpose=verify`,
-          lang: account.locale,
-        }).catch((err) =>
-          console.error("[guest login] verification mail failed:", err),
-        );
+        await queueAccountMail(db, "account.link", account.id, { purpose: "verify" });
       } catch (err) {
-        console.error("[guest login] issue verify token failed:", err);
+        console.error("[guest login] verification mail failed:", err);
       }
     }
     return Response.json({ error: "email_not_verified" }, { status: 403 });

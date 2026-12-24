@@ -6,6 +6,7 @@ import { GUEST_SESSION_COOKIE } from "@/lib/guest-auth";
 import { isSharedGuestEmail } from "@/lib/guest-placeholder";
 import { retireWalletPassesOfGuest } from "@/lib/loyalty/wallet-retire";
 import { recordEvent, shortGuestName } from "@/lib/events";
+import { queueAccountMail } from "@/lib/events/mail/guest-queue";
 import { hashToken } from "@/lib/security";
 import { todayStr } from "@/lib/dates";
 import { guestAccountLang } from "@/lib/guest-account-texts";
@@ -140,7 +141,13 @@ export async function deleteAccount(accountId: string, opts: { deleteCards: bool
         );
       }
     }
-    const deleted = await tx.delete(guestAccounts).where(eq(guestAccounts.id, accountId)).returning({ id: guestAccounts.id });
-    return { deleted: deleted.length === 1, cardsDeleted: cards.length };
+    const [deleted] = await tx
+      .delete(guestAccounts)
+      .where(eq(guestAccounts.id, accountId))
+      .returning({ email: guestAccounts.email, firstName: guestAccounts.firstName, lang: guestAccounts.locale });
+    // The notice to the owner of the address. The account is gone when it is
+    // sent, so it brings what it says.
+    if (deleted) await queueAccountMail(tx, "account.deleted", null, { ...deleted, cardsDeleted: cards.length });
+    return { deleted: !!deleted, cardsDeleted: cards.length };
   });
 }

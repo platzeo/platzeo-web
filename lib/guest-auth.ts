@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import { cookies } from "next/headers";
 import { and, eq, gt, inArray, isNull } from "drizzle-orm";
-import { db } from "@/lib/db";
+import { db, type Database } from "@/lib/db";
 import {
   guestAccounts,
   guestSessions,
@@ -10,7 +10,10 @@ import {
   loyaltyCards,
 } from "@/lib/db/schema";
 import { hashToken, safeEqual } from "@/lib/security";
+import { endWaitingLinks, queueAccountMail } from "@/lib/events/mail/guest-queue";
 import { COOKIE_DOMAIN, COOKIE_SECURE } from "@/lib/cookie-scope";
+
+type DbOrTx = Database | Parameters<Parameters<Database["transaction"]>[0]>[0];
 
 export const GUEST_SESSION_COOKIE = "platzeo_guest_session";
 
@@ -128,10 +131,16 @@ export async function destroyGuestSession(token: string): Promise<void> {
 /**
  * Store a new password for a guest account and end everything that was
  * signed in or still open under the old state: every session of the account
- * (on every device) and every unused login, verification and reset link.
- * The caller signs the guest in again where the change was made.
+ * (on every device) and every unused login, verification and reset link, also
+ * one that was asked for and is not mailed yet. The owner of the address is
+ * told by mail, whoever made the change. The caller signs the guest in again
+ * where it was made.
  */
-export async function setGuestPassword(accountId: string, passwordHash: string): Promise<void> {
+export async function setGuestPassword(
+  accountId: string,
+  passwordHash: string,
+  options: { byResetLink?: boolean } = {},
+): Promise<void> {
   const now = new Date();
   await db.transaction(async (tx) => {
     await tx
@@ -142,10 +151,13 @@ export async function setGuestPassword(accountId: string, passwordHash: string):
       .update(guestSessions)
       .set({ revokedAt: now })
       .where(and(eq(guestSessions.accountId, accountId), isNull(guestSessions.revokedAt)));
+    // The waiting mails first: one that is being built may still make a token.
+    await endWaitingLinks(tx, accountId, now);
     await tx
       .update(guestAuthTokens)
       .set({ usedAt: now })
       .where(and(eq(guestAuthTokens.accountId, accountId), isNull(guestAuthTokens.usedAt)));
+    await queueAccountMail(tx, "account.password_changed", accountId, options.byResetLink ? { byResetLink: true } : {});
   });
 }
 
@@ -154,10 +166,10 @@ export async function findOrCreateGuestAccount(params: {
   firstName: string;
   lastName: string;
   phone?: string;
-}): Promise<{ id: string; created: boolean }> {
+}, conn: DbOrTx = db): Promise<{ id: string; created: boolean }> {
   const email = params.email.trim().toLowerCase();
 
-  const [existing] = await db
+  const [existing] = await conn
     .select({ id: guestAccounts.id })
     .from(guestAccounts)
     .where(eq(guestAccounts.email, email))
@@ -167,7 +179,7 @@ export async function findOrCreateGuestAccount(params: {
     return { id: existing.id, created: false };
   }
 
-  const [row] = await db
+  const [row] = await conn
     .insert(guestAccounts)
     .values({
       email,
@@ -183,13 +195,14 @@ export async function findOrCreateGuestAccount(params: {
 export async function issueMagicLinkToken(
   accountId: string,
   purpose: "magic" | "verify" | "reset",
+  conn: DbOrTx = db,
 ): Promise<string> {
   const token = generateAuthToken();
   const expiresAt = new Date(
     Date.now() + (purpose === "reset" ? RESET_TOKEN_LIFETIME_MS : AUTH_TOKEN_LIFETIME_MS),
   );
 
-  await db.insert(guestAuthTokens).values({
+  await conn.insert(guestAuthTokens).values({
     accountId,
     token: hashToken(token),
     purpose,

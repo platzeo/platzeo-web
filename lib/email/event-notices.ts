@@ -1,12 +1,12 @@
 /**
  * Mails a guest gets when the restaurant changes something about an event
  * sign-up: staff cancelled the sign-up, or the whole event was called off.
- * (The confirmation itself is `sendEventSignupConfirmedEmail` in ./index.)
+ * (The confirmation itself is `eventSignupConfirmedMail` in ./index.)
  *
  * German or English by the restaurant's booking language, like every other
  * guest mail.
  */
-import { sendMail } from "./transport";
+import type { MailMessage } from "./transport";
 import { withRestaurantBrand } from "./brand";
 import { dateStrInTz } from "@/lib/dates";
 import { eventTimeRange } from "./event-time";
@@ -138,26 +138,26 @@ function resolveLang(lang: EventNoticeParams["lang"]): EmailLang {
   return lang === "en" ? "en" : "de";
 }
 
-/** Staff set a sign-up to "Storniert". Resolves to whether the mail went out. */
-export async function sendEventSignupCancelledByRestaurantEmail(params: EventNoticeParams): Promise<boolean> {
+/** Staff set a sign-up to "Storniert". */
+export async function eventSignupCancelledByRestaurantMail(params: EventNoticeParams): Promise<MailMessage> {
   const lang = resolveLang(params.lang);
-  return sendMail({
+  return {
     to: params.to,
     subject: COPY[lang].signupCancelled.subject(params.eventTitle),
     html: await withRestaurantBrand(noticeHtml("signupCancelled", params, lang), params),
     fromName: params.restaurantName,
     replyTo: params.restaurantEmail,
-  });
+  };
 }
 
 /** The restaurant deleted an event that guests had signed up for. */
-export async function sendEventCancelledEmail(params: EventNoticeParams): Promise<boolean> {
+export async function eventCancelledMail(params: EventNoticeParams): Promise<MailMessage> {
   const lang = resolveLang(params.lang);
-  return sendMail({
+  return {
     to: params.to,
     subject: COPY[lang].eventCancelled.subject(params.eventTitle),
     html: await withRestaurantBrand(noticeHtml("eventCancelled", params, lang), params),
     fromName: params.restaurantName,
     replyTo: params.restaurantEmail,
-  });
+  };
 }

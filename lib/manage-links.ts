@@ -6,10 +6,10 @@
  *   ?resource_token=…  an activity booking   (resource_booking_manage_tokens)
  *   ?event_token=…     an event sign-up      (signed, nothing stored)
  *
- * Reservation and activity tokens are random and stored as a hash, so a
- * mail that is sent later (after the guest confirmed the address, after
- * staff accepted a request) cannot repeat the first link: it gets a new
- * token, and the earlier ones keep working.
+ * Reservation and activity tokens belong to one mail and are stored as a
+ * hash (lib/events/mail/guest-build.ts makes them). A later mail (after the
+ * guest confirmed the address, after staff accepted a request) gets a token
+ * of its own, and the earlier ones keep working.
  *
  * An event sign-up has no token table. Its token is the sign-up id plus a
  * MAC over it with a key derived from the server secret, so the link can be
@@ -19,13 +19,8 @@
  * live here too, so the API, the page and the mails agree.
  */
 import { createHmac, timingSafeEqual } from "crypto";
-import { db, type Database } from "@/lib/db";
-import { reservationManageTokens, resourceBookingManageTokens } from "@/lib/db/schema";
 import { addDaysStr, dateStrInTz, zonedDateTime } from "@/lib/dates";
-import { appBaseUrl, generateSecureToken, hashToken } from "@/lib/security";
-
-type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
-type DbOrTx = Database | Tx;
+import { appBaseUrl } from "@/lib/security";
 
 export type ManageKind = "reservation" | "resource" | "event";
 
@@ -39,28 +34,6 @@ export const MANAGE_PARAM: Record<ManageKind, string> = {
 /** Absolute link to the manage page. The base is never taken from the request. */
 export function manageUrl(slug: string, kind: ManageKind, token: string): string {
   return `${appBaseUrl()}/${slug}/manage?${MANAGE_PARAM[kind]}=${encodeURIComponent(token)}`;
-}
-
-/** A new manage link for a reservation; stores the token's hash. */
-export async function newReservationManageUrl(
-  slug: string,
-  reservationId: string,
-  conn: DbOrTx = db,
-): Promise<string> {
-  const token = generateSecureToken(32);
-  await conn.insert(reservationManageTokens).values({ reservationId, token: hashToken(token) });
-  return manageUrl(slug, "reservation", token);
-}
-
-/** A new manage link for an activity booking; stores the token's hash. */
-export async function newResourceBookingManageUrl(
-  slug: string,
-  bookingId: string,
-  conn: DbOrTx = db,
-): Promise<string> {
-  const token = generateSecureToken(32);
-  await conn.insert(resourceBookingManageTokens).values({ bookingId, token: hashToken(token) });
-  return manageUrl(slug, "resource", token);
 }
 
 // ─── Event sign-ups: signed tokens ──────────────────────────────────

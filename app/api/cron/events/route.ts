@@ -2,6 +2,7 @@ import { pruneAccountTokens } from "@/lib/account-retention";
 import { pruneBookingEvents } from "@/lib/analytics/booking-events-retention";
 import { pruneRateLimits } from "@/lib/api-rate-limit";
 import { drainRestaurantMail } from "@/lib/events/mail/drain";
+import { drainGuestMail } from "@/lib/events/mail/guest-drain";
 import { drainPushOutbox } from "@/lib/events/push/drain";
 import { pruneEvents } from "@/lib/events/retention";
 import { runGuestRetention } from "@/lib/guests/retention";
@@ -60,6 +61,9 @@ async function eventsJob(request: Request): Promise<Response> {
  * answer): what the process could not send right away, what has to be
  * retried, and in the morning the summary of the day for the restaurants
  * that asked for one (lib/events/mail/drain.ts).
+ * And the mails to guests (`guestMail` in the answer), in the same way
+ * (lib/events/mail/guest-drain.ts). The three run next to each other: a
+ * webhook receiver that is slow holds up no mail.
  *
  * prune, nightly: also deletes settled webhook deliveries and the webhook
  * delivery log past their retention (lib/webhooks.ts), rate-limit windows
@@ -89,9 +93,12 @@ export async function GET(request: Request) {
     });
   }
   // The drains catch their own errors.
-  const webhooks = await drainWebhookOutbox();
-  const mail = await drainRestaurantMail({ summaries: true });
-  return Response.json({ ...report, webhooks, mail });
+  const [guestMail, webhooks, mail] = await Promise.all([
+    drainGuestMail(),
+    drainWebhookOutbox(),
+    drainRestaurantMail({ summaries: true }),
+  ]);
+  return Response.json({ ...report, webhooks, mail, guestMail });
 }
 
 /** The result, or null and a log line when it failed. */

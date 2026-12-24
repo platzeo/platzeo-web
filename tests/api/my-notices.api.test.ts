@@ -7,6 +7,7 @@ import bcrypt from "bcryptjs";
 import { beforeAll, describe, expect, it } from "vitest";
 import { db, resetDb, schema } from "../helpers/db";
 import { TEST_ORIGIN, uniqueEmail } from "../helpers/env";
+import { guestMailSettled } from "../helpers/events";
 import { CookieJar, request } from "../helpers/http";
 import { expectNoMail, mailLink, mailsTo, waitForMail } from "../helpers/mailpit";
 
@@ -94,6 +95,7 @@ describe("mail after a password reset by link", () => {
     expect(set.status, set.body).toBe(200);
     const mail = await waitForMail({ to: g.email, subject: "Ihr Passwort bei platzeo wurde geändert" });
     expect(mail.html).toContain("&uuml;ber einen Link aus einer E-Mail festgelegt");
+    await guestMailSettled();
     expect((await mailsTo(g.email)).length).toBe(2);
   });
 });

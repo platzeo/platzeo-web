@@ -10,7 +10,7 @@
  */
 import { dateStrInTz, timeStrInTz } from "@/lib/dates";
 import { escapeHtml as h } from "@/lib/security";
-import { sendMail } from "./transport";
+import type { MailMessage } from "./transport";
 import { withRestaurantBrand } from "./brand";
 import {
   TEXT_MUTED,
@@ -118,21 +118,15 @@ export function resourceBookingCancelledByRestaurantHtml(data: ResourceBookingCa
   );
 }
 
-/** Resolves to whether the mail went out. Never throws. */
-export async function sendResourceBookingCancelledByRestaurantEmail(
+export async function resourceBookingCancelledByRestaurantMail(
   params: ResourceBookingCancelledMail,
-): Promise<boolean> {
+): Promise<MailMessage> {
   const lang: EmailLang = params.lang === "en" ? "en" : "de";
-  try {
-    return await sendMail({
-      to: params.to,
-      subject: (params.declined ? COPY[lang].declinedSubject : COPY[lang].subject)(params.resourceName),
-      html: await withRestaurantBrand(resourceBookingCancelledByRestaurantHtml(params), params),
-      fromName: params.restaurantName,
-      replyTo: params.restaurantEmail,
-    });
-  } catch (err) {
-    console.error("resource booking cancellation mail failed", err);
-    return false;
-  }
+  return {
+    to: params.to,
+    subject: (params.declined ? COPY[lang].declinedSubject : COPY[lang].subject)(params.resourceName),
+    html: await withRestaurantBrand(resourceBookingCancelledByRestaurantHtml(params), params),
+    fromName: params.restaurantName,
+    replyTo: params.restaurantEmail,
+  };
 }

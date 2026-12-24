@@ -3,8 +3,7 @@ import { z } from "zod";
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { guestAccounts } from "@/lib/db/schema";
-import { issueMagicLinkToken } from "@/lib/guest-auth";
-import { sendGuestMagicLinkEmail } from "@/lib/email";
+import { queueAccountMail } from "@/lib/events/mail/guest-queue";
 import { clientIp } from "@/lib/security";
 import { accountAttemptLimit, rateLimitDb } from "@/lib/api-rate-limit";
 import { refuseForeignOrigin } from "@/lib/guest-origin";
@@ -70,29 +69,14 @@ export async function POST(request: NextRequest) {
   }
 
   const [account] = await db
-    .select({
-      id: guestAccounts.id,
-      firstName: guestAccounts.firstName,
-      email: guestAccounts.email,
-      locale: guestAccounts.locale,
-    })
+    .select({ id: guestAccounts.id })
     .from(guestAccounts)
     .where(eq(guestAccounts.email, email))
     .limit(1);
 
   if (account) {
     try {
-      const token = await issueMagicLinkToken(account.id, "magic");
-      const baseUrl = process.env.AUTH_URL || "http://localhost:3000";
-      const loginUrl = `${baseUrl}/my/magic/${token}`;
-      // Not awaited: the answer must not wait for the mail server, which
-      // only an address with an account would make it do.
-      sendGuestMagicLinkEmail({
-        email: account.email,
-        firstName: account.firstName,
-        loginUrl,
-        lang: account.locale,
-      }).catch((err) => console.error("[guest magic-link] mail failed:", err));
+      await queueAccountMail(db, "account.link", account.id, { purpose: "magic" });
     } catch (err) {
       console.error("[guest magic-link] failed:", err);
     }

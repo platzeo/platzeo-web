@@ -9,7 +9,7 @@
  * building blocks. German or English by the restaurant's booking language.
  */
 import { escapeHtml as h } from "@/lib/security";
-import { sendMail } from "./transport";
+import type { MailMessage } from "./transport";
 import { withRestaurantBrand } from "./brand";
 import {
   TEXT_PRIMARY,
@@ -114,13 +114,13 @@ export function reservationReopenedHtml(data: ReservationReopenedMail): string {
   );
 }
 
-export async function sendReservationReopenedEmail(data: ReservationReopenedMail): Promise<void> {
+export async function reservationReopenedMail(data: ReservationReopenedMail): Promise<MailMessage> {
   const lang: EmailLang = data.lang === "en" ? "en" : "de";
-  await sendMail({
+  return {
     to: data.guestEmail,
     subject: COPY[lang].subject(data.restaurantName),
     html: await withRestaurantBrand(reservationReopenedHtml(data), data),
     fromName: data.restaurantName,
     replyTo: data.restaurantEmail,
-  });
+  };
 }

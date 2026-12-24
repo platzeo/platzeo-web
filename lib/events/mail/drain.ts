@@ -20,9 +20,10 @@
  * The facts (name, phone, notes) are read at send time too; the outbox holds
  * ids and dates only.
  *
- * A row is claimed with a lease, so two drains never send the same mail. If
- * a process dies between the SMTP server's answer and the update of the row,
- * that one mail is sent again when the lease runs out.
+ * A row is claimed with a lease that is renewed before its mail is sent, so
+ * two drains never send the same mail. If a process dies between the SMTP
+ * server's answer and the update of the row, that one mail is sent again
+ * when the lease runs out.
  */
 import { and, asc, eq, inArray, lt, ne, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
@@ -330,6 +331,26 @@ async function claim(now: Date): Promise<OutboxRow[]> {
     .orderBy(restaurantMailOutbox.id);
 }
 
+/**
+ * Take the lease anew right before the mail is sent: with a slow mail server
+ * the rows at the end of a batch wait longer than the first lease lasts.
+ * False when another drain has the row by now (it counted an attempt more).
+ */
+async function stillMine(row: OutboxRow, now: Date): Promise<boolean> {
+  const renewed = await db
+    .update(restaurantMailOutbox)
+    .set({ nextAttemptAt: new Date(now.getTime() + LEASE_SECONDS * 1000) })
+    .where(
+      and(
+        eq(restaurantMailOutbox.id, row.id),
+        eq(restaurantMailOutbox.attempts, row.attempts),
+        eq(restaurantMailOutbox.status, "pending"),
+      ),
+    )
+    .returning({ id: restaurantMailOutbox.id });
+  return renewed.length > 0;
+}
+
 async function finish(
   row: OutboxRow,
   result: { status: "sent" | "skipped" | "failed" | "expired"; reason?: string | null; error?: string | null; recipients?: number },
@@ -462,6 +483,7 @@ export async function drainRestaurantMail(
       report.rows += rows.length;
       for (const row of rows) {
         try {
+          if (!(await stillMine(row, options.now ?? new Date()))) continue;
           await sendRow(row, send, now, report);
         } catch (err) {
           // The lease keeps the row for a later drain.

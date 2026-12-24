@@ -10,14 +10,12 @@ import { FOREIGN_IMAGE_MESSAGE } from "@/lib/own-image";
 import { apiError, isUniqueViolation, readJson, validationError } from "@/lib/api-errors";
 import { eventDateErrors, parseEventInstant } from "@/lib/event-rules";
 import { signupDeadlineError } from "@/lib/event-signup-deadline";
-import { sendEventCancelledEmail } from "@/lib/email/event-notices";
-import { guestLangOf } from "@/lib/guest-language";
+import { keepWaitingSignupMails, queueGuestMail, signupSnapshot } from "@/lib/events/mail/guest-queue";
 import { recordEvent, diff, touched } from "@/lib/events";
 import {
   eventNotFound,
   loadEvent,
   mailableAddress,
-  restaurantForMail,
   seatUsage,
   slugTaken,
 } from "../_lib/shared";
@@ -165,68 +163,45 @@ export async function DELETE(
   if (!event) return eventNotFound();
 
   const force = ["1", "true"].includes(request.nextUrl.searchParams.get("force") ?? "");
-  const ended = event.endsAt.getTime() <= Date.now();
-  const usage = ended ? { signups: 0, persons: 0 } : await seatUsage(event.id);
+  // The event is locked first, so nobody signs up between the count and the
+  // delete, and every guest whose sign-up goes has a mail that says so.
+  const result = await db.transaction(async (tx) => {
+    const mine = and(eq(events.id, event.id), eq(events.restaurantId, ctx.restaurantId));
+    const [row] = await tx.select().from(events).where(mine).for("update");
+    if (!row) return null;
+    const ended = row.endsAt.getTime() <= Date.now();
+    const usage = ended ? { signups: 0, persons: 0 } : await seatUsage(row.id, tx);
+    if (usage.signups > 0 && !force) return { refused: usage };
 
-  if (usage.signups > 0 && !force) {
-    return apiError("EVENT_HAS_SIGNUPS", {
-      signups: usage.signups,
-      persons: usage.persons,
-    });
-  }
-
-  // The guests to tell, read before the rows are gone.
-  const guests =
-    usage.signups > 0
-      ? await db
-          .select({
-            firstName: eventSignups.firstName,
-            lastName: eventSignups.lastName,
-            email: eventSignups.email,
-            partySize: eventSignups.partySize,
-            lang: eventSignups.lang,
-          })
-          .from(eventSignups)
-          .where(and(eq(eventSignups.eventId, event.id), sql`${eventSignups.status} != 'cancelled'`))
-      : [];
-  const persons = guests.reduce((sum, g) => sum + g.partySize, 0);
-
-  const [deleted] = await db
-    .delete(events)
-    .where(and(eq(events.id, event.id), eq(events.restaurantId, ctx.restaurantId)))
-    .returning();
-
-  if (!deleted) return eventNotFound();
-
-  let guestsNotified = 0;
-  if (guests.length > 0) {
-    const restaurant = await restaurantForMail(ctx.restaurantId);
+    const guests =
+      usage.signups > 0
+        ? await tx
+            .select()
+            .from(eventSignups)
+            .where(and(eq(eventSignups.eventId, row.id), sql`${eventSignups.status} != 'cancelled'`))
+        : [];
+    // The sign-ups are gone when a mail is sent, so each brings what it
+    // says; so does one that still waits about a sign-up cancelled before.
+    await keepWaitingSignupMails(tx, eq(eventSignups.eventId, row.id));
     const mailable = guests.filter((g) => mailableAddress(g.email));
-    // A few at a time: one connection to the mail server per message.
-    for (let i = 0; i < mailable.length; i += 5) {
-      const sent = await Promise.all(
-        mailable.slice(i, i + 5).map((g) =>
-          sendEventCancelledEmail({
-            to: g.email,
-            guestName: `${g.firstName} ${g.lastName}`.trim(),
-            restaurantName: restaurant?.name ?? "",
-            restaurantPhone: restaurant?.phone,
-            restaurantId: ctx.restaurantId,
-            restaurantEmail: restaurant?.email,
-            eventTitle: deleted.title,
-            eventStartsAt: deleted.startsAt,
-            eventEndsAt: deleted.endsAt,
-            partySize: g.partySize,
-            lang: guestLangOf(g, restaurant?.bookingLanguage),
-          }).catch((err) => {
-            console.error("event cancellation mail failed", err);
-            return false;
-          }),
-        ),
-      );
-      guestsNotified += sent.filter(Boolean).length;
+    for (const guest of mailable) {
+      await queueGuestMail(tx, {
+        kind: "event.cancelled",
+        restaurantId: ctx.restaurantId,
+        entityId: guest.id,
+        visit: row.startsAt,
+        payload: { snapshot: signupSnapshot(guest, row) },
+      });
     }
+    await tx.delete(events).where(mine);
+    return { deleted: row, guests, guestsNotified: mailable.length };
+  });
+  if (!result) return eventNotFound();
+  if (result.refused) {
+    return apiError("EVENT_HAS_SIGNUPS", { signups: result.refused.signups, persons: result.refused.persons });
   }
+  const { deleted, guests, guestsNotified } = result;
+  const persons = guests.reduce((sum, g) => sum + g.partySize, 0);
 
   await recordEvent(ctx, {
     action: "event.deleted",

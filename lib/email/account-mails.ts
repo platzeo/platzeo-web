@@ -8,7 +8,7 @@
  * the `send…` functions resolve to whether the mail went out.
  */
 import { escapeHtml as h } from "@/lib/security";
-import { sendMail } from "./transport";
+import { sendMail, type MailMessage } from "./transport";
 import {
   TEXT_MUTED,
   TEXT_PRIMARY,
@@ -266,13 +266,13 @@ export function guestFirstPasswordHtml(data: Omit<GuestFirstPasswordMail, "email
   );
 }
 
-export async function sendGuestFirstPasswordEmail(data: GuestFirstPasswordMail): Promise<boolean> {
-  return sendMail({
+export async function guestFirstPasswordMail(data: GuestFirstPasswordMail): Promise<MailMessage> {
+  return {
     to: data.email,
     subject: guestFirstPasswordSubject(data.lang),
     html: guestFirstPasswordHtml(data),
     fromName: "platzeo",
-  });
+  };
 }
 
 export type GuestPasswordChangedMail = {
@@ -338,13 +338,13 @@ export function guestPasswordChangedHtml(data: Omit<GuestPasswordChangedMail, "e
   );
 }
 
-export async function sendGuestPasswordChangedEmail(data: GuestPasswordChangedMail): Promise<boolean> {
-  return sendMail({
+export async function guestPasswordChangedMail(data: GuestPasswordChangedMail): Promise<MailMessage> {
+  return {
     to: data.email,
     subject: guestPasswordChangedSubject(data.lang),
     html: guestPasswordChangedHtml(data),
     fromName: "platzeo",
-  });
+  };
 }
 
 export type GuestAccountDeletedMail = {
@@ -407,11 +407,11 @@ export function guestAccountDeletedHtml(data: Omit<GuestAccountDeletedMail, "ema
   );
 }
 
-export async function sendGuestAccountDeletedEmail(data: GuestAccountDeletedMail): Promise<boolean> {
-  return sendMail({
+export async function guestAccountDeletedMail(data: GuestAccountDeletedMail): Promise<MailMessage> {
+  return {
     to: data.email,
     subject: guestAccountDeletedSubject(data.lang),
     html: guestAccountDeletedHtml(data),
     fromName: "platzeo",
-  });
+  };
 }

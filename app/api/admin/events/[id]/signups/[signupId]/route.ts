@@ -9,18 +9,13 @@ import { eventSignupUpdateSchema } from "@/lib/validations";
 import { apiError, isUuid, readJson, validationError } from "@/lib/api-errors";
 import { bookingLock } from "@/lib/availability";
 import { dateStrInTz } from "@/lib/dates";
-import { sendEventSignupCancelledByRestaurantEmail } from "@/lib/email/event-notices";
-import { eventTimeRange } from "@/lib/email/event-time";
-import { sendNotConfirmedEmail } from "@/lib/email/not-confirmed";
-import { guestLangOf } from "@/lib/guest-language";
+import { keepWaitingSignupMails, queueSignupMail } from "@/lib/events/mail/guest-queue";
 import { recordEvent, diff, touched, shortGuestName } from "@/lib/events";
 import {
   eventNotFound,
   loadEvent,
   mailableAddress,
-  restaurantForMail,
   seatUsage,
-  sendSignupConfirmation,
   signupNotFound,
 } from "../../../_lib/shared";
 
@@ -93,7 +88,7 @@ export async function PUT(
 
   const mine = and(eq(eventSignups.id, signupId), eq(eventSignups.eventId, event.id));
 
-  let result: { before: typeof eventSignups.$inferSelect; updated: typeof eventSignups.$inferSelect } | null;
+  let result: { updated: typeof eventSignups.$inferSelect; guestNotified: boolean } | null;
   try {
     result = await db.transaction(async (tx) => {
       await tx.execute(bookingLock(ctx.restaurantId, event.id, dateStrInTz(event.startsAt)));
@@ -132,7 +127,21 @@ export async function PUT(
         },
         tx,
       );
-      return { before, updated };
+
+      // Confirmed, cancelled, or a confirmation taken back (S2CE-1): the
+      // guest holds a mail that says otherwise and is told.
+      const mail =
+        before.status === updated.status || data.notifyGuest === false || !mailableAddress(updated.email)
+          ? null
+          : updated.status === "confirmed"
+            ? "signup.confirmed"
+            : updated.status === "cancelled"
+              ? "signup.removed"
+              : before.status === "confirmed"
+                ? "signup.unconfirmed"
+                : null;
+      if (mail) await queueSignupMail(tx, mail, ctx.restaurantId, event, updated);
+      return { updated, guestNotified: mail !== null };
     });
   } catch (err) {
     if (err instanceof EventFull) {
@@ -149,61 +158,7 @@ export async function PUT(
   }
 
   if (!result) return signupNotFound();
-  const { before, updated } = result;
-
-  let guestNotified = false;
-  const statusChanged = before.status !== updated.status;
-  if (statusChanged && data.notifyGuest !== false) {
-    if (updated.status === "confirmed") {
-      guestNotified = await sendSignupConfirmation(ctx.restaurantId, event, updated);
-    } else if (updated.status === "cancelled") {
-      const to = mailableAddress(updated.email);
-      if (to) {
-        const restaurant = await restaurantForMail(ctx.restaurantId);
-        guestNotified = await sendEventSignupCancelledByRestaurantEmail({
-          to,
-          guestName: `${updated.firstName} ${updated.lastName}`.trim(),
-          restaurantName: restaurant?.name ?? "",
-          restaurantPhone: restaurant?.phone,
-          restaurantId: ctx.restaurantId,
-          restaurantEmail: restaurant?.email,
-          eventTitle: event.title,
-          eventStartsAt: event.startsAt,
-          eventEndsAt: event.endsAt,
-          partySize: updated.partySize,
-          lang: guestLangOf(updated, restaurant?.bookingLanguage),
-        }).catch((err) => {
-          // The change stands; the answer says that no mail went out.
-          console.error("event signup status mail failed", err);
-          return false;
-        });
-      }
-    } else if (updated.status === "pending" && before.status === "confirmed") {
-      // A confirmation taken back (S2CE-1): the guest holds a mail that says
-      // the sign-up is confirmed. It left at once, so the guest is told that
-      // it does not hold yet.
-      const to = mailableAddress(updated.email);
-      if (to) {
-        const restaurant = await restaurantForMail(ctx.restaurantId);
-        guestNotified = await sendNotConfirmedEmail({
-          kind: "signup",
-          restaurantId: ctx.restaurantId,
-          to,
-          guestName: `${updated.firstName} ${updated.lastName}`.trim(),
-          restaurantName: restaurant?.name ?? "",
-          restaurantPhone: restaurant?.phone,
-          restaurantEmail: restaurant?.email,
-          title: event.title,
-          date: dateStrInTz(event.startsAt),
-          time: eventTimeRange(event.startsAt, event.endsAt),
-          partySize: updated.partySize,
-          lang: guestLangOf(updated, restaurant?.bookingLanguage),
-        });
-      }
-    }
-  }
-
-  return Response.json({ ...updated, guestNotified });
+  return Response.json({ ...result.updated, guestNotified: result.guestNotified });
 }
 
 export async function DELETE(
@@ -222,10 +177,13 @@ export async function DELETE(
   if (!event) return eventNotFound();
   if (!isUuid(signupId)) return signupNotFound();
 
-  const [deleted] = await db
-    .delete(eventSignups)
-    .where(and(eq(eventSignups.id, signupId), eq(eventSignups.eventId, event.id)))
-    .returning();
+  const mine = and(eq(eventSignups.id, signupId), eq(eventSignups.eventId, event.id));
+  const deleted = await db.transaction(async (tx) => {
+    // Cancelled a moment ago, and the mail about it still waits.
+    await keepWaitingSignupMails(tx, eq(eventSignups.id, signupId));
+    const [row] = await tx.delete(eventSignups).where(mine).returning();
+    return row;
+  });
 
   if (!deleted) return signupNotFound();
 

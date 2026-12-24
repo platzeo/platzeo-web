@@ -35,6 +35,7 @@ import {
   bookingVerifications,
   eventSignups,
   events,
+  guestMailOutbox,
   guests,
   loyaltyCards,
   loyaltyPrograms,
@@ -167,6 +168,25 @@ export async function anonymiseGuest(
         .returning({ id: eventSignups.id })
     : [];
   const signupIds = blanked.map((s) => s.id);
+
+  // ── Mails that wait to be sent ─────────────────────────────────
+  // Before the log below: a mail that is given up at this moment writes an
+  // entry with the guest's name, and this waits for it. The mail about a
+  // booking that is deleted has the name and the address in itself.
+  const mailed = [...reservationIds, ...cardIds, ...bookingIds, ...signupIds];
+  await tx.delete(guestMailOutbox).where(
+    and(
+      eq(guestMailOutbox.restaurantId, restaurantId),
+      eq(guestMailOutbox.status, "pending"),
+      or(
+        mailed.length > 0 ? inArray(guestMailOutbox.entityId, mailed) : undefined,
+        sql`${guestMailOutbox.payload} #>> '{snapshot,guestId}' = ${guest.id}`,
+        isPlaceholderEmail(guest.email)
+          ? undefined
+          : sql`lower(${guestMailOutbox.payload} #>> '{snapshot,email}') = ${guest.email.toLowerCase()}`,
+      ),
+    ),
+  );
 
   // ── Audit log ──────────────────────────────────────────────────
   // Entries about this guest name them ("A. Müller, 12.10. 19:00 Uhr").

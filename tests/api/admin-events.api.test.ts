@@ -13,6 +13,7 @@ import { login } from "../helpers/auth";
 import { addDaysStr, todayStr } from "@/lib/dates";
 import { db, resetDb, schema } from "../helpers/db";
 import { uniqueEmail } from "../helpers/env";
+import { guestMailSettled } from "../helpers/events";
 import { createOwnedRestaurant, type OwnedRestaurant } from "../helpers/fixtures";
 import { request, tenantRequest, type CookieJar } from "../helpers/http";
 import { expectNoMail, mailsTo, waitForMail } from "../helpers/mailpit";
@@ -425,6 +426,7 @@ describe("changing a sign-up", () => {
     const again = await request(url, { method: "PUT", jar: owner, json: { status: "pending", notes: "ruft an" } });
     expect(again.json<SignupBody>().guestNotified).toBe(false);
     await new Promise((resolve) => setTimeout(resolve, 1500));
+    await guestMailSettled();
     expect((await mailsTo(signup.email)).length).toBe(2);
   });
 

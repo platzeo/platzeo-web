@@ -112,6 +112,8 @@ export const ACTIONS = {
   "reservation.cancelled": a("reservations", "Reservierung storniert", "reservation"),
   "reservation.verified": a("reservations", "E-Mail-Adresse der Reservierung bestätigt", "reservation"),
   "reservation.expired": a("reservations", "Reservierung verfallen", "reservation"),
+  "reservation.mail_failed": a("reservations", "E-Mail an den Gast nicht zugestellt", "reservation"),
+  "reservation.mail_resent": a("reservations", "E-Mail an den Gast erneut gesendet", "reservation"),
 
   // Tables, areas, tags, floor plan
   "table.created": a("tables", "Tisch angelegt", "table"),
@@ -140,6 +142,7 @@ export const ACTIONS = {
   "event.signup.created": a("events", "Anmeldung eingegangen", "event"),
   "event.signup.updated": a("events", "Anmeldung geändert", "event"),
   "event.signup.deleted": a("events", "Anmeldung gelöscht", "event"),
+  "event.signup.mail_failed": a("events", "E-Mail zur Anmeldung nicht zugestellt", "event"),
 
   // Resources (activities)
   "resource.created": a("resources", "Aktivität angelegt", "resource"),
@@ -153,6 +156,7 @@ export const ACTIONS = {
   "resource.booking.updated": a("resources", "Buchung geändert", "resource"),
   "resource.booking.cancelled": a("resources", "Buchung storniert", "resource"),
   "resource.booking.deleted": a("resources", "Buchung gelöscht", "resource"),
+  "resource.booking.mail_failed": a("resources", "E-Mail zur Buchung nicht zugestellt", "resource"),
 
   // Loyalty
   "loyalty.program.updated": a("loyalty", "Treueprogramm geändert", "loyalty"),
@@ -163,6 +167,7 @@ export const ACTIONS = {
   "loyalty.card.signup": a("loyalty", "Treuekarte online angelegt", "loyalty"),
   "loyalty.card.updated": a("loyalty", "Treuekarte geändert", "loyalty"),
   "loyalty.card.deleted": a("loyalty", "Treuekarte gelöscht", "loyalty"),
+  "loyalty.card.mail_failed": a("loyalty", "E-Mail mit der Treuekarte nicht zugestellt", "loyalty"),
   "loyalty.stamped": a("loyalty", "Stempel oder Punkte gutgeschrieben", "loyalty"),
   "loyalty.redeemed": a("loyalty", "Belohnung eingelöst", "loyalty"),
   "loyalty.adjusted": a("loyalty", "Guthaben korrigiert", "loyalty"),

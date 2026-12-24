@@ -17,6 +17,8 @@
  *    platform actions): 24 months. No guest data, and disputes about access
  *    and subscriptions surface late.
  *  - Realtime events: 1 day. They only bridge a reconnect.
+ *  - Mail outboxes: 30 days. A mail's content is not kept, only that it went
+ *    out or did not.
  *  - Push outbox and deliveries: 7 days. They carry a guest name and are
  *    only read when somebody asks why a notification did not arrive.
  */
@@ -25,6 +27,7 @@ import { db } from "@/lib/db";
 import { auditLog, realtimeEvents } from "@/lib/db/schema";
 import { AREA_RETENTION, type AuditArea, type RetentionClass } from "./catalogue";
 import { pruneRestaurantMail } from "./mail/drain";
+import { pruneGuestMail } from "./mail/guest-drain";
 import { prunePush, PUSH_RETENTION_DAYS } from "./push/drain";
 
 export const RETENTION_DAYS: Record<RetentionClass, number> = {
@@ -51,6 +54,8 @@ export type PruneReport = {
   push: number;
   /** Rows of the mail outbox to restaurants, sent or given up, after 30 days. */
   restaurantMail: number;
+  /** The same for the mails to guests. What they said is emptied when they are sent. */
+  guestMail: number;
 };
 
 async function deleteCount(query: Promise<unknown>): Promise<number> {
@@ -96,5 +101,6 @@ export async function pruneEvents(now: Date = new Date()): Promise<PruneReport> 
   );
   const push = await prunePush(now);
   const restaurantMail = await pruneRestaurantMail(now);
-  return { auditGuest, auditSignin, auditBusiness, realtime, push, restaurantMail };
+  const guestMail = await pruneGuestMail(now);
+  return { auditGuest, auditSignin, auditBusiness, realtime, push, restaurantMail, guestMail };
 }

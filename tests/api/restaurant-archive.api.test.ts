@@ -20,7 +20,7 @@ import { forgetLogins, login } from "../helpers/auth";
 import { createOrg, createOrgRestaurant } from "../helpers/billing";
 import { db, resetDb, schema } from "../helpers/db";
 import { uniqueEmail, uniqueSlug } from "../helpers/env";
-import { CRON_SECRET, auditMark, auditSince } from "../helpers/events";
+import { CRON_SECRET, auditMark, auditSince, guestMailSettled } from "../helpers/events";
 import { createPlatformAdmin, createUser, type TestUser } from "../helpers/fixtures";
 import { request, tenantRequest, type CookieJar, type TestResponse } from "../helpers/http";
 import { mailLink, toTestUrl, waitForMail } from "../helpers/mailpit";
@@ -276,6 +276,7 @@ describe("an archived restaurant", () => {
       .where(eq(schema.reservations.id, reservationId));
     const cron = await request("/api/cron/reminders", { headers: { authorization: `Bearer ${CRON_SECRET}` } });
     expect(cron.status).toBe(200);
+    await guestMailSettled();
     const [reminded] = await db.select().from(schema.reservations).where(eq(schema.reservations.id, reservationId));
     expect(reminded.reminderSentAt).toBeInstanceOf(Date);
     expect(reminded.status).not.toBe("cancelled");

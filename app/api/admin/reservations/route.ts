@@ -5,7 +5,6 @@ import {
   guests,
   tables as tablesSchema,
   restaurants,
-  reservationManageTokens,
 } from "@/lib/db/schema";
 import { eq, and, or, sql, inArray, getTableColumns, gt, gte, lt, lte, desc } from "drizzle-orm";
 import { authorize, type RestaurantContext } from "@/lib/permissions/authorize";
@@ -51,8 +50,7 @@ import {
 import { matchesSearch, parseSearch } from "@/lib/search";
 import { isDateStr, todayStr } from "@/lib/dates";
 import { openRequestsWhere } from "@/lib/open-requests";
-import { appBaseUrl, generateSecureToken, hashToken } from "@/lib/security";
-import { sendBookingConfirmedEmail, sendBookingPendingEmail } from "@/lib/email";
+import { queueReservationMail } from "@/lib/events/mail/guest-queue";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -373,9 +371,6 @@ export async function POST(request: NextRequest) {
     end: slotStart + durationMinutes + bufferMinutes,
   };
 
-  // The manage link of the confirmation mail; only its hash is stored.
-  const manageToken = generateSecureToken(32);
-
   let created: {
     reservation: typeof reservations.$inferSelect;
     guest: typeof guests.$inferSelect;
@@ -594,13 +589,6 @@ export async function POST(request: NextRequest) {
         })
         .returning();
 
-      if (guestKind === "email") {
-        await tx.insert(reservationManageTokens).values({
-          reservationId: reservation.id,
-          token: hashToken(manageToken),
-        });
-      }
-
       // Counted like one that is set later, so taking it back adds up.
       if (status === "no_show") {
         await tx
@@ -613,6 +601,22 @@ export async function POST(request: NextRequest) {
       const tablesChanged = await syncTablesForReservation(tx, restaurantId, null, reservation);
 
       await recordReservationCreated(ctx, { reservation, guest }, tx);
+
+      // The guest hears about a reservation staff entered for them, the same
+      // way as about one they made online. Not for walk-ins, not without an
+      // address, and not when the caller opts out (`notifyGuest: false`).
+      if (
+        guestKind === "email" &&
+        source !== "walkin" &&
+        parsed.data.notifyGuest !== false &&
+        (reservation.status === "confirmed" || reservation.status === "pending")
+      ) {
+        await queueReservationMail(
+          tx,
+          reservation.status === "confirmed" ? "reservation.confirmed" : "reservation.received",
+          reservation,
+        );
+      }
 
       return { reservation, guest, isNewGuest: inserted, duplicate: false, tablesChanged };
     });
@@ -654,40 +658,6 @@ export async function POST(request: NextRequest) {
     event: "reservation.created",
     data: { reservation, guest },
   });
-
-  // The guest hears about a reservation staff entered for them, the same way
-  // as about one they made online. Not for walk-ins, not without an address,
-  // and not when the caller opts out (`notifyGuest: false`).
-  if (
-    guestKind === "email" &&
-    source !== "walkin" &&
-    parsed.data.notifyGuest !== false &&
-    (reservation.status === "confirmed" || reservation.status === "pending") &&
-    restaurantRow
-  ) {
-    const emailParams = {
-      guestEmail: guest.email,
-      guestFirstName: guest.firstName,
-      guestLastName: guest.lastName,
-      restaurantName: restaurantRow.name,
-      restaurantAddress: `${restaurantRow.address || ""}, ${restaurantRow.city || ""}`.replace(/^, |, $/g, ""),
-      restaurantPhone: restaurantRow.phone || "",
-      restaurantId,
-      restaurantEmail: restaurantRow.email,
-      date: reservation.date,
-      time: reservation.time,
-      partySize: reservation.partySize,
-      manageUrl: `${appBaseUrl()}/${restaurantRow.slug}/manage?token=${encodeURIComponent(manageToken)}`,
-      lang: restaurantRow.bookingLanguage,
-      occasion: reservation.occasion,
-      notes: reservation.notes,
-    };
-    if (reservation.status === "confirmed") {
-      sendBookingConfirmedEmail(emailParams);
-    } else {
-      sendBookingPendingEmail(emailParams);
-    }
-  }
 
   // Without `guests.read` the answer names the guest and nothing more, like
   // the lists do; the stored row carries contact data and notes.

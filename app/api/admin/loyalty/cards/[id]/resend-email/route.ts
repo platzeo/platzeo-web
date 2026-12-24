@@ -1,5 +1,7 @@
 import { authorize, notFound } from "@/lib/permissions/authorize";
-import { sendCardMail } from "@/lib/loyalty/card-mail";
+import { db } from "@/lib/db";
+import { isPlaceholderEmail } from "@/lib/guest-placeholder";
+import { queueCardMail } from "@/lib/loyalty/card-mail";
 import { isUuid } from "@/lib/loyalty/card-state";
 import { CARD_NOT_FOUND } from "@/lib/loyalty/messages";
 import { findCardById } from "@/lib/loyalty/staff-view";
@@ -13,23 +15,12 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
   const row = isUuid(id) ? await findCardById(ctx.restaurantId, id) : null;
   if (!row) return notFound(CARD_NOT_FOUND);
 
-  const result = await sendCardMail(row.card.id);
-  if (result.reason === "no_email") {
+  if (isPlaceholderEmail(row.guest.email)) {
     return Response.json(
       { error: "Für diesen Gast ist keine E-Mail-Adresse gespeichert.", code: "GUEST_HAS_NO_EMAIL" },
       { status: 400 },
     );
   }
-  if (!result.sent) {
-    return Response.json(
-      {
-        ok: false,
-        emailSent: false,
-        error: "Die E-Mail konnte nicht gesendet werden. Bitte versuchen Sie es später erneut.",
-        code: "MAIL_FAILED",
-      },
-      { status: 502 },
-    );
-  }
+  await queueCardMail(db, { id: row.card.id, restaurantId: ctx.restaurantId });
   return Response.json({ ok: true, emailSent: true });
 }

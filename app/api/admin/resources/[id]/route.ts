@@ -11,12 +11,11 @@ import { recordEvent, recordEvents, change, diff, touched, type Change } from "@
 import { hoursChanges } from "@/lib/events/hours";
 import { apiError, isUuid, readJson, validationError } from "@/lib/api-errors";
 import { dateStrInTz } from "@/lib/dates";
+import { activitySnapshot, keepWaitingActivityMails, queueActivityMail } from "@/lib/events/mail/guest-queue";
 import {
   bookingAuditLabel,
   comingBookingsOf,
   hasMailAddress,
-  loadRestaurantForMail,
-  sendBookingCancelledMail,
 } from "@/lib/resource-admin";
 import { loadHours, parseHours, replaceHours, type HoursInput } from "../_lib/hours";
 
@@ -274,40 +273,21 @@ export async function DELETE(
   if (!isUuid(id)) return apiError("NOT_FOUND", NOT_FOUND);
   const force = ["1", "true"].includes(request.nextUrl.searchParams.get("force") ?? "");
 
-  const [resource] = await db
-    .select({ id: resources.id, name: resources.name })
-    .from(resources)
-    .where(and(eq(resources.id, id), eq(resources.restaurantId, restaurantId)))
-    .limit(1);
-  if (!resource) return apiError("NOT_FOUND", NOT_FOUND);
+  // All of it or nothing: a guest whose booking is gone always has a mail
+  // that says so. The activity is locked first, so no booking comes in
+  // between the count and the delete.
+  const result = await db.transaction(async (tx) => {
+    const mine = and(eq(resources.id, id), eq(resources.restaurantId, restaurantId));
+    const [resource] = await tx.select({ id: resources.id, name: resources.name }).from(resources).where(mine).for("update");
+    if (!resource) return null;
+    const coming = await comingBookingsOf(restaurantId, id, tx);
+    if (coming.length > 0 && !force) return { deleted: false as const, coming };
 
-  const coming = await comingBookingsOf(restaurantId, id);
-  if (coming.length > 0 && !force) {
-    return apiError("RESOURCE_HAS_BOOKINGS", {
-      error:
-        coming.length === 1
-          ? "Für diese Aktivität gibt es noch eine kommende Buchung."
-          : `Für diese Aktivität gibt es noch ${coming.length} kommende Buchungen.`,
-      count: coming.length,
-      guestsWithEmail: coming.filter((c) => hasMailAddress(c.guest)).length,
-    });
-  }
-
-  // Cancel first, so the bookings that the delete takes along were
-  // cancelled on the record.
-  if (coming.length > 0) {
-    await db
-      .update(resourceBookings)
-      .set({ status: "cancelled", updatedAt: new Date() })
-      .where(
-        and(
-          eq(resourceBookings.restaurantId, restaurantId),
-          inArray(
-            resourceBookings.id,
-            coming.map((c) => c.booking.id),
-          ),
-        ),
-      );
+    // Cancelled first, so the bookings that the delete takes along were
+    // cancelled on the record. The mails bring what they say, because the
+    // bookings are gone when they are sent; so does one that still waits
+    // about a booking that was cancelled before.
+    await keepWaitingActivityMails(tx, eq(resourceBookings.resourceId, id));
     await recordEvents(
       ctx,
       coming.map((c) => ({
@@ -320,31 +300,36 @@ export async function DELETE(
         changes: change("status", c.booking.status, "cancelled"),
         realtime: { date: dateStrInTz(c.booking.startsAt) },
       })),
+      tx,
     );
-  }
-
-  const [deleted] = await db
-    .delete(resources)
-    .where(and(eq(resources.id, id), eq(resources.restaurantId, restaurantId)))
-    .returning();
-
-  if (!deleted) return apiError("NOT_FOUND", NOT_FOUND);
-
-  await recordEvent(ctx, {
-    action: "resource.deleted",
-    entity: { type: "resource", id: deleted.id, label: deleted.name },
-  });
-
-  // The mails go out after the delete went through, one per booking.
-  let guestsNotified = 0;
-  if (coming.length > 0) {
-    const restaurant = await loadRestaurantForMail(restaurantId);
-    if (restaurant) {
-      for (const c of coming) {
-        if (await sendBookingCancelledMail(restaurant, deleted.name, c.booking, c.guest)) guestsNotified++;
-      }
+    for (const c of coming) {
+      if (!hasMailAddress(c.guest)) continue;
+      await queueActivityMail(tx, "activity.removed", c.booking, {
+        declined: c.booking.status === "pending",
+        snapshot: activitySnapshot(c.guest, resource.name, c.booking),
+      });
     }
-  }
+    await tx.delete(resources).where(mine);
+    await recordEvent(
+      ctx,
+      { action: "resource.deleted", entity: { type: "resource", id: resource.id, label: resource.name } },
+      tx,
+    );
+    return { deleted: true as const, coming };
+  });
+  if (!result) return apiError("NOT_FOUND", NOT_FOUND);
 
-  return Response.json({ success: true, cancelledBookings: coming.length, guestsNotified });
+  const { coming } = result;
+  const guestsWithEmail = coming.filter((c) => hasMailAddress(c.guest)).length;
+  if (!result.deleted) {
+    return apiError("RESOURCE_HAS_BOOKINGS", {
+      error:
+        coming.length === 1
+          ? "Für diese Aktivität gibt es noch eine kommende Buchung."
+          : `Für diese Aktivität gibt es noch ${coming.length} kommende Buchungen.`,
+      count: coming.length,
+      guestsWithEmail,
+    });
+  }
+  return Response.json({ success: true, cancelledBookings: coming.length, guestsNotified: guestsWithEmail });
 }

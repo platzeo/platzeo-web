@@ -71,6 +71,7 @@ export const API_ERRORS = {
   INVALID_TABLE: { status: 400, error: "Dieser Tisch kann nicht gewählt werden." },
   TABLE_NOT_AVAILABLE: { status: 409, error: "Dieser Tisch ist zu dieser Zeit nicht frei." },
   RESERVATION_CHANGED: { status: 409, error: "Diese Reservierung wurde inzwischen geändert. Bitte prüfen Sie den neuen Stand." },
+  NO_MAIL_MISSING: { status: 409, error: "Für diese Reservierung fehlt keine E-Mail an den Gast." },
   TABLE_OCCUPIED: { status: 409, error: "An diesem Tisch sitzt noch eine Gruppe. Die Reservierung muss zuerst abgeschlossen werden." },
 
   // ── Team, roles, devices, API keys, staff app ─────────────────────

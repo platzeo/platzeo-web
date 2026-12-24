@@ -24,10 +24,17 @@ function createTransporter() {
     port: Number(process.env.SMTP_PORT || 587),
     secure: process.env.SMTP_SECURE === "true",
     auth: { user, pass },
+    // A mail server that does not answer must not hold a worker for longer
+    // than its claim on the outbox row lasts (lib/events/mail): the library
+    // would wait ten minutes, and a second worker would send the mail again.
+    dnsTimeout: 10_000,
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 20_000,
   });
 }
 
-interface SendMailOptions {
+export interface MailMessage {
   /** One address, or several that all get the same mail. */
   to: string | readonly string[];
   subject: string;
@@ -41,7 +48,27 @@ interface SendMailOptions {
   replyTo?: string | null;
   /** The text part. Derived from the HTML when left out. */
   text?: string;
+  /**
+   * The Message-ID header, `<…@…>`. The outbox gives every mail its own fixed
+   * one: when a process dies between the mail server's answer and the note
+   * that the mail is sent, it goes out again with the same id, and the
+   * receiving side recognises the copy.
+   */
+  messageId?: string;
 }
+
+/** How handing one mail to the mail server went. */
+export type Delivery =
+  | { ok: true }
+  | {
+      ok: false;
+      /** The server refused the recipient for good (5xx): trying again is no use. */
+      permanent: boolean;
+      /** No mail server to talk to: the next mail would fail the same way. */
+      unreachable: boolean;
+      /** For the outbox row and the log, without any address in it. */
+      error: string;
+    };
 
 /** Loose on purpose: this only keeps junk out of a header. */
 function isAddress(value: string | null | undefined): value is string {
@@ -64,25 +91,46 @@ function withoutAddresses(error: unknown): string {
   return text.replace(/[^\s<>"'(),;:]+@[^\s<>"'(),;:]+/g, "<address>");
 }
 
-export async function sendMail({
+/** Errors of the connection or the login, not of this one mail. */
+const UNREACHABLE = new Set(["ECONNECTION", "ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "ESOCKET", "EDNS", "ETLS", "EAUTH", "ENOAUTH"]);
+
+function failure(error: unknown): Exclude<Delivery, { ok: true }> {
+  const e = (error ?? {}) as { code?: unknown; responseCode?: unknown; command?: unknown };
+  const code = typeof e.responseCode === "number" ? e.responseCode : 0;
+  const recipientRefused =
+    e.code === "EENVELOPE" &&
+    ((e.command === "RCPT TO" && code >= 500 && code < 600) ||
+      // The library itself refuses an address no server would take.
+      (e.command === "API" && error instanceof Error && error.message.startsWith("Invalid recipient")));
+  return {
+    ok: false,
+    permanent: recipientRefused,
+    unreachable: typeof e.code === "string" && UNREACHABLE.has(e.code),
+    error: withoutAddresses(error).slice(0, 500),
+  };
+}
+
+/** Hands one mail to the mail server and says how it went. Never throws. */
+export async function deliverMail({
   to: recipients,
   subject,
   html,
   fromName,
   replyTo,
   text,
-}: SendMailOptions): Promise<boolean> {
+  messageId,
+}: MailMessage): Promise<Delivery> {
   // A guest without an e-mail address is stored with a placeholder
   // (lib/guest-placeholder.ts). Nothing is ever sent there.
   const list = (typeof recipients === "string" ? [recipients] : [...recipients]).filter(
     (address) => !!address && !isPlaceholderEmail(address),
   );
-  if (list.length === 0) return false;
+  if (list.length === 0) return { ok: false, permanent: true, unreachable: false, error: "no recipient" };
 
   const transporter = createTransporter();
   if (!transporter) {
     console.warn(`[email] Skipping a mail (${recipientCount(list)}) - SMTP not configured`);
-    return false;
+    return { ok: false, permanent: false, unreachable: true, error: "SMTP not configured" };
   }
 
   // As an object, so the mail library quotes the name: a restaurant called
@@ -99,11 +147,18 @@ export async function sendMail({
       // Every mail goes out as text and HTML (multipart/alternative).
       text: text ?? htmlToText(html),
       ...(isAddress(replyTo) ? { replyTo: replyTo.trim() } : {}),
+      ...(messageId ? { messageId } : {}),
     });
     console.log(`[email] Sent (${recipientCount(list)}) messageId:`, info.messageId);
-    return true;
+    return { ok: true };
   } catch (error) {
-    console.error(`[email] Failed to send (${recipientCount(list)}):`, withoutAddresses(error));
-    return false;
+    const result = failure(error);
+    console.error(`[email] Failed to send (${recipientCount(list)}):`, result.error);
+    return result;
   }
+}
+
+/** The same for a caller that only wants to know whether the server took it. */
+export async function sendMail(message: MailMessage): Promise<boolean> {
+  return (await deliverMail(message)).ok;
 }
