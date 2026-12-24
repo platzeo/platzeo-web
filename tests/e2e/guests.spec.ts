@@ -243,10 +243,10 @@ test("the drawer words visits in German, newest first, and has no caps headings 
   await expect(status).toHaveCSS("text-transform", "none");
   await expect(status).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 
-  // What a finger has to hit is at least 44 px high.
+  // What a finger has to hit is at least 44 px high; a box is hit through its label.
   const small = await d.locator("input, textarea, button").evaluateAll((list) =>
     list
-      .map((el) => ({ label: el.getAttribute("aria-label") || el.id || el.textContent || "", h: el.getBoundingClientRect().height }))
+      .map((el) => ({ label: el.getAttribute("aria-label") || el.id || el.textContent || "", h: (el.closest("label") ?? el).getBoundingClientRect().height }))
       .filter((c) => c.h > 0 && c.h < 43.5),
   );
   expect(small).toEqual([]);
