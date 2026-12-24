@@ -57,7 +57,7 @@ describe("who is in the directory", () => {
   it("shows a restaurant that wants to be found, with its free times and without a cookie", async () => {
     expect(await places(shown)).toEqual({ town: true, search: true, own: 200, sitemap: true, llms: true, times: 4 });
     const page = await request(`${TOWN}/${shown.slug}`);
-    expect(page.headers.get("set-cookie")).toBeNull();
+    expect(page.headers["set-cookie"]).toBeUndefined();
     expect(page.body).toMatch(new RegExp(`<link rel="canonical" href="http://${shown.slug}\\.localhost:\\d+/?"`));
   });
 
@@ -93,7 +93,7 @@ describe("who is in the directory", () => {
     try {
       const two = await request(TOWN);
       expect(two.status).toBe(307);
-      expect(two.headers.get("location")).toContain("/restaurants?suche=Hildesheim");
+      expect(two.headers.location).toContain("/restaurants?suche=Hildesheim");
     } finally {
       await set({ city: profile.city, address: profile.address });
     }

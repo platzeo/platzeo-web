@@ -54,13 +54,15 @@ const ENGLISH: Record<string, string> = {
   "© 2026 platzeo.de. Alle Rechte vorbehalten.": "© 2026 platzeo.de. All rights reserved.",
 };
 
-export function MarketingFooter({ lang = "de" }: { lang?: "de" | "en" }) {
+/** `lang` is given by the guests' pages, which load nothing ahead (see MarketingNav). */
+export function MarketingFooter({ lang }: { lang?: "de" | "en" }) {
+  const prefetch = lang ? false : undefined;
   const t = (text: string) => (lang === "en" ? (ENGLISH[text] ?? text) : text);
   return (
     <footer className="marketing-gutter bg-[var(--color-inverse-surface)] pb-7 pt-14 font-display text-base text-[var(--color-inverse-on-surface-muted)] lg:pt-[72px]">
       <div className="grid grid-cols-2 gap-x-5 gap-y-9 lg:grid-cols-3 lg:gap-x-8">
         <div className="col-span-2 flex flex-col items-start gap-3.5 lg:col-span-1 lg:gap-[18px]">
-          <Link href="/" aria-label={t("platzeo Startseite")} className="flex min-h-11 items-center">
+          <Link href="/" prefetch={prefetch} aria-label={t("platzeo Startseite")} className="flex min-h-11 items-center">
             <PlatzeoLogo className="h-9 w-auto brightness-0 invert lg:h-10" />
           </Link>
           <p className="max-w-[300px] leading-relaxed">
@@ -77,6 +79,7 @@ export function MarketingFooter({ lang = "de" }: { lang?: "de" | "en" }) {
               <Link
                 key={link.href}
                 href={link.href}
+                prefetch={prefetch}
                 className="flex min-h-11 items-center transition-colors hover:text-[var(--color-inverse-on-surface)]"
               >
                 {t(link.label)}
@@ -98,6 +101,7 @@ export function MarketingFooter({ lang = "de" }: { lang?: "de" | "en" }) {
             <Link
               key={link.href}
               href={link.href}
+              prefetch={prefetch}
               className="flex min-h-11 items-center transition-colors hover:text-[var(--color-inverse-on-surface)]"
             >
               {t(link.label)}

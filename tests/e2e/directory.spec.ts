@@ -29,6 +29,9 @@ test("a guest finds a free table in a town and lands in the booking form with it
 
   await expect(page.getByRole("heading", { name: "Trattoria Fontana" })).toBeVisible();
   await expectNoHorizontalOverflow(page);
+  // Nobody is recognised here: also what the page loads ahead sets no cookie.
+  await page.waitForLoadState("networkidle");
+  expect(await page.context().cookies()).toEqual([]);
   await page.getByRole("list", { name: "Freie Zeiten, Trattoria Fontana" }).getByRole("link", { name: "18:30" }).click();
 
   // The table is chosen already: straight on to the guest's name.

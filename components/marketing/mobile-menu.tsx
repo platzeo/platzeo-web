@@ -104,6 +104,7 @@ export function MobileMenu({
           <div className="marketing-gutter flex h-16 flex-shrink-0 items-center justify-between">
             <Link
               href="/"
+              prefetch={language ? false : undefined}
               aria-label="platzeo Startseite"
               onClick={() => setOpen(false)}
               className="flex min-h-11 items-center"
@@ -126,6 +127,7 @@ export function MobileMenu({
               <Link
                 key={item.href}
                 href={item.href}
+                prefetch={language ? false : undefined}
                 onClick={() => setOpen(false)}
                 className="py-3 text-2xl font-bold tracking-[-0.02em]"
               >

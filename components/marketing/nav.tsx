@@ -31,7 +31,9 @@ function guestNav(lang: GuestLang) {
  * section inside it. Everywhere else the nav is a sticky white bar.
  *
  * `guest` is the variant for guests: their links and the other language, no
- * trial and no login. It asks for no session, so those pages set no cookie.
+ * trial and no login. Those pages set no cookie: nothing asks for a session,
+ * and nothing is loaded ahead, because the site's other pages answer with
+ * the cookies of the login.
  */
 export function MarketingNav({
   overlay = false,
@@ -54,6 +56,7 @@ export function MarketingNav({
       <div className="marketing-gutter grid h-16 grid-cols-[1fr_auto] items-center gap-x-8 lg:h-20 lg:grid-cols-3">
         <Link
           href="/"
+          prefetch={guest ? false : undefined}
           aria-label="platzeo Startseite"
           className="flex min-h-11 items-center justify-self-start"
         >
@@ -66,6 +69,7 @@ export function MarketingNav({
               <Link
                 key={item.href}
                 href={item.href}
+                prefetch={guest ? false : undefined}
                 className="py-2.5 transition-opacity hover:opacity-75"
               >
                 {item.label}
