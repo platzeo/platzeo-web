@@ -129,6 +129,8 @@ describe("the reports", () => {
       .insert(schema.reservations)
       .values({ restaurantId: home.restaurant.id, guestId: guest.id, date: addDaysStr(todayStr(), 3), time: "19:00", partySize: 2, status: "confirmed" })
       .returning();
+    // A day ahead: the test server, on the real clock, leaves these rows alone.
+    const now = new Date(Date.now() + 86_400_000);
     const queue = (reason: string | null, expiresAt: Date) =>
       db.insert(schema.guestMailOutbox).values({
         restaurantId: home.restaurant.id,
@@ -136,14 +138,15 @@ describe("the reports", () => {
         entityId: reservation.id,
         dedupeKey: randomUUID(),
         reason,
+        nextAttemptAt: now,
         expiresAt,
       });
 
-    await queue(null, new Date(Date.now() + 3_600_000));
-    const refused = await drainGuestMail({ send: async () => ({ ok: false, permanent: true, unreachable: false, error: `no mailbox ${email}` }) });
+    await queue(null, new Date(now.getTime() + 3_600_000));
+    const refused = await drainGuestMail({ now, send: async () => ({ ok: false, permanent: true, unreachable: false, error: `no mailbox ${email}` }) });
     expect(refused.failed).toBe(1);
-    await queue("away", new Date(Date.now() - 1000));
-    expect((await drainGuestMail()).failed).toBe(1);
+    await queue("away", new Date(now.getTime() - 1000));
+    expect((await drainGuestMail({ now })).failed).toBe(1);
 
     const received = await tracker.waitFor((r) => r.tags.source === "mail");
     expect(received.tags).toEqual({ source: "mail", mail: "reservation.confirmed", restaurant_id: home.restaurant.id });
