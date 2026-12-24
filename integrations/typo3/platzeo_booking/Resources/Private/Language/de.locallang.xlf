@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2">
+    <file source-language="en" target-language="de" datatype="plaintext" original="messages">
+        <body>
+            <trans-unit id="title"><source>platzeo booking</source><target>platzeo Reservierung</target></trans-unit>
+            <trans-unit id="description"><source>The booking form of your restaurant</source><target>Das Reservierungsformular Ihres Restaurants</target></trans-unit>
+            <trans-unit id="restaurant"><source>Name of the restaurant at platzeo</source><target>Name des Restaurants bei platzeo</target></trans-unit>
+            <trans-unit id="restaurant.description"><source>The beginning of the address of your booking page: for https://alte-muehle.platzeo.de it is alte-muehle.</source><target>Der Anfang der Adresse Ihrer Buchungsseite: bei https://alte-muehle.platzeo.de ist es alte-muehle.</target></trans-unit>
+        </body>
+    </file>
+</xliff>
