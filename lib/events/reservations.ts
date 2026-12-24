@@ -26,6 +26,7 @@
 import { eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { guests, tables, type reservations } from "@/lib/db/schema";
+import { reservationTableIds } from "@/lib/table-state";
 import type { EventBy } from "./actor";
 import { change, diff, shortDate, shortGuestName, shortTime, type Change } from "./diff";
 import type { MailRequest } from "./mail/kinds";
@@ -57,17 +58,21 @@ async function guestOf(r: Reservation, given: GuestName | null | undefined, conn
   return row ?? null;
 }
 
+/** Every table of the reservation, "T1 + T2" for joined ones. */
 async function tableChange(
-  before: string | null,
-  after: string | null,
+  beforeRow: Reservation | null,
+  afterRow: Reservation,
   conn: Tx | typeof db,
 ): Promise<Change[]> {
-  if (before === after) return [];
-  const ids = [before, after].filter((id): id is string => !!id);
+  const before = reservationTableIds(beforeRow);
+  const after = reservationTableIds(afterRow);
+  if (before.length === after.length && before.every((id) => after.includes(id))) return [];
+  const ids = [...new Set([...before, ...after])];
   const rows = ids.length
     ? await conn.select({ id: tables.id, name: tables.name }).from(tables).where(inArray(tables.id, ids))
     : [];
-  const name = (id: string | null) => (id ? (rows.find((t) => t.id === id)?.name ?? "Tisch") : null);
+  const name = (list: string[]) =>
+    list.length ? list.map((id) => rows.find((t) => t.id === id)?.name ?? "Tisch").join(" + ") : null;
   return change("table", name(before), name(after));
 }
 
@@ -125,7 +130,7 @@ export async function recordReservationCreated(
         summary: input.awaitingVerification
           ? `Reservierung angelegt, E-Mail-Bestätigung steht aus: ${label}`
           : `Reservierung angelegt: ${label}`,
-        changes: [...change("status", null, r.status), ...(await tableChange(null, r.tableId, tx ?? db))],
+        changes: [...change("status", null, r.status), ...(await tableChange(null, r, tx ?? db))],
         push: input.awaitingVerification
           ? null
           : pushFor(r.status === "seated" ? "reservation.arrived" : "reservation.created", r, guest),
@@ -158,7 +163,7 @@ export async function recordReservationChanged(
     const conn = tx ?? db;
     const changes: Change[] = [
       ...diff(before, after, ["status", "date", "time", "partySize", "durationMinutes", "occasion"]),
-      ...(await tableChange(before.tableId, after.tableId, conn)),
+      ...(await tableChange(before, after, conn)),
       // Notes can hold allergies and the like: that they changed is recorded, not what they say.
       ...((before.notes ?? "") !== (after.notes ?? "") ? [{ field: "notes", from: null, to: "(geändert)" }] : []),
     ];

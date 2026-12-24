@@ -18,9 +18,9 @@
  *   *end* after 1440 and are compared unwrapped, so a 23:30 booking correctly
  *   collides with a 00:30 booking that was stored on the same date.
  * • A reservation is stored under one calendar date but can occupy its table
- *   on the next one (23:30 for two hours). Conflict checks therefore look at
- *   the reservations of the day before and the day after as well: load them
- *   for `adjacentDates(date)` and pass them through `relativeToDate`, which
+ *   on the next ones (23:30 for two hours). Conflict checks therefore look at
+ *   the reservations of the days around as well: load them
+ *   for `datesInReach(date)` and pass them through `relativeToDate`, which
  *   gives each row its `dayOffset`. `reservationInterval` adds that offset,
  *   so yesterday's 23:30 becomes -30..90 and tomorrow's 00:30 1470..1590.
  * • "Today", "day of week" and "minute of day" always come from lib/dates.ts
@@ -40,8 +40,11 @@ import {
   dateStrInTz,
   dayOfWeekStr,
   minuteOfDayInTz,
+  skippedMinutes,
   zonedDateTime,
 } from "@/lib/dates";
+import { BOOKING_RULE_BOUNDS, MAX_VISIT_MINUTES } from "@/lib/booking-fields";
+import { fittingCombinations, tableCombinations, type CombinableTable, type TableCombination } from "@/lib/table-combinations";
 import {
   bookingErrorMessage,
   type BookingErrorCode,
@@ -106,6 +109,17 @@ export function slotInstant(date: string, slotMinutes: number, tz?: string): Dat
   const dayOffset = Math.floor(slotMinutes / MINUTES_PER_DAY);
   const rem = slotMinutes - dayOffset * MINUTES_PER_DAY;
   return zonedDateTime(addDaysStr(date, dayOffset), minutesToTime(rem), tz);
+}
+
+/**
+ * Is there such a time on the clock? Not between 02:00 and 03:00 on the day
+ * the clocks go forward. `slotMinutes` may lie after midnight of `date`.
+ */
+export function slotExists(date: string, slotMinutes: number, tz?: string): boolean {
+  const dayOffset = Math.floor(slotMinutes / MINUTES_PER_DAY);
+  const skipped = skippedMinutes(addDaysStr(date, dayOffset), tz);
+  const minute = slotMinutes - dayOffset * MINUTES_PER_DAY;
+  return !skipped || minute < skipped.start || minute >= skipped.end;
 }
 
 // ─── Shifts ─────────────────────────────────────────────────────────
@@ -348,8 +362,8 @@ export type ResolvedSlot =
 
 /**
  * Full validation of a requested (date, time, partySize) against the
- * restaurant's booking rules. Does *not* look at tables or reservations —
- * use `findFreeTable` for that with the returned interval.
+ * restaurant's booking rules. Does *not* look at tables or reservations:
+ * use `findFreeTables` for that with the returned interval.
  */
 export function resolveBookableSlot<S extends ShiftLike>(
   restaurant: RestaurantBookingConfig,
@@ -384,7 +398,9 @@ export function resolveBookableSlot<S extends ShiftLike>(
   if (dayShifts.length === 0) return fail("closed");
 
   const slotMinutes = timeToMinutes(time);
-  if (slotMinutes < 0 || slotMinutes >= MINUTES_PER_DAY) return fail("outside_shift");
+  if (slotMinutes < 0 || slotMinutes >= MINUTES_PER_DAY || !slotExists(date, slotMinutes, tz)) {
+    return fail("outside_shift");
+  }
 
   const durationMinutes = turnoverMinutesFor(restaurant, partySize);
   const bufferMinutes = restaurant.bufferMinutes;
@@ -457,6 +473,32 @@ export function filterOnlineTables<T extends TableLike>(allTables: T[], allAreas
   });
 }
 
+/** What a party of one size can be given online, the best choice first. */
+export interface TableOptions<T extends TableLike> {
+  single: T[];
+  joined: TableCombination<T>[];
+}
+
+/**
+ * The tables and joined tables for a party, as a guest can get them online.
+ * Ask once per request and then for each party size: the combinations are
+ * worked out once. Only tables that are offered online themselves are
+ * joined, and only as staff set them up (lib/table-combinations.ts).
+ */
+export function onlineTableOptions<T extends TableLike & CombinableTable>(
+  allTables: T[],
+  allAreas: AreaLike[],
+): (partySize: number) => TableOptions<T> {
+  let combinations: TableCombination<T>[] | null = null;
+  return (partySize) => ({
+    single: filterOnlineBookableTables(allTables, allAreas, partySize),
+    joined: fittingCombinations(
+      (combinations ??= tableCombinations(filterOnlineTables(allTables, allAreas))),
+      partySize,
+    ),
+  });
+}
+
 // ─── Reservations ───────────────────────────────────────────────────
 
 export type ReservationLike = Pick<
@@ -475,18 +517,37 @@ export type ReservationLike = Pick<
 };
 
 /**
+ * How many days a visit can reach into, counted from its date. The latest
+ * start (23:59), the longest visit and the longest buffer together stay
+ * below three days, so a visit ends at most on the second day after.
+ */
+export const VISIT_REACH_DAYS = Math.floor(
+  (MINUTES_PER_DAY - 1 + MAX_VISIT_MINUTES + BOOKING_RULE_BOUNDS.bufferMinutes.max) / MINUTES_PER_DAY,
+);
+
+/**
  * The stored dates whose reservations can occupy a table during a slot of
- * `date`: the day before (a late party is still seated after midnight), the
- * day itself and the day after (a late slot of `date` runs into its morning).
+ * `date`: the days before (a late party is still seated after midnight), the
+ * day itself and the days after (a late slot of `date` runs into them).
+ * Read the reservations of all of them.
+ */
+export function datesInReach(date: string): string[] {
+  return Array.from({ length: 2 * VISIT_REACH_DAYS + 1 }, (_, i) => addDaysStr(date, i - VISIT_REACH_DAYS));
+}
+
+/**
+ * The days to lock (`bookingLock`, in this order) before a table is given
+ * away on `date`: the day and its neighbours. Two visits that can collide
+ * lie at most two days apart, so they always lock one day in common.
  */
 export function adjacentDates(date: string): [string, string, string] {
   return [addDaysStr(date, -1), date, addDaysStr(date, 1)];
 }
 
 /**
- * Reservations of `adjacentDates(date)` with their `dayOffset` relative to
- * `date`, ready for the conflict helpers below. Rows further away than one
- * day are dropped: no reservation lasts that long.
+ * Reservations of `datesInReach(date)` with their `dayOffset` relative to
+ * `date`, ready for the conflict helpers below. Rows further away are
+ * dropped: no reservation lasts that long.
  */
 export function relativeToDate<R extends { date: string }>(
   rows: readonly R[],
@@ -495,7 +556,7 @@ export function relativeToDate<R extends { date: string }>(
   const out: (R & { dayOffset: number })[] = [];
   for (const row of rows) {
     const dayOffset = daysBetween(date, row.date);
-    if (dayOffset < -1 || dayOffset > 1) continue;
+    if (Math.abs(dayOffset) > VISIT_REACH_DAYS) continue;
     out.push({ ...row, dayOffset });
   }
   return out;
@@ -625,8 +686,8 @@ export type TableBlockedCheck = (table: TableLike, slot: MinuteInterval) => bool
 
 /**
  * The first table (in the given order — pass them smallest-first) that is
- * free for `slot`. This is the single-table assignment used by the public
- * reserve endpoint; availability/slots use it with `!== null`.
+ * free for `slot`. Online bookings go through `findFreeTables`, which also
+ * joins tables.
  */
 export function findFreeTable<T extends TableLike>(
   candidateTables: T[],
@@ -645,6 +706,34 @@ export function findFreeTable<T extends TableLike>(
     return table;
   }
   return null;
+}
+
+/**
+ * The tables a party gets for `slot`: the smallest single one that is free,
+ * else the smallest free combination, else null. The reserve route books
+ * what this returns; slots and availability ask the same question, so a slot
+ * that is offered can be booked.
+ */
+export function findFreeTables<T extends TableLike>(
+  options: TableOptions<T>,
+  slot: MinuteInterval,
+  dayReservations: ReservationLike[],
+  eventBlocks: EventBlock[],
+  bufferMinutes: number,
+  alsoBlocked?: TableBlockedCheck,
+): T[] | null {
+  const firstFree = (tables: T[]) =>
+    findFreeTable(tables, slot, dayReservations, eventBlocks, bufferMinutes, null, alsoBlocked);
+  const single = firstFree(options.single);
+  if (single) return [single];
+  // A table is part of many combinations; its answer is the same in each.
+  const free = new Map<string, boolean>();
+  const isFree = (table: T) => {
+    let answer = free.get(table.id);
+    if (answer === undefined) free.set(table.id, (answer = firstFree([table]) !== null));
+    return answer;
+  };
+  return options.joined.find((c) => c.tables.every(isFree))?.tables ?? null;
 }
 
 /**
@@ -697,6 +786,8 @@ export function computeDaySlots(args: {
   date: string;
   partySize: number;
   tables: TableLike[];
+  /** Joined tables for this party, when no single one is free (`onlineTableOptions`). */
+  joined?: TableCombination<TableLike>[];
   /**
    * Reservations that can touch this day, with their `dayOffset`
    * (`relativeToDate`). Rows without an offset count as the same day.
@@ -705,7 +796,7 @@ export function computeDaySlots(args: {
   eventBlocks: EventBlock[];
   /**
    * Request mode for this party size: every online table of the restaurant.
-   * A slot without a single fitting table is still offered while these
+   * A slot without a fitting table is still offered while these
    * tables together have enough free seats (`freeOnlineSeats`).
    */
   requestTables?: TableLike[];
@@ -715,14 +806,18 @@ export function computeDaySlots(args: {
   tz?: string;
 }): DaySlot[] {
   const now = args.now ?? new Date();
+  const options: TableOptions<TableLike> = { single: args.tables, joined: args.joined ?? [] };
   const durationMinutes = turnoverMinutesFor(args.restaurant, args.partySize);
   const bufferMinutes = args.restaurant.bufferMinutes;
+  const skipped = skippedMinutes(args.date, args.tz);
   const seen = new Set<number>();
   const out: DaySlot[] = [];
 
   for (const shift of args.dayShifts) {
     for (const slotMinutes of generateSlotMinutes(shift, durationMinutes, args.restaurant.slotIntervalMinutes)) {
       if (seen.has(slotMinutes)) continue;
+      // No clock shows this time (see `slotExists`).
+      if (skipped && slotMinutes >= skipped.start && slotMinutes < skipped.end) continue;
       if (!slotMeetsMinAdvance(args.restaurant, args.date, slotMinutes, now, args.tz)) continue;
       seen.add(slotMinutes);
       const slot: MinuteInterval = {
@@ -733,8 +828,7 @@ export function computeDaySlots(args: {
         ? (table, s) => args.alsoBlocked!(table, s, args.date)
         : undefined;
       const available =
-        findFreeTable(args.tables, slot, args.reservations, args.eventBlocks, bufferMinutes, null, blocked) !==
-          null ||
+        findFreeTables(options, slot, args.reservations, args.eventBlocks, bufferMinutes, blocked) !== null ||
         (args.requestTables !== undefined &&
           freeOnlineSeats(args.requestTables, slot, args.reservations, args.eventBlocks, bufferMinutes, blocked) >=
             args.partySize);
@@ -799,14 +893,23 @@ export function resourceBlockConflicts(
   );
 }
 
-export function countResourceConflicts(
-  existing: TimeRange[],
-  candidate: TimeRange,
-  bufferMinutes: number,
-): number {
-  let n = 0;
-  for (const e of existing) if (resourceBookingConflicts(e, candidate, bufferMinutes)) n++;
-  return n;
+/**
+ * How many units are in use at the same time, at most, while `candidate`
+ * would run (each booking including its buffer). Two bookings one after the
+ * other need one unit, not two, so a third across both still fits when the
+ * activity has two.
+ */
+export function unitsInUse(existing: TimeRange[], candidate: TimeRange, bufferMinutes: number): number {
+  const during = existing.filter((e) => resourceBookingConflicts(e, candidate, bufferMinutes));
+  // The number only rises when a booking starts, or with the candidate.
+  const from = candidate.startsAt.getTime();
+  const moments = [from, ...during.map((e) => Math.max(from, e.startsAt.getTime()))];
+  const buf = bufferMinutes * 60_000;
+  return Math.max(
+    ...moments.map(
+      (at) => during.filter((e) => e.startsAt.getTime() <= at && at < e.endsAt.getTime() + buf).length,
+    ),
+  );
 }
 
 /** Opening window of a resource on one day, unwrapped minutes. */
@@ -886,11 +989,31 @@ export function checkResourceAdvance(
  *
  *   await tx.execute(bookingLock(restaurantId, date));
  *
- * Extra parts (event id, resource id …) narrow the lock.
+ * Extra parts (event id, resource id …) narrow the lock. For activities see
+ * `resourceLocks`.
  */
 export function bookingLock(...parts: string[]): SQL {
   const key = parts.join("/");
   return sql`select pg_advisory_xact_lock(hashtext(${key}::text))`;
+}
+
+/**
+ * The locks for a booking of an activity: one per calendar day it touches,
+ * buffer included, in the order of the calendar. Two bookings that collide
+ * have a moment in common and so a day, also when one starts before midnight
+ * and the other after.
+ */
+export function resourceLocks(
+  resource: { id: string; restaurantId: string; bufferMinutes: number },
+  booking: TimeRange,
+  tz?: string,
+): SQL[] {
+  const last = dateStrInTz(new Date(booking.endsAt.getTime() + resource.bufferMinutes * 60_000 - 1), tz);
+  const locks: SQL[] = [];
+  for (let day = dateStrInTz(booking.startsAt, tz); day <= last; day = addDaysStr(day, 1)) {
+    locks.push(bookingLock(resource.restaurantId, resource.id, day));
+  }
+  return locks;
 }
 
 /**

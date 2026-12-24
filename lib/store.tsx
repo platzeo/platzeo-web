@@ -76,10 +76,14 @@ export interface ReservationChanges {
   occasion?: string | null;
   status?: ReservationStatus;
   notifyGuest?: boolean;
+  /** The revision on the screen; the server refuses to overwrite a newer change of the same thing. */
+  revision?: number;
 }
 
 /** What the server says about a change: which mail the guest got, if any. */
 export type ReservationUpdateResult = {
+  /** The revision after the change. */
+  revision?: number;
   guestNotified?: "confirmed" | "declined" | "cancelled" | "changed" | "reopened" | "unconfirmed" | null;
 };
 
@@ -142,6 +146,7 @@ interface AdminStore {
   updateReservationStatus: (
     id: string,
     status: ReservationStatus,
+    revision?: number,
   ) => Promise<ReservationUpdateResult>;
   /** Change date, time, party size, table, notes or occasion. Resolves with the answer of the server. */
   updateReservation: (id: string, changes: ReservationChanges) => Promise<ReservationUpdateResult>;
@@ -262,6 +267,7 @@ function mapReservation(
     time: fmtTime(apiRes.time),
     partySize: apiRes.partySize,
     durationMinutes: apiRes.durationMinutes,
+    revision: apiRes.revision,
     tableId: apiRes.tableId || undefined,
     table: apiRes.table ? mapTable(apiRes.table, areaMap) : undefined,
     combinedTableIds: Array.isArray(apiRes.combinedTableIds) ? apiRes.combinedTableIds : [],
@@ -688,10 +694,10 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
 
   // ── Mutation: update reservation status ──────────────────────────
   const updateReservationStatus = useCallback(
-    async (id: string, newStatus: ReservationStatus) => {
-      const answer = await api.admin.updateReservation(id, { status: newStatus });
+    async (id: string, newStatus: ReservationStatus, revision?: number) => {
+      const answer = await api.admin.updateReservation(id, { status: newStatus, revision });
       await Promise.all([refetchReservations(), refetchTables()]);
-      const result: ReservationUpdateResult = { guestNotified: answer?.guestNotified ?? null };
+      const result: ReservationUpdateResult = { guestNotified: answer?.guestNotified ?? null, revision: answer?.revision };
       return result;
     },
     [refetchReservations, refetchTables],

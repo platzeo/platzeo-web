@@ -598,6 +598,13 @@ export const reservations = pgTable(
     declinedAt: timestamp("declined_at", { withTimezone: true }),
     seatedAt: timestamp("seated_at", { withTimezone: true }),
     completedAt: timestamp("completed_at", { withTimezone: true }),
+    /**
+     * How often the reservation was changed, and which revision last changed
+     * what (0074). A database trigger writes both on every update; code only
+     * reads them (lib/reservation-change.ts).
+     */
+    revision: integer("revision").notNull().default(1),
+    fieldRevisions: jsonb("field_revisions").$type<Partial<Record<string, number>>>().notNull().default({}),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

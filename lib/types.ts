@@ -208,6 +208,8 @@ export interface Reservation {
   table?: Table;
   /** Every table of a combination (the first is `tableId`); empty for one table. */
   combinedTableIds: string[];
+  /** Counts the changes; sent back with a change so nobody overwrites another's (lib/reservation-revision.ts). */
+  revision?: number;
   status: ReservationStatus;
   /** With `cancelled`: a request the restaurant declined, shown as "Abgelehnt". */
   declined?: boolean;

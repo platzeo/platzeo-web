@@ -12,11 +12,12 @@ import {
 import { eq, and, gte, lte, inArray } from "drizzle-orm";
 import { addDaysStr, zonedMidnight } from "@/lib/dates";
 import {
-  adjacentDates,
+  VISIT_REACH_DAYS,
+  datesInReach,
   bookableDateRange,
   computeDaySlots,
   eventBlocksForDate,
-  filterOnlineBookableTables,
+  onlineTableOptions,
   filterOnlineTables,
   getShiftsForDate,
   isRequestMode,
@@ -126,13 +127,14 @@ export async function GET(
     db.select().from(tables).where(eq(tables.restaurantId, restaurant.id)),
     db.select().from(areas).where(eq(areas.restaurantId, restaurant.id)),
   ]);
-  const availableTables = filterOnlineBookableTables(allTables, allAreas, partySize);
+  const optionsFor = onlineTableOptions(allTables, allAreas);
+  const { single, joined } = optionsFor(partySize);
   // A request of a large party needs seats, not one table: every online
   // table counts (the booking page and the reserve route do the same).
   const onlineTables = filterOnlineTables(allTables, allAreas);
   const requestTablesFor = (size: number) => (isRequestMode(restaurant, size) ? onlineTables : undefined);
   const onlineSeats = onlineTables.reduce((sum, t) => sum + t.maxCapacity, 0);
-  if (availableTables.length === 0 && !(requestTablesFor(partySize) && onlineSeats >= partySize)) {
+  if (single.length + joined.length === 0 && !(requestTablesFor(partySize) && onlineSeats >= partySize)) {
     return answer([], true);
   }
   // This party's booking is a request the restaurant has to confirm.
@@ -149,8 +151,8 @@ export async function GET(
       .where(
         and(
           eq(reservations.restaurantId, restaurant.id),
-          gte(reservations.date, addDaysStr(today, -1)),
-          lte(reservations.date, addDaysStr(lastDay, 1)),
+          gte(reservations.date, addDaysStr(today, -VISIT_REACH_DAYS)),
+          lte(reservations.date, addDaysStr(lastDay, VISIT_REACH_DAYS)),
           inArray(reservations.status, [...HOLDING_STATUSES]),
         ),
       ),
@@ -192,7 +194,7 @@ export async function GET(
     if (dayShifts.length === 0) continue;
 
     const dayReservations = relativeToDate(
-      adjacentDates(date).flatMap((d) => byDate.get(d) ?? []),
+      datesInReach(date).flatMap((d) => byDate.get(d) ?? []),
       date,
     );
     const eventBlocks = eventBlocksForDate(blockingEvents, date);
@@ -212,13 +214,15 @@ export async function GET(
     const freeTimes = (size: number): Set<string> => {
       let free = freeBySize.get(size);
       if (!free) {
+        const options = optionsFor(size);
         free = new Set(
           computeDaySlots({
             restaurant,
             dayShifts,
             date,
             partySize: size,
-            tables: size === partySize ? availableTables : filterOnlineBookableTables(allTables, allAreas, size),
+            tables: options.single,
+            joined: options.joined,
             reservations: dayReservations,
             eventBlocks,
             requestTables: requestTablesFor(size),
@@ -248,7 +252,8 @@ export async function GET(
       dayShifts,
       date,
       partySize,
-      tables: availableTables,
+      tables: single,
+      joined,
       reservations: dayReservations,
       eventBlocks,
       requestTables: requestTablesFor(partySize),

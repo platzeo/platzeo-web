@@ -105,35 +105,3 @@ export async function seatedAtTable(
       ),
     );
 }
-
-/**
- * Staff set a table free by hand: whoever was seated there has left. The
- * seated reservations at the table are completed and the other tables of a
- * combination are freed with it. Returns each reservation before and after,
- * for the audit entry and the webhooks.
- */
-export async function completeSeatedAtTable(
-  conn: Conn,
-  restaurantId: string,
-  tableId: string,
-): Promise<Array<{ before: Reservation; after: Reservation }>> {
-  const seated = await seatedAtTable(conn, restaurantId, tableId);
-  const done: Array<{ before: Reservation; after: Reservation }> = [];
-  for (const before of seated) {
-    const [after] = await conn
-      .update(reservations)
-      .set({ status: "completed", completedAt: new Date(), updatedAt: new Date() })
-      .where(
-        and(
-          eq(reservations.id, before.id),
-          eq(reservations.restaurantId, restaurantId),
-          eq(reservations.status, "seated"),
-        ),
-      )
-      .returning();
-    if (!after) continue;
-    await syncTablesForReservation(conn, restaurantId, before, after);
-    done.push({ before, after });
-  }
-  return done;
-}

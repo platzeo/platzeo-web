@@ -10,13 +10,14 @@ import { and, eq, gt, lt, sql } from "drizzle-orm";
 import { addDaysStr, isDateStr, todayStr, zonedMidnight } from "@/lib/dates";
 import {
   MINUTES_PER_DAY,
-  bufferedOverlap,
   checkResourceAdvance,
-  instantToMinutes,
   minutesToTime,
+  resourceBlockConflicts,
   resourceStartMinutes,
   restaurantIsLive,
+  slotExists,
   slotInstant,
+  unitsInUse,
 } from "@/lib/availability";
 import { loadResourceDay } from "@/lib/resource-hours";
 import { isOfferedDuration } from "@/lib/resource-slots";
@@ -200,17 +201,6 @@ export async function GET(
       ),
     );
 
-  // Convert to unwrapped minutes relative to local midnight of `date`.
-  type Busy = { start: number; end: number };
-  const bookingBusy: Busy[] = existingBookings.map((b) => ({
-    start: instantToMinutes(b.startsAt, date),
-    end: instantToMinutes(b.endsAt, date),
-  }));
-  const blockBusy: Busy[] = blocks.map((b) => ({
-    start: instantToMinutes(b.startsAt, date),
-    end: instantToMinutes(b.endsAt, date),
-  }));
-
   const quantity = Math.max(1, resource.quantity);
   const buffer = resource.bufferMinutes;
 
@@ -224,6 +214,8 @@ export async function GET(
   // A booking must end within a window and start on the grid; after 24:00
   // only for the booking page (see `pastMidnight` above).
   for (const m of resourceStartMinutes(windows, duration, resource.slotIntervalMinutes, pastMidnight)) {
+    // No clock shows 02:30 on the night the clocks go forward.
+    if (!slotExists(date, m)) continue;
     const instant = slotInstant(date, m);
     // Skip slots inside the minimum advance window
     if (instant.getTime() < earliestStartMs) continue;
@@ -231,22 +223,14 @@ export async function GET(
     // beyond the booking window: the book route would refuse it.
     if (m >= MINUTES_PER_DAY && checkResourceAdvance(resource, instant, now)) continue;
 
-    const start = m;
-    const end = m + duration;
-    // Same semantics as resources/book: buffer after both bookings for
-    // booking-vs-booking, buffer only on the new booking against blocks.
-    const blocked = blockBusy.some((b) =>
-      bufferedOverlap(start, end, b.start, b.end, buffer, 0),
-    );
-    const overlapping = bookingBusy.reduce(
-      (n, b) => (bufferedOverlap(start, end, b.start, b.end, buffer, buffer) ? n + 1 : n),
-      0,
-    );
-    const closedForEvent = inHouseBlock(houseBlocks, instant, new Date(instant.getTime() + duration * 60_000));
+    // The same questions as resources/book, about the same instants.
+    const candidate = { startsAt: instant, endsAt: new Date(instant.getTime() + duration * 60_000) };
+    const blocked = blocks.some((b) => resourceBlockConflicts(b, candidate, buffer));
+    const closedForEvent = inHouseBlock(houseBlocks, candidate.startsAt, candidate.endsAt);
     if (closedForEvent) eventBlocked = true;
     slots.push({
       time: minutesToTime(m % MINUTES_PER_DAY),
-      available: !closedForEvent && !blocked && overlapping < quantity,
+      available: !closedForEvent && !blocked && unitsInUse(existingBookings, candidate, buffer) < quantity,
       startsAt: instant.toISOString(),
       ...(m >= MINUTES_PER_DAY ? { nextDay: true as const } : {}),
     });

@@ -52,7 +52,6 @@ import {
   restaurants,
 } from "@/lib/db/schema";
 import { ARCHIVED_STATUS } from "@/lib/billing/gate";
-import { releaseReservationQuota } from "@/lib/billing/quota";
 import { addDaysStr, dateStrInTz, timeStrInTz, zonedDateTime } from "@/lib/dates";
 import {
   sendBookingExpiredEmail,
@@ -60,9 +59,10 @@ import {
   sendBookingUnansweredEmail,
   type SendReservationEmailParams,
 } from "@/lib/email";
-import { recordEvent, recordReservationChanged } from "@/lib/events";
+import { recordEvent } from "@/lib/events";
 import { isPlaceholderEmail } from "@/lib/guest-placeholder";
 import { guestLangOf, withGuestLang } from "@/lib/guest-language";
+import { awaitsVerification, changeReservation } from "@/lib/reservation-change";
 import { restaurantOrigin } from "@/lib/restaurant-url";
 import { appBaseUrl, generateSecureToken, hashToken } from "@/lib/security";
 import { dispatchWebhook } from "@/lib/webhooks";
@@ -210,7 +210,7 @@ const visitAt = (r: { date: string; time: string }) => zonedDateTime(r.date, r.t
 
 export async function cancelExpiredVerifications(now: Date = new Date()): Promise<{ cancelled: number; notified: number }> {
   const expired = await db
-    .select({ reservationId: bookingVerifications.reservationId })
+    .select({ reservationId: reservations.id, restaurantId: reservations.restaurantId })
     .from(bookingVerifications)
     .innerJoin(reservations, eq(bookingVerifications.reservationId, reservations.id))
     .where(
@@ -222,27 +222,24 @@ export async function cancelExpiredVerifications(now: Date = new Date()): Promis
     );
   if (expired.length === 0) return { cancelled: 0, notified: 0 };
 
-  // Cancel and give the quota units back in one transaction (decision B4).
-  const cancelledRows = await db.transaction(async (tx) => {
-    const rows = await tx
-      .update(reservations)
-      .set({ status: "cancelled", updatedAt: now })
-      .where(
-        and(
-          inArray(
-            reservations.id,
-            expired.map((e) => e.reservationId),
-          ),
-          eq(reservations.status, "pending"),
-        ),
-      )
-      .returning();
-    for (const row of rows) await releaseReservationQuota(tx, row.id, { now });
-    for (const row of rows) {
-      await recordReservationChanged({ system: "cron" }, { before: { ...row, status: "pending" }, after: row, expired: true }, tx);
+  const cancelledRows: (typeof reservations.$inferSelect)[] = [];
+  for (const { reservationId, restaurantId } of expired) {
+    try {
+      const change = await changeReservation({
+        restaurantId,
+        id: reservationId,
+        by: { system: "cron" },
+        now,
+        record: { expired: true },
+        // The guest may have used the link this very moment.
+        patch: async (current, tx) =>
+          current.status === "pending" && (await awaitsVerification(tx, reservationId)) ? { status: "cancelled" } : null,
+      });
+      if (change.ok) cancelledRows.push(change.after);
+    } catch (err) {
+      console.error("[cron/reminders] could not cancel an unconfirmed booking", { reservationId, err });
     }
-    return rows;
-  });
+  }
 
   for (const reservation of cancelledRows) {
     try {

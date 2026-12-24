@@ -1,6 +1,7 @@
 import {
   BOOKING_FIELD_LIMITS,
   BOOKING_RULE_BOUNDS,
+  MAX_VISIT_MINUTES,
   BOOKING_TEXT_LIMITS,
   boundedRule,
   boundedText,
@@ -161,8 +162,8 @@ export const adminReservationApiSchema = z.object({
   tableId: z.string().optional(),
   combinedTableIds: z.array(z.string()).optional(),
   requiredTagIds: z.array(z.string().uuid()).optional(),
-  durationMinutes: z.number().int().positive().optional(),
-  bufferMinutes: z.number().int().min(0).optional(),
+  durationMinutes: z.number().int().positive().max(MAX_VISIT_MINUTES).optional(),
+  bufferMinutes: boundedRule("bufferMinutes").optional(),
   status: z.enum(["pending", "confirmed", "seated", "completed", "cancelled", "no_show"]).optional(),
   occasion: z.string().optional(),
   notes: z.string().optional(),

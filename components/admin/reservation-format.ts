@@ -103,3 +103,29 @@ export function tableNames(
   if (names.length === 0 && reservation.table?.name) return reservation.table.name;
   return names.join(" + ");
 }
+
+/**
+ * What is different between two states of a reservation, one line each:
+ * "Uhrzeit: 19:00 → 20:00". For staff whose change met somebody else's.
+ */
+export function reservationDifferences(
+  before: Reservation,
+  after: Reservation,
+  tables: Pick<Table, "id" | "name">[],
+): string[] {
+  const lines: string[] = [];
+  const compare = (label: string, from: string, to: string) => {
+    if (from !== to) lines.push(`${label}: ${from} → ${to}`);
+  };
+  const status = (r: Reservation) => (r.declined ? "Abgelehnt" : STATUS_LABELS[r.status]);
+  compare("Status", status(before), status(after));
+  compare("Datum", germanDate(before.date), germanDate(after.date));
+  compare("Uhrzeit", before.time, after.time);
+  compare("Personen", String(before.partySize), String(after.partySize));
+  compare("Dauer", `${before.durationMinutes} Min.`, `${after.durationMinutes} Min.`);
+  compare("Tisch", tableNames(before, tables) || "keiner", tableNames(after, tables) || "keiner");
+  compare("Anlass", before.occasion || "keiner", after.occasion || "keiner");
+  // Notes can be long: the field shows them.
+  if ((before.notes ?? "") !== (after.notes ?? "")) lines.push("Notizen geändert");
+  return lines;
+}

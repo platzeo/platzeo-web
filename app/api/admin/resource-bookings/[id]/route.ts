@@ -6,7 +6,7 @@ import { and, eq } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import { recordEvent, diff, touched } from "@/lib/events";
 import { apiError, isUuid, readJson, validationError } from "@/lib/api-errors";
-import { bookingLock } from "@/lib/availability";
+import { resourceLocks } from "@/lib/availability";
 import { dateStrInTz, timeStrInTz } from "@/lib/dates";
 import { guestLangOf } from "@/lib/guest-language";
 import { sendNotConfirmedEmail } from "@/lib/email/not-confirmed";
@@ -89,7 +89,7 @@ export async function PATCH(
 
   const found = await loadBooking(id, restaurantId);
   if (!found) return apiError("NOT_FOUND", NOT_FOUND);
-  const { booking: before, resource, guest } = found;
+  const { resource, guest } = found;
 
   if (data.partySize !== undefined && resource && data.partySize > resource.maxPartySize) {
     return validationError({
@@ -102,24 +102,33 @@ export async function PATCH(
   if (data.status !== undefined) updates.status = data.status;
   if (data.partySize !== undefined) updates.partySize = data.partySize;
 
-  // A booking that held no unit (cancelled, not shown up) takes one again.
-  const takesUnitAgain =
-    data.status !== undefined && HOLDS_A_UNIT.has(data.status) && !HOLDS_A_UNIT.has(before.status);
-
   class Full extends Error {}
-  let updated: Booking | undefined;
+  let result: { before: Booking; updated: Booking; takesUnitAgain: boolean } | null;
   try {
-    updated = await db.transaction(async (tx) => {
-      if (takesUnitAgain && resource) {
-        await tx.execute(bookingLock(restaurantId, resource.id, dateStrInTz(before.startsAt)));
-        if (!data.force && (await noUnitFree(tx, resource, before, before.id))) throw new Full();
+    result = await db.transaction(async (tx) => {
+      // Who takes a unit waits for the others who do, then reads the booking
+      // again: the guest may have cancelled it a moment ago.
+      if (data.status !== undefined && HOLDS_A_UNIT.has(data.status) && resource) {
+        for (const lock of resourceLocks(resource, found.booking)) await tx.execute(lock);
       }
-      const [row] = await tx
+      const [before] = await tx
+        .select()
+        .from(resourceBookings)
+        .where(and(eq(resourceBookings.id, id), eq(resourceBookings.restaurantId, restaurantId)))
+        .for("update");
+      if (!before) return null;
+      // A booking that held no unit (cancelled, not shown up) takes one again.
+      const takesUnitAgain =
+        data.status !== undefined && HOLDS_A_UNIT.has(data.status) && !HOLDS_A_UNIT.has(before.status);
+      if (takesUnitAgain && resource && !data.force && (await noUnitFree(tx, resource, before, before.id))) {
+        throw new Full();
+      }
+      const [updated] = await tx
         .update(resourceBookings)
         .set(updates)
         .where(and(eq(resourceBookings.id, id), eq(resourceBookings.restaurantId, restaurantId)))
         .returning();
-      return row;
+      return { before, updated, takesUnitAgain };
     });
   } catch (err) {
     if (err instanceof Full) {
@@ -131,7 +140,8 @@ export async function PATCH(
     console.error("updating a resource booking failed", err);
     return apiError("INTERNAL_ERROR");
   }
-  if (!updated) return apiError("NOT_FOUND", NOT_FOUND);
+  if (!result) return apiError("NOT_FOUND", NOT_FOUND);
+  const { before, updated, takesUnitAgain } = result;
 
   // Notes can hold personal data: that they changed is recorded, not what they say.
   const changes = [

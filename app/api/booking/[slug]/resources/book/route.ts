@@ -20,9 +20,9 @@ import { sendResourceBookingConfirmedEmail } from "@/lib/email";
 import { dateStrInTz, timeStrInTz } from "@/lib/dates";
 import {
   BookingConflictError,
-  bookingLock,
+  resourceLocks,
   checkResourceAdvance,
-  countResourceConflicts,
+  unitsInUse,
   resourceBlockConflicts,
   restaurantIsLive,
 } from "@/lib/availability";
@@ -259,11 +259,9 @@ export async function POST(
 
   try {
     created = await db.transaction(async (tx) => {
-      // Serialise bookings per resource + day so the unit count below and
-      // the insert are atomic.
-      await tx.execute(
-        bookingLock(restaurant.id, resource.id, dateStrInTz(startsAt)),
-      );
+      // Serialise bookings of this activity on the days it touches so the
+      // unit count below and the insert are atomic.
+      for (const lock of resourceLocks(resource, candidate)) await tx.execute(lock);
 
       // Candidate rows from a slightly wider window; the exact overlap
       // semantics (buffer after both bookings, strict comparison) live in
@@ -284,7 +282,7 @@ export async function POST(
             gt(resourceBookings.endsAt, overlapWindowStart),
           ),
         );
-      if (countResourceConflicts(nearbyBookings, candidate, resource.bufferMinutes) >= quantity) {
+      if (unitsInUse(nearbyBookings, candidate, resource.bufferMinutes) >= quantity) {
         throw BookingConflictError.code("RESOURCE_SLOT_TAKEN", lang);
       }
 

@@ -1,0 +1,493 @@
+/**
+ * The one way a reservation changes.
+ *
+ * The admin, the staff app, the MCP tools, the floor plan, the guest's
+ * manage link, the e-mail confirmation, the cron and the archive all come
+ * through `changeReservation`. In one transaction it
+ *
+ *  1. takes the locks the change needs,
+ *  2. reads the row again and keeps it locked until the end,
+ *  3. asks the caller for the change to that row (`patch`),
+ *  4. checks the state this leads to: whether the caller saw what somebody
+ *     else changed meanwhile, whether the status may follow, whether the
+ *     tables are free,
+ *  5. writes it, with everything that follows from it: the unit of the
+ *     plan, the no-show count, the status of the tables, the reminder and
+ *     the entry in the activity log.
+ *
+ * Nothing is ever decided on a row that was read before the locks. The
+ * revision counts by itself (trigger of migration 0074).
+ *
+ * The locks, always in this order:
+ *  - the day of the slot and its two neighbours (`bookingLock`), in the
+ *    order of the calendar, as every route that creates a reservation. Only
+ *    when tables are claimed: letting go of one cannot collide.
+ *  - the floor (`floorLock`), when a seated party is involved. Who sits
+ *    where is one question for all days: a party of yesterday may still be
+ *    at the table.
+ *  - the guest, when their no-show count changes: creating a reservation and
+ *    deleting a guest lock the guest before the reservations too.
+ *  - the reservation itself, then the plan's counter and the tables.
+ */
+import { and, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { db } from "@/lib/db";
+import { bookingVerifications, guests, reservations, restaurants, tables } from "@/lib/db/schema";
+import { adjacentDates, bookingLock, datesInReach, relativeToDate, timeToMinutes } from "@/lib/availability";
+import { releaseReservationQuota, restoreReservationQuota } from "@/lib/billing/quota";
+import { recordReservationChanged, type EventBy, type Tx } from "@/lib/events";
+import { cancelledRequestEnding, type CancelledRequestEnding } from "@/lib/reservation-declined";
+import { statusMoments } from "@/lib/reservation-moments";
+import { changedSince, isStale, type ReservationField } from "@/lib/reservation-revision";
+import { canChangeStatus } from "@/lib/reservation-status";
+import { blockingParty, notFreeToSit, seatedParties, seatedPartyMessage, type SeatedParty } from "@/lib/seated-party";
+import { HOLDING_STATUSES, holdsTable, reservationTableIds, rightNow, tableBlock, tableBlockMessage } from "@/lib/table-state";
+import { seatedAtTable, syncTablesForReservation } from "@/lib/table-sync";
+
+export type Reservation = typeof reservations.$inferSelect;
+
+/** What a caller may change. Everything else follows from it. */
+export type ReservationPatch = Partial<
+  Pick<
+    Reservation,
+    | "status"
+    | "date"
+    | "time"
+    | "partySize"
+    | "durationMinutes"
+    | "tableId"
+    | "combinedTableIds"
+    | "notes"
+    | "occasion"
+    | "seatedAt"
+    | "completedAt"
+    | "declinedAt"
+  >
+>;
+
+export type ReservationChangeInput = {
+  restaurantId: string;
+  id: string;
+  /** Who changes it, for the activity log. */
+  by: EventBy;
+  /**
+   * The change to the row as it is now, or null when it does not apply to
+   * it any more. Called again on the locked row, so it only computes.
+   */
+  patch: (current: Reservation, tx: Tx) => ReservationPatch | null | Promise<ReservationPatch | null>;
+  /** The revision the person saw. Without one only the fresh row decides. */
+  revision?: number;
+  /** A reservation this caller may not see is answered like a missing one. */
+  visible?: (current: Reservation) => boolean;
+  /** Details of the entry in the activity log; false: the caller writes its own in `also`. */
+  record?: false | { expired?: boolean; guest?: { id?: string; firstName?: string | null; lastName?: string | null } | null };
+  /** More work in the same transaction, after the change. A throw undoes it all. */
+  also?: (tx: Tx, change: { before: Reservation; after: Reservation }) => Promise<void>;
+  now?: Date;
+};
+
+export type ReservationChange =
+  | {
+      ok: true;
+      before: Reservation;
+      after: Reservation;
+      /** false: the reservation already was as asked, nothing was written. */
+      changed: boolean;
+      /** The status of a table changed with it: the floor plan follows. */
+      tablesChanged: boolean;
+      /** `before` was cancelled as a request, and how. */
+      requestEnding: CancelledRequestEnding | null;
+    }
+  | { ok: false; reason: "not_found" }
+  /** `patch` had nothing to do on this row. */
+  | { ok: false; reason: "not_applicable"; current: Reservation }
+  /** Somebody else changed the same thing after `revision`. */
+  | { ok: false; reason: "stale"; current: Reservation; changed: ReservationField[] }
+  | {
+      ok: false;
+      reason: "status";
+      current: Reservation;
+      next: Reservation["status"];
+      requestEnding: CancelledRequestEnding | null;
+    }
+  /** A table that is not one of the restaurant's. */
+  | { ok: false; reason: "invalid_table" }
+  | { ok: false; reason: "table_taken"; message: string };
+
+/** Who sits where right now, one at a time per restaurant. See above for the order. */
+export const floorLock = (restaurantId: string) => bookingLock(restaurantId, "floor");
+
+const isDeadlock = (err: unknown): boolean => {
+  for (let e = err; e; e = (e as { cause?: unknown }).cause) {
+    if ((e as { code?: unknown }).code === "40P01") return true;
+  }
+  return false;
+};
+
+/** Changes a reservation in a transaction of its own. */
+export async function changeReservation(input: ReservationChangeInput): Promise<ReservationChange> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await db.transaction((tx) => changeReservationIn(tx, input));
+    } catch (err) {
+      // The reservation was moved to another day between the two reads and
+      // the locks of the new day came too late to be in order.
+      if (attempt >= 3 || !isDeadlock(err)) throw err;
+    }
+  }
+}
+
+const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((id) => b.includes(id));
+
+/** The row after `patch`, with times as the column returns them. */
+function applied(current: Reservation, patch: ReservationPatch): Reservation {
+  const next = { ...current, ...patch };
+  if (patch.time !== undefined) next.time = patch.time.length === 5 ? `${patch.time}:00` : patch.time;
+  return next;
+}
+
+/** The tables `next` needs and `before` does not already hold for that slot. */
+function claimsTables(before: Reservation, next: Reservation): boolean {
+  const ids = reservationTableIds(next);
+  if (!holdsTable(next.status) || ids.length === 0) return false;
+  const held = reservationTableIds(before);
+  return (
+    // Back from a status that held nothing (cancelled, no-show, completed):
+    // the slot may have been given to somebody else in the meantime.
+    !holdsTable(before.status) ||
+    next.date !== before.date ||
+    next.time !== before.time ||
+    next.durationMinutes !== before.durationMinutes ||
+    ids.some((id) => !held.includes(id))
+  );
+}
+
+/**
+ * Seating a party, and moving one that sits already: it takes the tables
+ * now, whatever the time of its reservation.
+ */
+function takesTablesNow(before: Reservation, next: Reservation): boolean {
+  if (next.status !== "seated") return false;
+  const held = reservationTableIds(before);
+  return before.status !== "seated" || reservationTableIds(next).some((id) => !held.includes(id));
+}
+
+/** Becomes a no-show, or is none any more. */
+const countsNoShow = (before: Reservation, next: Reservation) =>
+  (before.status === "no_show") !== (next.status === "no_show");
+
+async function takeLocks(tx: Tx, before: Reservation, next: Reservation, held: Set<string>): Promise<void> {
+  const { restaurantId } = before;
+  if (claimsTables(before, next) || takesTablesNow(before, next)) {
+    for (const day of adjacentDates(next.date)) {
+      if (held.has(day)) continue;
+      await tx.execute(bookingLock(restaurantId, day));
+      held.add(day);
+    }
+  }
+  if ((before.status === "seated" || next.status === "seated") && !held.has("floor")) {
+    await tx.execute(floorLock(restaurantId));
+    held.add("floor");
+  }
+  if (countsNoShow(before, next) && !held.has("guest")) {
+    await tx.select({ id: guests.id }).from(guests).where(eq(guests.id, before.guestId)).for("no key update");
+    held.add("guest");
+  }
+}
+
+function touchedFields(before: Reservation, next: Reservation): ReservationField[] {
+  const touched: ReservationField[] = [];
+  for (const field of ["date", "time", "durationMinutes", "partySize", "status"] as const) {
+    if (before[field] !== next[field]) touched.push(field);
+  }
+  for (const field of ["notes", "occasion"] as const) {
+    if ((before[field] ?? "") !== (next[field] ?? "")) touched.push(field);
+  }
+  if (!sameIds(reservationTableIds(before), reservationTableIds(next)) || before.tableId !== next.tableId) {
+    touched.push("tables");
+  }
+  return touched;
+}
+
+/** Why the tables of `next` cannot be had, or null. Reads under the locks of `takeLocks`. */
+async function tablesTaken(
+  tx: Tx,
+  before: Reservation,
+  next: Reservation,
+  tableById: Map<string, { id: string; name: string; status: string }>,
+): Promise<string | null> {
+  const { restaurantId, id } = before;
+  const held = reservationTableIds(before);
+  const wanted = reservationTableIds(next);
+  // Seated parties of any date, read once when a check needs them.
+  let parties: SeatedParty[] | null = null;
+
+  if (takesTablesNow(before, next) && wanted.length > 0) {
+    parties = await seatedParties(tx, restaurantId, id);
+    const message = notFreeToSit(wanted, parties, tableById, held);
+    if (message) return message;
+  }
+
+  if (claimsTables(before, next)) {
+    const [restaurant] = await tx
+      .select({ bufferMinutes: restaurants.bufferMinutes, defaultTurnoverMinutes: restaurants.defaultTurnoverMinutes })
+      .from(restaurants)
+      .where(eq(restaurants.id, restaurantId))
+      .limit(1);
+    const bufferMinutes = restaurant?.bufferMinutes ?? 15;
+    // Reservations that hold a table (lib/table-state.ts), also those of the
+    // days around.
+    const dayReservations = relativeToDate(
+      await tx
+        .select({
+          id: reservations.id,
+          date: reservations.date,
+          tableId: reservations.tableId,
+          combinedTableIds: reservations.combinedTableIds,
+          time: reservations.time,
+          durationMinutes: reservations.durationMinutes,
+        })
+        .from(reservations)
+        .where(
+          and(
+            eq(reservations.restaurantId, restaurantId),
+            inArray(reservations.date, datesInReach(next.date)),
+            ne(reservations.id, id),
+            inArray(reservations.status, [...HOLDING_STATUSES]),
+          ),
+        ),
+      next.date,
+    );
+    const start = timeToMinutes(next.time);
+    for (const tableId of wanted) {
+      const table = tableById.get(tableId);
+      if (!table) continue;
+      const block = tableBlock({
+        table,
+        date: next.date,
+        slot: { start, end: start + next.durationMinutes + bufferMinutes },
+        dayReservations,
+        bufferMinutes,
+        turnoverMinutes: restaurant?.defaultTurnoverMinutes || 90,
+        now: rightNow(),
+        // A party that is seated already is the reason its own tables are
+        // not free right now.
+        ownTableIds: before.status === "seated" ? held : [],
+      });
+      if (!block) continue;
+      // A party moved onto a table where somebody sits is told who sits
+      // there, not that the time is taken (S2CK-05).
+      parties ??= await seatedParties(tx, restaurantId, id);
+      const party = blockingParty(block, parties, table.id);
+      return party ? seatedPartyMessage(party, table.name) : tableBlockMessage(block, table.name);
+    }
+  }
+  return null;
+}
+
+/**
+ * The same inside a transaction of the caller, for work that changes more
+ * than one reservation. A caller that ends or empties reservations of
+ * seated parties takes `floorLock` first; one that cancels several locks
+ * their rows first, ordered by id.
+ */
+export async function changeReservationIn(tx: Tx, input: ReservationChangeInput): Promise<ReservationChange> {
+  const { restaurantId, id } = input;
+  const row = () =>
+    tx
+      .select()
+      .from(reservations)
+      .where(and(eq(reservations.id, id), eq(reservations.restaurantId, restaurantId)))
+      .limit(1);
+
+  // Which locks? Says the row as it is now, before it is locked itself. None
+  // when the change does not apply: a caller may hold rows already.
+  const [seen] = await row();
+  if (!seen) return { ok: false, reason: "not_found" };
+  const held = new Set<string>();
+  const planned = await input.patch(seen, tx);
+  if (planned) await takeLocks(tx, seen, applied(seen, planned), held);
+
+  const [before] = await row().for("update");
+  if (!before || (input.visible && !input.visible(before))) return { ok: false, reason: "not_found" };
+  const patch = await input.patch(before, tx);
+  if (!patch) return { ok: false, reason: "not_applicable", current: before };
+  const next = applied(before, patch);
+  const touched = touchedFields(before, next);
+
+  if (input.revision !== undefined && isStale(before, input.revision, touched, next.status)) {
+    return { ok: false, reason: "stale", current: before, changed: changedSince(before, input.revision) };
+  }
+
+  // A status may only follow one it can follow (lib/reservation-status.ts).
+  // A request the restaurant declined has one way back only: to an open
+  // request again, about which the guest is told. It is not turned straight
+  // into a confirmed reservation. The same holds for a request the guest
+  // cancelled or that ran out unconfirmed (V2A-404): nobody said yes to it,
+  // and it has no table.
+  const requestEnding = before.status === "cancelled" ? await cancelledRequestEnding(restaurantId, id, tx) : null;
+  if (!canChangeStatus(before.status, next.status, requestEnding !== null)) {
+    return { ok: false, reason: "status", current: before, next: next.status, requestEnding };
+  }
+
+  if (touched.length === 0) {
+    await input.also?.(tx, { before, after: before });
+    return { ok: true, before, after: before, changed: false, tablesChanged: false, requestEnding };
+  }
+
+  // Usually nothing is left to lock here (see the note on deadlocks above).
+  await takeLocks(tx, before, next, held);
+  if (claimsTables(before, next) || takesTablesNow(before, next)) {
+    const own = await tx
+      .select({ id: tables.id, name: tables.name, status: tables.status })
+      .from(tables)
+      .where(eq(tables.restaurantId, restaurantId));
+    const tableById = new Map(own.map((t) => [t.id, t]));
+    if (touched.includes("tables") && reservationTableIds(next).some((tableId) => !tableById.has(tableId))) {
+      return { ok: false, reason: "invalid_table" };
+    }
+    const message = await tablesTaken(tx, before, next, tableById);
+    if (message) return { ok: false, reason: "table_taken", message };
+  } else if (touched.includes("tables")) {
+    // The foreign key only knows `table_id`, and no restaurant.
+    const wanted = reservationTableIds(next);
+    const own = wanted.length
+      ? await tx
+          .select({ id: tables.id })
+          .from(tables)
+          .where(and(eq(tables.restaurantId, restaurantId), inArray(tables.id, wanted)))
+      : [];
+    if (own.length !== wanted.length) return { ok: false, reason: "invalid_table" };
+  }
+
+  const now = input.now ?? new Date();
+  const moved = touched.includes("date") || touched.includes("time");
+  const [after] = await tx
+    .update(reservations)
+    // A reminder that went out named the old time: the new one is due again.
+    .set({ ...patch, ...(moved ? { reminderSentAt: null } : {}), updatedAt: now })
+    .where(eq(reservations.id, id))
+    .returning();
+
+  // Billing (decision B4): a reservation that was counted against the plan
+  // gives its unit back when it is cancelled before it starts, and is
+  // counted again when it is restored. Both calls do nothing for
+  // reservations that were never counted (phone, walk-in).
+  if (after.status === "cancelled" && before.status !== "cancelled") {
+    await releaseReservationQuota(tx, id, { now });
+  } else if (before.status === "cancelled" && after.status !== "cancelled") {
+    await restoreReservationQuota(tx, id, { now });
+  }
+
+  if (input.record !== false) {
+    await recordReservationChanged(input.by, { ...input.record, before, after }, tx);
+  }
+
+  // The no-show count follows the status: up when a reservation becomes a
+  // no-show, down again when that is taken back.
+  if (countsNoShow(before, after)) {
+    await tx
+      .update(guests)
+      .set({
+        noShowCount:
+          after.status === "no_show" ? sql`${guests.noShowCount} + 1` : sql`greatest(${guests.noShowCount} - 1, 0)`,
+        updatedAt: now,
+      })
+      .where(and(eq(guests.id, after.guestId), eq(guests.restaurantId, restaurantId)));
+  }
+
+  // Table status follows the seated party (lib/table-state.ts): seating
+  // occupies its tables, ending or moving it frees the ones it left.
+  const tablesChanged = await syncTablesForReservation(tx, restaurantId, before, after);
+  await input.also?.(tx, { before, after });
+  return { ok: true, before, after, changed: true, tablesChanged, requestEnding };
+}
+
+/** Does the reservation still wait for the guest to use the link in the confirmation mail? */
+export async function awaitsVerification(tx: Tx, reservationId: string): Promise<boolean> {
+  const [open] = await tx
+    .select({ id: bookingVerifications.id })
+    .from(bookingVerifications)
+    .where(and(eq(bookingVerifications.reservationId, reservationId), isNull(bookingVerifications.verifiedAt)))
+    .limit(1);
+  return !!open;
+}
+
+// ─── More than one reservation ──────────────────────────────────────
+
+/**
+ * Staff set a table free by hand: whoever was seated there has left. The
+ * seated reservations at the table are completed and the other tables of a
+ * combination are freed with it. Returns each reservation before and after,
+ * for the webhooks. Takes the floor lock.
+ */
+export async function completeSeatedAtTable(
+  tx: Tx,
+  by: EventBy,
+  restaurantId: string,
+  tableId: string,
+): Promise<Array<{ before: Reservation; after: Reservation }>> {
+  await tx.execute(floorLock(restaurantId));
+  const done: Array<{ before: Reservation; after: Reservation }> = [];
+  for (const { id } of await seatedAtTable(tx, restaurantId, tableId)) {
+    const change = await changeReservationIn(tx, {
+      restaurantId,
+      id,
+      by,
+      patch: (current) =>
+        current.status === "seated" ? { status: "completed", ...statusMoments(current, "completed") } : null,
+    });
+    if (change.ok) done.push({ before: change.before, after: change.after });
+  }
+  return done;
+}
+
+/**
+ * A table is about to be deleted: the reservations that still hold it lose
+ * it. A combination that contained it is dissolved, or it would keep
+ * blocking the partner tables. Takes the floor lock.
+ */
+export async function releaseTable(tx: Tx, by: EventBy, restaurantId: string, tableId: string): Promise<void> {
+  await tx.execute(floorLock(restaurantId));
+  const holding = await tx
+    .select({ id: reservations.id })
+    .from(reservations)
+    .where(
+      and(
+        eq(reservations.restaurantId, restaurantId),
+        inArray(reservations.status, [...HOLDING_STATUSES]),
+        or(
+          eq(reservations.tableId, tableId),
+          sql`${reservations.combinedTableIds} @> ${JSON.stringify([tableId])}::jsonb`,
+        ),
+      ),
+    )
+    .orderBy(reservations.id);
+  for (const { id } of holding) {
+    await changeReservationIn(tx, {
+      restaurantId,
+      id,
+      by,
+      patch: (current) =>
+        reservationTableIds(current).includes(tableId)
+          ? { tableId: current.tableId === tableId ? null : current.tableId, combinedTableIds: [] }
+          : null,
+    });
+  }
+}
+
+/**
+ * The guest is anonymised: every reservation goes to the stand-in guest and
+ * loses what was written about the person. Slot, tables and status stay, so
+ * there is nothing to check. Returns the ids.
+ */
+export async function detachGuestReservations(
+  tx: Tx,
+  input: { restaurantId: string; guestId: string; standInId: string; now: Date },
+): Promise<string[]> {
+  const rows = await tx
+    .update(reservations)
+    .set({ guestId: input.standInId, notes: null, occasion: null, customFields: null, updatedAt: input.now })
+    .where(and(eq(reservations.guestId, input.guestId), eq(reservations.restaurantId, input.restaurantId)))
+    .returning({ id: reservations.id });
+  return rows.map((r) => r.id);
+}

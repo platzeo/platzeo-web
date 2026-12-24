@@ -19,7 +19,7 @@ import {
   sendResourceBookingCancelledEmail,
 } from "@/lib/email";
 import { dispatchWebhook } from "@/lib/webhooks";
-import { change, recordEvent, recordReservationChanged, shortGuestName } from "@/lib/events";
+import { change, recordEvent, shortGuestName } from "@/lib/events";
 import { shortDate } from "@/lib/events/diff";
 import { clientIp, hashToken } from "@/lib/security";
 import { isDeclinedReservation } from "@/lib/reservation-declined";
@@ -32,7 +32,7 @@ import {
   type BookingErrorParams,
   type BookingLang,
 } from "@/lib/booking-errors";
-import { releaseReservationQuota } from "@/lib/billing/quota";
+import { changeReservation } from "@/lib/reservation-change";
 import { dateStrInTz, timeStrInTz } from "@/lib/dates";
 import {
   cancelDeadline,
@@ -429,28 +429,22 @@ export async function POST(
   const refusal = cancelRefusal({ status: reservation.status, startsAt }, now);
   if (refusal) return refusalResponse(refusal, lang);
 
-  // Cancel the reservation. A reservation that was counted against the
-  // monthly quota and is cancelled before its start gives its unit back
-  // (decision B4); both happen in one transaction. The status condition makes
-  // a double click cancel (and release) once.
-  const updated = await db.transaction(async (tx) => {
-    const [row] = await tx
-      .update(reservations)
-      .set({ status: "cancelled", updatedAt: new Date() })
-      .where(
-        and(
-          eq(reservations.id, reservation.id),
-          inArray(reservations.status, ["pending", "confirmed"]),
-        ),
-      )
-      .returning();
-    if (row) await releaseReservationQuota(tx, row.id);
-    if (row) await recordReservationChanged({ guest: null }, { before: reservation, after: row }, tx);
-    return row;
+  // Decided once more on the locked row: staff may have moved or ended the
+  // visit since the guest opened the page, and a double click cancels once.
+  const result = await changeReservation({
+    restaurantId: restaurant.id,
+    id: reservation.id,
+    by: { guest: null },
+    patch: (current) =>
+      cancelRefusal({ status: current.status, startsAt: reservationStart(current) }, now) ? null : { status: "cancelled" },
   });
-  if (!updated) {
-    return bookingErrorResponse("ALREADY_CANCELLED", 400, lang);
+  if (!result.ok) {
+    const late =
+      result.reason === "not_applicable" &&
+      cancelRefusal({ status: result.current.status, startsAt: reservationStart(result.current) }, now);
+    return late ? refusalResponse(late, lang) : bookingErrorResponse("ALREADY_CANCELLED", 400, lang);
   }
+  const updated = result.after;
 
   // Fetch guest for email
   const [guest] = await db
@@ -469,13 +463,13 @@ export async function POST(
       restaurantPhone: restaurant.phone || "",
       restaurantId: restaurant.id,
       restaurantEmail: restaurant.email,
-      date: reservation.date,
-      time: reservation.time,
-      partySize: reservation.partySize,
+      date: updated.date,
+      time: updated.time,
+      partySize: updated.partySize,
       lang,
-      occasion: reservation.occasion,
-      notes: reservation.notes,
-      customFields: reservation.customFields,
+      occasion: updated.occasion,
+      notes: updated.notes,
+      customFields: updated.customFields,
     });
   }
 

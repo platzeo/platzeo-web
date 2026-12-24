@@ -68,12 +68,19 @@ const SHIFT_FIELDS = ["dayOfWeek", "name", "startTime", "endTime", "capacity", "
 const TABLE_FIELDS = ["id", "name", "areaId", "minCapacity", "maxCapacity", "isOnlineBookable", "isCombinable", "status"] as const;
 const AREA_FIELDS = ["id", "name", "isActive", "isOnlineBookable", "sortOrder", "color"] as const;
 
+const revisionField = z
+  .number()
+  .int()
+  .min(1)
+  .optional()
+  .describe("The revision you read. The change is refused when somebody else has changed the same thing since.");
+
 function reservationOf(row: unknown): Row {
   const r = (row ?? {}) as Row;
   const guest = r.guest as Row | null | undefined;
   const table = r.table as Row | null | undefined;
   return {
-    ...pick(r, ["id", "date", "status", "partySize", "durationMinutes", "source", "occasion", "notes", "tableId", "declined", "withdrawn", "guestNotified"]),
+    ...pick(r, ["id", "date", "status", "partySize", "durationMinutes", "source", "occasion", "notes", "tableId", "declined", "withdrawn", "guestNotified", "revision"]),
     time: typeof r.time === "string" ? r.time.slice(0, 5) : r.time,
     guest: guest ? pick(guest, ["id", "firstName", "lastName", "email", "phone", "noShowCount", "notes"]) : null,
     table: table ? pick(table, ["id", "name"]) : null,
@@ -520,6 +527,7 @@ const BOOKINGS: McpTool[] = [
       notes: z.string().max(2000).nullable().optional(),
       occasion: z.string().max(100).nullable().optional(),
       notifyGuest: z.boolean().optional(),
+      revision: revisionField,
     }),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     run: async ({ id, ...changes }) =>
@@ -542,15 +550,16 @@ const BOOKINGS: McpTool[] = [
     input: z.object({
       id: uuidField("reservation"),
       status: z.enum(["pending", "confirmed", "seated", "completed", "no_show"]),
+      revision: revisionField,
     }),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-    run: async ({ id, status }) =>
+    run: async ({ id, status, revision }) =>
       answer(
         await callRoute(handler(reservationRoute.PATCH), {
           method: "PATCH",
           path: `/api/admin/reservations/${id}`,
           params: { id },
-          body: { status },
+          body: { status, revision },
         }),
         reservationOf,
       ),
@@ -561,15 +570,15 @@ const BOOKINGS: McpTool[] = [
     description:
       "Cancels a reservation, or declines an open request. The guest is told by email. Ask the person before calling.",
     needs: ["reservations.cancel"],
-    input: z.object({ id: uuidField("reservation"), confirm: confirmField }),
+    input: z.object({ id: uuidField("reservation"), confirm: confirmField, revision: revisionField }),
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
-    run: async ({ id }) =>
+    run: async ({ id, revision }) =>
       answer(
         await callRoute(handler(reservationRoute.PATCH), {
           method: "PATCH",
           path: `/api/admin/reservations/${id}`,
           params: { id },
-          body: { status: "cancelled" },
+          body: { status: "cancelled", revision },
         }),
         reservationOf,
       ),

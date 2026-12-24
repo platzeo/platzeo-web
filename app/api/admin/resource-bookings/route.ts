@@ -11,7 +11,7 @@ import { and, asc, count, desc, eq, getTableColumns, gt, gte, inArray, lt, sql }
 import { authorize } from "@/lib/permissions/authorize";
 import { archivedBookingRefusal } from "@/lib/permissions/tenant";
 import { apiError, isUuid, readJson, validationError } from "@/lib/api-errors";
-import { bookingLock } from "@/lib/availability";
+import { resourceLocks } from "@/lib/availability";
 import {
   addDaysStr,
   dateStrInTz,
@@ -364,9 +364,9 @@ export async function POST(request: NextRequest) {
   let created: { booking: typeof resourceBookings.$inferSelect; guest: typeof guests.$inferSelect };
   try {
     created = await db.transaction(async (tx) => {
-      // One booking at a time per activity and day, as on the booking page,
+      // One booking at a time per activity and day it touches, as on the booking page,
       // so the count below and the insert belong together.
-      await tx.execute(bookingLock(restaurantId, resource.id, dateStrInTz(startsAt)));
+      for (const lock of resourceLocks(resource, candidate)) await tx.execute(lock);
       if (!data.force && (await noUnitFree(tx, resource, candidate))) throw new Full();
 
       // A guest who is already known keeps the stored name; a phone number

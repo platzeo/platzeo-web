@@ -69,6 +69,7 @@ export const API_ERRORS = {
   AREA_HAS_TABLES: { status: 409, error: "In diesem Bereich stehen noch Tische. Bitte verschieben oder löschen Sie diese zuerst." },
   INVALID_TABLE: { status: 400, error: "Dieser Tisch kann nicht gewählt werden." },
   TABLE_NOT_AVAILABLE: { status: 409, error: "Dieser Tisch ist zu dieser Zeit nicht frei." },
+  RESERVATION_CHANGED: { status: 409, error: "Diese Reservierung wurde inzwischen geändert. Bitte prüfen Sie den neuen Stand." },
   TABLE_OCCUPIED: { status: 409, error: "An diesem Tisch sitzt noch eine Gruppe. Die Reservierung muss zuerst abgeschlossen werden." },
 
   // ── Team, roles, devices, API keys, staff app ─────────────────────

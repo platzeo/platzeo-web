@@ -97,6 +97,26 @@ export function zonedMidnight(dateStr: string, tz: string = DEFAULT_TIMEZONE): D
   return zonedDateTime(dateStr, "00:00", tz);
 }
 
+/**
+ * The minutes of `dateStr` that no clock in `tz` ever shows: on the day the
+ * clocks go forward 02:00 to 03:00 (120 to 180, the end not included). null
+ * on every other day. `zonedDateTime` turns such a time into the one an hour
+ * later, so whoever offers times leaves them out.
+ */
+export function skippedMinutes(
+  dateStr: string,
+  tz: string = DEFAULT_TIMEZONE,
+): { start: number; end: number } | null {
+  const { start, end } = zonedDayRange(dateStr, dateStr, tz);
+  const missing = 1440 - Math.round((end.getTime() - start.getTime()) / 60_000);
+  if (missing <= 0) return null;
+  for (let m = 0; m < 1440; m += 15) {
+    const time = `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+    if (timeStrInTz(zonedDateTime(dateStr, time, tz), tz) !== time) return { start: m, end: m + missing };
+  }
+  return null;
+}
+
 /** Add `days` calendar days to a YYYY-MM-DD string (pure date arithmetic, no TZ). */
 export function addDaysStr(dateStr: string, days: number): string {
   const [y, m, d] = dateStr.split("-").map(Number);

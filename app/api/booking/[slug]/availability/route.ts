@@ -12,11 +12,12 @@ import {
 import { eq, and, sql, gte, lte, inArray } from "drizzle-orm";
 import { addDaysStr, zonedMidnight } from "@/lib/dates";
 import {
-  adjacentDates,
+  VISIT_REACH_DAYS,
+  datesInReach,
   bookableDateRange,
   computeDaySlots,
   eventBlocksForDate,
-  filterOnlineBookableTables,
+  onlineTableOptions,
   filterOnlineTables,
   getShiftsForDate,
   isRequestMode,
@@ -97,19 +98,19 @@ export async function GET(
       )
     );
 
-  // Online-bookable tables that fit the party size (area rules applied)
+  // Tables, single or joined, that can take the party (online + area rules)
   const [allTables, allAreas] = await Promise.all([
     db.select().from(tables).where(eq(tables.restaurantId, restaurant.id)),
     db.select().from(areas).where(eq(areas.restaurantId, restaurant.id)),
   ]);
-  const availableTables = filterOnlineBookableTables(allTables, allAreas, partySize);
+  const { single, joined } = onlineTableOptions(allTables, allAreas)(partySize);
   // A request of a large party needs seats, not one table (see reserve).
   const requestTables = isRequestMode(restaurant, partySize)
     ? filterOnlineTables(allTables, allAreas)
     : undefined;
   const requestSeats = (requestTables ?? []).reduce((sum, t) => sum + t.maxCapacity, 0);
 
-  if (availableTables.length === 0 && requestSeats < partySize) {
+  if (single.length + joined.length === 0 && requestSeats < partySize) {
     return Response.json({ availableDays: [] });
   }
 
@@ -127,8 +128,8 @@ export async function GET(
     .where(
       and(
         eq(reservations.restaurantId, restaurant.id),
-        sql`${reservations.date} >= ${addDaysStr(firstOfMonth, -1)}`,
-        sql`${reservations.date} <= ${addDaysStr(lastOfMonth, 1)}`,
+        sql`${reservations.date} >= ${addDaysStr(firstOfMonth, -VISIT_REACH_DAYS)}`,
+        sql`${reservations.date} <= ${addDaysStr(lastOfMonth, VISIT_REACH_DAYS)}`,
         inArray(reservations.status, [...HOLDING_STATUSES])
       )
     );
@@ -183,9 +184,10 @@ export async function GET(
       dayShifts,
       date: dateStr,
       partySize,
-      tables: availableTables,
+      tables: single,
+      joined,
       reservations: relativeToDate(
-        adjacentDates(dateStr).flatMap((d) => reservationsByDate[d] || []),
+        datesInReach(dateStr).flatMap((d) => reservationsByDate[d] || []),
         dateStr,
       ),
       eventBlocks: eventBlocksForDate(blockingEvents, dateStr),

@@ -29,7 +29,7 @@
  *     slot including the turnover buffer. That includes a reservation of the
  *     evening before that runs past midnight and one of the next morning
  *     that a late slot runs into: callers load the reservations of
- *     `adjacentDates(date)` and pass them through `relativeToDate`
+ *     `datesInReach(date)` and pass them through `relativeToDate`
  *     (lib/availability). `completed`, `cancelled` and
  *     `no_show` reservations hold nothing: when a party has left, the table
  *     can be seated again at once, whatever duration was planned. Or
@@ -87,8 +87,8 @@ export type TableBlockInput<R extends ReservationLike> = {
   /** Requested window including the buffer, in minutes of `date`. */
   slot: MinuteInterval;
   /**
-   * Reservations that hold a table (see HOLDING_STATUSES) on `date`, the day
-   * before and the day after, with their `dayOffset` (`relativeToDate`).
+   * Reservations that hold a table (see HOLDING_STATUSES) on `date` and
+   * the days around it (`datesInReach`), with their `dayOffset` (`relativeToDate`).
    */
   dayReservations: R[];
   bufferMinutes: number;

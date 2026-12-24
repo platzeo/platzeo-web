@@ -21,7 +21,7 @@
  * `announceCancelledAhead` after it committed, so no guest hears about a
  * cancellation that was rolled back.
  */
-import { and, eq, gt, gte, inArray, sql } from "drizzle-orm";
+import { and, eq, gt, gte, inArray } from "drizzle-orm";
 import {
   eventSignups,
   events,
@@ -31,13 +31,14 @@ import {
   resources,
   restaurants,
 } from "@/lib/db/schema";
-import { releaseReservationQuota } from "@/lib/billing/quota";
 import { dateStrInTz, todayStr, zonedDateTime } from "@/lib/dates";
 import { sendBookingCancelledEmail, sendBookingDeclinedEmail } from "@/lib/email";
 import { sendEventSignupCancelledByRestaurantEmail } from "@/lib/email/event-notices";
-import { change, recordEvent, recordReservationChanged, shortGuestName, type EventBy, type Tx } from "@/lib/events";
+import { change, recordEvent, shortGuestName, type EventBy, type Tx } from "@/lib/events";
 import { isPlaceholderEmail } from "@/lib/guest-placeholder";
 import { guestLangOf } from "@/lib/guest-language";
+import { changeReservationIn } from "@/lib/reservation-change";
+import { statusMoments } from "@/lib/reservation-moments";
 import { bookingAuditLabel, sendBookingCancelledMail } from "@/lib/resource-admin";
 import { dispatchWebhook } from "@/lib/webhooks";
 
@@ -121,30 +122,34 @@ export async function cancelBookingsAhead(
   );
   const cancelledReservations: CancelledAhead["reservations"] = [];
   if (ahead.length > 0) {
-    const byId = new Map(ahead.map((row) => [row.reservation.id, row]));
-    const rows = await tx
-      .update(reservations)
-      .set({
-        status: "cancelled",
-        // A request that is cancelled with the restaurant is declined: its
-        // guest gets the declined wording (lib/reservation-moments.ts).
-        declinedAt: sql`case when ${reservations.status} = 'pending' then ${now.toISOString()}::timestamptz end`,
-        updatedAt: now,
-      })
+    // All of them first, in one order: each cancellation below also takes
+    // the counter of the plan, and must not wait for a row while it has it.
+    await tx
+      .select({ id: reservations.id })
+      .from(reservations)
       .where(
-        and(
-          eq(reservations.restaurantId, restaurantId),
-          inArray(reservations.id, [...byId.keys()]),
-          inArray(reservations.status, [...OPEN]),
+        inArray(
+          reservations.id,
+          ahead.map(({ reservation }) => reservation.id),
         ),
       )
-      .returning();
-    for (const after of rows) {
-      const found = byId.get(after.id);
-      if (!found) continue;
-      await releaseReservationQuota(tx, after.id, { now });
-      await recordReservationChanged(by, { before: found.reservation, after, guest: found.guest }, tx);
-      cancelledReservations.push({ before: found.reservation, after, guest: found.guest });
+      .orderBy(reservations.id)
+      .for("update");
+    for (const { reservation, guest } of ahead) {
+      const change = await changeReservationIn(tx, {
+        restaurantId,
+        id: reservation.id,
+        by,
+        now,
+        record: { guest },
+        // A request that is cancelled with the restaurant is declined: its
+        // guest gets the declined wording (lib/reservation-moments.ts).
+        patch: (current) =>
+          current.status === "pending" || current.status === "confirmed"
+            ? { status: "cancelled", ...statusMoments(current, "cancelled", now) }
+            : null,
+      });
+      if (change.ok) cancelledReservations.push({ before: change.before, after: change.after, guest });
     }
   }
 

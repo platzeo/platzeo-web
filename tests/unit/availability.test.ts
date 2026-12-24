@@ -10,12 +10,13 @@ import {
   checkResourceAdvance,
   computeDaySlots,
   conflictingReservation,
-  countResourceConflicts,
+  unitsInUse,
   daysBetween,
   eventBlocksForDate,
   filterOnlineBookableTables,
   filterOnlineTables,
   findFreeTable,
+  findFreeTables,
   freeOnlineSeats,
   generateSlotMinutes,
   getShiftsForDate,
@@ -24,6 +25,7 @@ import {
   minutesToTime,
   notBookableStatus,
   mergeResourceWindows,
+  onlineTableOptions,
   overlaps,
   relativeToDate,
   reservationInterval,
@@ -607,13 +609,19 @@ describe("reservations of the neighbouring days", () => {
     expect(adjacentDates("2026-12-31")).toEqual(["2026-12-30", "2026-12-31", "2027-01-01"]);
   });
 
+  it("sees a visit of a whole day that began late two days before", () => {
+    const rows = [stored("2026-07-01", "23:30", 24 * 60)];
+    // Until 23:30 on the 2nd, and 60 minutes to turn the table.
+    expect(tableHasConflict("t1", { start: 0, end: 90 }, relativeToDate(rows, "2026-07-03"), 60)).toBe(true);
+  });
+
   it("gives each row its distance in days and drops rows further away", () => {
     const rows = [
       stored("2026-07-02", "23:30"),
       stored("2026-07-03", "19:00"),
       stored("2026-07-04", "00:30"),
-      stored("2026-07-05", "00:30"),
-      stored("2026-07-01", "23:30"),
+      stored("2026-07-06", "00:30"),
+      stored("2026-06-30", "23:30"),
     ];
     expect(relativeToDate(rows, "2026-07-03").map((r) => r.dayOffset)).toEqual([-1, 0, 1]);
   });
@@ -761,6 +769,27 @@ describe("findFreeTable", () => {
   });
 });
 
+describe("findFreeTables", () => {
+  const pair = (id: string, partner: string) => ({
+    ...table(id, 1, 2),
+    combinableWith: [partner],
+    combiSeatsLost: {},
+  });
+  const large = { ...table("large", 2, 8), combinableWith: [], combiSeatsLost: {} };
+  const slot = { start: 1140, end: 1230 };
+  const pick = (tables: Parameters<typeof onlineTableOptions>[0], taken: ReservationLike[] = []) =>
+    findFreeTables(onlineTableOptions(tables, [])(4), slot, taken, [], 0)?.map((t) => t.id) ?? null;
+
+  it("takes a single table before joined ones, and joins only tables that are free and online", () => {
+    const a = pair("a", "b");
+    const b = pair("b", "a");
+    expect(pick([a, b, large])).toEqual(["large"]);
+    expect(pick([a, b, large], [reservation("large", "19:00")])).toEqual(["a", "b"]);
+    expect(pick([a, b], [reservation("b", "19:00")])).toBeNull();
+    expect(pick([a, { ...b, isOnlineBookable: false }])).toBeNull();
+  });
+});
+
 describe("computeDaySlots", () => {
   const base = {
     restaurant: restaurant(),
@@ -874,9 +903,18 @@ describe("resource conflicts", () => {
 
   it("counts conflicting bookings for resources with several units", () => {
     const existing = [range("10:00", "11:00"), range("10:30", "11:30"), range("14:00", "15:00")];
-    expect(countResourceConflicts(existing, range("10:45", "11:15"), 0)).toBe(2);
-    expect(countResourceConflicts(existing, range("12:00", "13:00"), 0)).toBe(0);
-    expect(countResourceConflicts([], range("12:00", "13:00"), 30)).toBe(0);
+    expect(unitsInUse(existing, range("10:45", "11:15"), 0)).toBe(2);
+    expect(unitsInUse(existing, range("12:00", "13:00"), 0)).toBe(0);
+    expect(unitsInUse([], range("12:00", "13:00"), 30)).toBe(0);
+  });
+
+  it("counts what runs at the same time, not everything the candidate touches", () => {
+    const inARow = [range("10:00", "11:00"), range("11:00", "12:00")];
+    expect(unitsInUse(inARow, range("10:00", "12:00"), 0)).toBe(1);
+    // With a buffer the first is still being cleared when the second starts.
+    expect(unitsInUse(inARow, range("10:00", "12:00"), 15)).toBe(2);
+    // Both began before the candidate does.
+    expect(unitsInUse([range("09:00", "11:00"), range("09:30", "10:30")], range("10:00", "12:00"), 0)).toBe(2);
   });
 });
 

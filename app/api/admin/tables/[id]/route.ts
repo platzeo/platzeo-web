@@ -10,10 +10,10 @@ import { tableUpdateSchema } from "@/lib/validations";
 import { tableNameTakenResponse } from "@/lib/table-name";
 import { tableRenameCollides } from "@/lib/table-name-check";
 import { recordEvent, change, diff, touched, type Change, type Tx } from "@/lib/events";
-import { recordReservationChanged } from "@/lib/events";
 import { dispatchWebhook } from "@/lib/webhooks";
 import { HOLDING_STATUSES } from "@/lib/table-state";
-import { completeSeatedAtTable, seatedAtTable } from "@/lib/table-sync";
+import { completeSeatedAtTable, floorLock, releaseTable } from "@/lib/reservation-change";
+import { seatedAtTable } from "@/lib/table-sync";
 import { todayStr } from "@/lib/dates";
 import type { CompletedVisit } from "@/lib/table-freed-notice";
 
@@ -199,7 +199,7 @@ export async function PUT(
   // seated at it are completed with it, so the table and the list cannot
   // disagree (the rule is written down in lib/table-state.ts). Completing a
   // reservation is a status change, which needs its own permission.
-  const freesTable = statusOnly && updates.status === "free";
+  const freesTable = updates.status === "free";
   if (freesTable && !ctx.can("reservations.status")) {
     const seated = await seatedAtTable(db, ctx.restaurantId, id);
     if (seated.length > 0) {
@@ -208,8 +208,9 @@ export async function PUT(
   }
 
   const { updated, completed } = await db.transaction(async (tx) => {
-    const done = freesTable ? await completeSeatedAtTable(tx, ctx.restaurantId, id) : [];
-    for (const pair of done) await recordReservationChanged(ctx, pair, tx);
+    // Not while somebody else is seating a party at it.
+    if (updates.status !== undefined) await tx.execute(floorLock(ctx.restaurantId));
+    const done = freesTable ? await completeSeatedAtTable(tx, ctx, ctx.restaurantId, id) : [];
     const [row] = await tx
       .update(tables)
       .set(updates)
@@ -271,7 +272,7 @@ export async function PUT(
     }
   }
 
-  if (statusOnly) {
+  if (statusOnly || completed.length > 0) {
     // Which visits setting the table free closed, so every screen can say it
     // (the tables list has no reservations of its own to look at).
     const guestIds = [...new Set(completed.map((c) => c.after.guestId).filter((v): v is string => !!v))];
@@ -318,8 +319,6 @@ export async function DELETE(
       time: reservations.time,
       partySize: reservations.partySize,
       status: reservations.status,
-      tableId: reservations.tableId,
-      combinedTableIds: reservations.combinedTableIds,
       firstName: guests.firstName,
       lastName: guests.lastName,
     })
@@ -363,28 +362,16 @@ export async function DELETE(
     );
   }
 
-  const [deleted] = await db
-    .delete(tables)
-    .where(and(eq(tables.id, id), eq(tables.restaurantId, ctx.restaurantId)))
-    .returning();
+  const deleted = await db.transaction(async (tx) => {
+    await releaseTable(tx, ctx, ctx.restaurantId, id);
+    const [row] = await tx
+      .delete(tables)
+      .where(and(eq(tables.id, id), eq(tables.restaurantId, ctx.restaurantId)))
+      .returning();
+    return row;
+  });
 
   if (!deleted) return notFound(TABLE_NOT_FOUND);
-
-  // The foreign key clears `table_id`; a combination that contained the
-  // table is dissolved, or it would keep blocking the partner tables.
-  for (const r of affected) {
-    const combined = (r.combinedTableIds as string[] | null) ?? [];
-    if (combined.includes(id)) {
-      await db
-        .update(reservations)
-        .set({
-          combinedTableIds: [],
-          ...(r.tableId && r.tableId !== id ? {} : { tableId: null }),
-          updatedAt: new Date(),
-        })
-        .where(and(eq(reservations.id, r.id), eq(reservations.restaurantId, ctx.restaurantId)));
-    }
-  }
 
   await recordEvent(ctx, {
     action: "table.deleted",

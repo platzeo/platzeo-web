@@ -16,7 +16,8 @@ import { Input, Select } from "@/components/ui/input";
 import { NumberInput } from "@/components/ui/number-input";
 import { TablePicker } from "@/components/admin/table-picker";
 import { useAccess } from "@/components/access-provider";
-import { api } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
+import type { AdminReservation } from "@/lib/api-types";
 import { adminErrorMessage } from "@/lib/admin-errors";
 import { ErrorLine } from "@/components/admin/error-line";
 import { todayStr } from "@/lib/dates";
@@ -29,6 +30,7 @@ import {
   guestEmail,
   guestName,
   personsLabel,
+  reservationDifferences,
   tableNames,
 } from "@/components/admin/reservation-format";
 
@@ -224,6 +226,13 @@ function formOf(r: Reservation): EditForm {
   };
 }
 
+/** The reservation as it is now, when the server refused a change because of somebody else's. */
+function changedMeanwhile(err: unknown): AdminReservation | null {
+  return err instanceof ApiError && err.code === "RESERVATION_CHANGED"
+    ? ((err.body.reservation as AdminReservation | undefined) ?? null)
+    : null;
+}
+
 function sameIds(a: string[], b: string[]) {
   return a.length === b.length && a.every((id) => b.includes(id));
 }
@@ -237,6 +246,7 @@ export function ReservationDetail() {
     areas,
     updateReservationStatus,
     updateReservation,
+    refetchReservations,
     showNotice,
   } = useAdminStore();
   const { can } = useAccess();
@@ -281,6 +291,11 @@ export function ReservationDetail() {
 
   const [mode, setMode] = useState<"view" | "edit">("view");
   const [form, setForm] = useState<EditForm | null>(null);
+  /**
+   * The reservation the form was filled from. The list refreshes behind an
+   * open form; what counts as "changed by the user" is measured against this.
+   */
+  const [base, setBase] = useState<Reservation | null>(null);
   const [notifyGuest, setNotifyGuest] = useState(true);
   const [confirming, setConfirming] = useState<ActionDef | null>(null);
   const [busy, setBusy] = useState(false);
@@ -334,6 +349,13 @@ export function ReservationDetail() {
     if (!inStore) setVersion((v) => v + 1);
   }
 
+  /** Somebody else was faster: the sentence for it, with what is different now. */
+  function conflictText(before: Reservation, now: Reservation, after: string): string {
+    return ["Diese Reservierung wurde inzwischen geändert.", ...reservationDifferences(before, now, tables), after]
+      .filter(Boolean)
+      .join("\n");
+  }
+
   async function changeStatus(action: ActionDef) {
     if (!reservation || busy) return;
     const previous = reservation.status;
@@ -341,7 +363,7 @@ export function ReservationDetail() {
     setBusy(true);
     setError(null);
     try {
-      const result = await updateReservationStatus(id, action.target);
+      const result = await updateReservationStatus(id, action.target, reservation.revision);
       const undoTo = action.back ? undefined : UNDO_TARGET[`${previous}>${action.target}`];
       showNotice({
         text: `${action.done}${mailNote(result)}`,
@@ -350,7 +372,7 @@ export function ReservationDetail() {
             ? {
                 label: "Rückgängig",
                 run: async () => {
-                  const undone = await updateReservationStatus(id, undoTo);
+                  const undone = await updateReservationStatus(id, undoTo, result.revision);
                   showNotice({ text: `Zurückgenommen.${mailNote(undone, true)}` });
                 },
               }
@@ -359,9 +381,18 @@ export function ReservationDetail() {
       setConfirming(null);
       closeModal();
     } catch (err) {
-      setError(adminErrorMessage(err));
+      const current = changedMeanwhile(err);
+      if (current) {
+        const now = mapApiReservation(current, areaNames);
+        setError(conflictText(reservation, now, ""));
+        // Shown at once; it may also have left the day of the list.
+        setFetched(now);
+        void refetchReservations();
+      } else {
+        setError(adminErrorMessage(err));
+        reloadIfDetached();
+      }
       setConfirming(null);
-      reloadIfDetached();
     } finally {
       setBusy(false);
     }
@@ -370,6 +401,7 @@ export function ReservationDetail() {
   function startEdit() {
     if (!reservation) return;
     setForm(formOf(reservation));
+    setBase(reservation);
     setNotifyGuest(true);
     setError(null);
     setConfirming(null);
@@ -377,8 +409,8 @@ export function ReservationDetail() {
   }
 
   const changes: ReservationChanges = {};
-  if (reservation && form) {
-    const original = formOf(reservation);
+  if (base && form) {
+    const original = formOf(base);
     if (form.date !== original.date) changes.date = form.date;
     if (form.time !== original.time) changes.time = form.time;
     if (form.partySize !== original.partySize) changes.partySize = form.partySize;
@@ -424,6 +456,7 @@ export function ReservationDetail() {
       const result = await updateReservation(reservation.id, {
         ...changes,
         ...(offersMail ? { notifyGuest } : {}),
+        revision: base?.revision,
       });
       showNotice({
         text:
@@ -435,7 +468,29 @@ export function ReservationDetail() {
       setForm(null);
       reloadIfDetached();
     } catch (err) {
-      setError(adminErrorMessage(err));
+      const current = changedMeanwhile(err);
+      if (current && base) {
+        // What the user typed stays, everything else follows the new state.
+        // Saving once more is then a decision about what is on the screen.
+        const now = mapApiReservation(current, areaNames);
+        const fresh = formOf(now);
+        setForm({
+          date: changes.date ?? fresh.date,
+          time: changes.time ?? fresh.time,
+          partySize: changes.partySize ?? fresh.partySize,
+          ...(changes.tableId !== undefined
+            ? { tableId: form.tableId, combinedTableIds: form.combinedTableIds }
+            : { tableId: fresh.tableId, combinedTableIds: fresh.combinedTableIds }),
+          occasion: changes.occasion !== undefined ? form.occasion : fresh.occasion,
+          notes: changes.notes !== undefined ? form.notes : fresh.notes,
+        });
+        setBase(now);
+        setFetched(now);
+        setError(conflictText(base, now, "Ihre Eingaben sind noch da und noch nicht gespeichert."));
+        void refetchReservations();
+      } else {
+        setError(adminErrorMessage(err));
+      }
     } finally {
       setBusy(false);
     }
@@ -522,7 +577,7 @@ export function ReservationDetail() {
                 </div>
               )}
 
-              <ErrorLine>{error}</ErrorLine>
+              <ErrorLine className="whitespace-pre-line">{error}</ErrorLine>
 
               {editable && (
                 <Button variant="secondary" className="w-full h-11" onClick={startEdit} disabled={busy}>
@@ -732,7 +787,7 @@ export function ReservationDetail() {
                   </label>
                 )}
 
-                <ErrorLine>{error}</ErrorLine>
+                <ErrorLine className="whitespace-pre-line">{error}</ErrorLine>
 
                 <div className="flex gap-3 pt-2">
                   <Button

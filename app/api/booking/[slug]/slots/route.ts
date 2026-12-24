@@ -13,14 +13,14 @@ import { eq, and, gte, lte, inArray } from "drizzle-orm";
 import { addDaysStr, isDateStr, zonedMidnight } from "@/lib/dates";
 import {
   NOT_BOOKABLE_CODES,
-  adjacentDates,
+  datesInReach,
   checkDateBookable,
   computeDaySlots,
   eventBlocksForDate,
-  filterOnlineBookableTables,
   filterOnlineTables,
   getShiftsForDate,
   isRequestMode,
+  onlineTableOptions,
   relativeToDate,
   restaurantAcceptsBookings,
   shiftDayOfWeek,
@@ -129,18 +129,18 @@ export async function GET(
     return Response.json({ slots: [], message, code });
   }
 
-  // Tables that can accommodate the party size (online + area rules)
+  // Tables, single or joined, that can take the party (online + area rules)
   const [allTables, allAreas] = await Promise.all([
     db.select().from(tables).where(eq(tables.restaurantId, restaurant.id)),
     db.select().from(areas).where(eq(areas.restaurantId, restaurant.id)),
   ]);
-  const availableTables = filterOnlineBookableTables(allTables, allAreas, partySize);
+  const { single, joined } = onlineTableOptions(allTables, allAreas)(partySize);
   // A request of a large party needs seats, not one table (see reserve).
   const requestMode = isRequestMode(restaurant, partySize);
   const requestTables = requestMode ? filterOnlineTables(allTables, allAreas) : undefined;
   const requestSeats = (requestTables ?? []).reduce((sum, t) => sum + t.maxCapacity, 0);
 
-  if (availableTables.length === 0 && requestSeats < partySize) {
+  if (single.length + joined.length === 0 && requestSeats < partySize) {
     const { error: message, code } = bookingError("NO_TABLES_FOR_PARTY_SIZE", lang);
     return Response.json({ slots: [], message, code });
   }
@@ -155,7 +155,7 @@ export async function GET(
       .where(
         and(
           eq(reservations.restaurantId, restaurant.id),
-          inArray(reservations.date, adjacentDates(date)),
+          inArray(reservations.date, datesInReach(date)),
           inArray(reservations.status, [...HOLDING_STATUSES])
         )
       ),
@@ -192,7 +192,8 @@ export async function GET(
     dayShifts,
     date,
     partySize,
-    tables: availableTables,
+    tables: single,
+    joined,
     reservations: existingReservations,
     eventBlocks: eventBlocksForDate(blockingEvents, date),
     requestTables,

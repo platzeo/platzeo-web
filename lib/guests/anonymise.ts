@@ -40,7 +40,6 @@ import {
   loyaltyPrograms,
   pushOutbox,
   reservationManageTokens,
-  reservations,
   resourceBookingManageTokens,
   resourceBookings,
   webhookDeliveries,
@@ -53,6 +52,7 @@ import {
   DELETED_GUEST_LAST_NAME,
   isPlaceholderEmail,
 } from "@/lib/guest-placeholder";
+import { detachGuestReservations } from "@/lib/reservation-change";
 import { signupsOfGuest } from "./signups";
 
 type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
@@ -112,12 +112,12 @@ export async function anonymiseGuest(
     .limit(1);
 
   // ── Reservations ───────────────────────────────────────────────
-  const moved = await tx
-    .update(reservations)
-    .set({ guestId: standIn.id, notes: null, occasion: null, customFields: null, updatedAt: now })
-    .where(and(eq(reservations.guestId, guest.id), eq(reservations.restaurantId, restaurantId)))
-    .returning({ id: reservations.id });
-  const reservationIds = moved.map((r) => r.id);
+  const reservationIds = await detachGuestReservations(tx, {
+    restaurantId,
+    guestId: guest.id,
+    standInId: standIn.id,
+    now,
+  });
   if (reservationIds.length > 0) {
     await tx.delete(reservationManageTokens).where(inArray(reservationManageTokens.reservationId, reservationIds));
     await tx.delete(bookingVerifications).where(inArray(bookingVerifications.reservationId, reservationIds));

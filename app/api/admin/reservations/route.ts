@@ -24,18 +24,21 @@ import {
   BookingConflictError,
   adjacentDates,
   bookingLock,
+  datesInReach,
   relativeToDate,
   timeToMinutes,
   type MinuteInterval,
 } from "@/lib/availability";
 import { HOLDING_STATUSES, rightNow, tableBlock, tableBlockMessage } from "@/lib/table-state";
+import { floorLock } from "@/lib/reservation-change";
 import { syncTablesForReservation } from "@/lib/table-sync";
 import {
   blockingParty,
+  notFreeToSit,
   seatedParties,
   seatedPartyMessage,
   type SeatedParty,
-} from "./_lib/seated-party";
+} from "@/lib/seated-party";
 import { cancelledRequestKinds } from "@/lib/reservation-declined";
 import {
   WALKIN_GUEST_EMAIL,
@@ -353,15 +356,14 @@ export async function POST(request: NextRequest) {
     parsed.data.bufferMinutes ?? restaurantRow?.bufferMinutes ?? 15;
 
   const requestedTableId = parsed.data.tableId || null;
-  const requestedCombined = parsed.data.combinedTableIds || [];
+  // Every table of a combination, the one named as the table included.
+  const joined = [...new Set([...(requestedTableId ? [requestedTableId] : []), ...(parsed.data.combinedTableIds || [])])];
+  const requestedCombined = requestedTableId && joined.length > 1 ? joined : [];
   const requiredTagIds = parsed.data.requiredTagIds || [];
 
   // Cross-tenant write guard: every explicitly referenced table must belong
   // to this restaurant (mirrors the PATCH handler).
-  const referencedIds = [
-    ...new Set([...(requestedTableId ? [requestedTableId] : []), ...requestedCombined]),
-  ];
-  if (referencedIds.some((id) => !UUID_RE.test(id))) {
+  if (joined.some((id) => !UUID_RE.test(id))) {
     return apiError("INVALID_TABLE");
   }
 
@@ -389,13 +391,15 @@ export async function POST(request: NextRequest) {
       // the day before and the day after (a late party sits past midnight),
       // so those are locked too, in the same order as the online route.
       for (const day of adjacentDates(date)) await tx.execute(bookingLock(restaurantId, day));
+      // A walk-in sits down now: nobody else at that table meanwhile.
+      if (status === "seated") await tx.execute(floorLock(restaurantId));
 
       const allTables = await tx
         .select()
         .from(tablesSchema)
         .where(eq(tablesSchema.restaurantId, restaurantId));
       const tableById = new Map(allTables.map((t) => [t.id, t]));
-      if (referencedIds.some((id) => !tableById.has(id))) {
+      if (joined.some((id) => !tableById.has(id))) {
         throw new BookingConflictError("Invalid table", 400);
       }
 
@@ -403,8 +407,8 @@ export async function POST(request: NextRequest) {
       // a completed, cancelled or no-show reservation holds nothing),
       // compared in integer minutes (unwrapped) so a booking that runs past
       // midnight is handled the same way as in the public booking flow. The
-      // day before and the day after are read too: a party of the evening
-      // before may still be seated, and a late slot runs into the morning.
+      // days around are read too: a party of the evening before may still be
+      // seated, and a late slot runs into the morning.
       const dayReservations = relativeToDate(
         await tx
           .select({
@@ -419,7 +423,7 @@ export async function POST(request: NextRequest) {
           .where(
             and(
               eq(reservations.restaurantId, restaurantId),
-              inArray(reservations.date, adjacentDates(date)),
+              inArray(reservations.date, datesInReach(date)),
               inArray(reservations.status, [...HOLDING_STATUSES]),
             ),
           ),
@@ -439,15 +443,17 @@ export async function POST(request: NextRequest) {
         });
 
       let tableId = requestedTableId;
-      let combinedTableIds = requestedCombined;
+      // Who sits down now needs a table that is free now, whatever the time
+      // of the reservation.
+      let parties: SeatedParty[] | null = status === "seated" ? await seatedParties(tx, restaurantId) : null;
+      const notFreeNow = (ids: string[]) =>
+        status === "seated" && parties ? notFreeToSit(ids, parties, tableById) : null;
 
       if (tableId) {
-        // Explicit table selected: verify it is free.
-        // If combined tables were specified, check all of them
-        const tablesToCheck =
-          combinedTableIds.length > 1 ? combinedTableIds : [tableId];
-        let parties: SeatedParty[] | null = null;
-        for (const checkId of tablesToCheck) {
+        // Explicit table selected: every one that will be stored is free.
+        const message = notFreeNow(joined);
+        if (message) throw new BookingConflictError(message);
+        for (const checkId of joined) {
           const table = tableById.get(checkId)!;
           const block = blockOf(table);
           if (!block) continue;
@@ -460,7 +466,6 @@ export async function POST(request: NextRequest) {
           );
         }
       } else {
-        combinedTableIds = [];
         // No table selected: auto-assign the smallest fitting available table
         const usable = allTables.filter((t) => t.status !== "maintenance");
 
@@ -488,7 +493,7 @@ export async function POST(request: NextRequest) {
         // table and staff assign tables or a combination afterwards.
         // Refusing it would leave staff no way to enter the group at all.
         for (const table of capacityMatches) {
-          if (!blockOf(table)) {
+          if (!blockOf(table) && !notFreeNow([table.id])) {
             tableId = table.id;
             break;
           }
@@ -575,7 +580,7 @@ export async function POST(request: NextRequest) {
           restaurantId,
           guestId: guest.id,
           tableId,
-          combinedTableIds: combinedTableIds.length > 1 ? combinedTableIds : [],
+          combinedTableIds: requestedCombined,
           date,
           time,
           partySize,
@@ -594,6 +599,14 @@ export async function POST(request: NextRequest) {
           reservationId: reservation.id,
           token: hashToken(manageToken),
         });
+      }
+
+      // Counted like one that is set later, so taking it back adds up.
+      if (status === "no_show") {
+        await tx
+          .update(guests)
+          .set({ noShowCount: sql`${guests.noShowCount} + 1` })
+          .where(eq(guests.id, guest.id));
       }
 
       // A party entered as seated (a walk-in) occupies its tables.

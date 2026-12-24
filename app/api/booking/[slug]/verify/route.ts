@@ -14,7 +14,7 @@ import {
 import { clientIp, hashToken } from "@/lib/security";
 import { rateLimitDb } from "@/lib/api-rate-limit";
 import { dispatchWebhook } from "@/lib/webhooks";
-import { recordReservationChanged, recordReservationVerified } from "@/lib/events";
+import { recordReservationVerified } from "@/lib/events";
 import { isRequestMode } from "@/lib/availability";
 import {
   bookingErrorResponse,
@@ -23,7 +23,7 @@ import {
   type BookingErrorCode,
   type BookingLang,
 } from "@/lib/booking-errors";
-import { releaseReservationQuota } from "@/lib/billing/quota";
+import { awaitsVerification, changeReservation } from "@/lib/reservation-change";
 import { newReservationManageUrl } from "@/lib/manage-links";
 import { formatRestaurantAddress } from "@/lib/restaurant-address";
 import { guestLangOf, withGuestLang } from "@/lib/guest-language";
@@ -31,7 +31,7 @@ import { guestLangOf, withGuestLang } from "@/lib/guest-language";
 type VerifyFailure = "invalid" | "expired" | "already_verified" | "cancelled";
 
 /** Thrown inside the verify transaction to roll it back. */
-class CancelledMeanwhile extends Error {}
+class LinkUsed extends Error {}
 
 const VERIFY_CODES: Record<VerifyFailure, BookingErrorCode> = {
   invalid: "TOKEN_INVALID",
@@ -183,23 +183,19 @@ async function verify(request: NextRequest, slug: string, token: string | null, 
     // Cancel the unverified reservation (only if it is still pending — the
     // reminder cron may already have done this).
     // The unit it used of the monthly quota goes back with it (decision B4).
-    const cancelled = await db.transaction(async (tx) => {
-      const [row] = await tx
-        .update(reservations)
-        .set({ status: "cancelled", updatedAt: new Date() })
-        .where(
-          and(
-            eq(reservations.id, verification.reservationId),
-            eq(reservations.status, "pending"),
-          ),
-        )
-        .returning();
-      if (row) await releaseReservationQuota(tx, row.id);
-      if (row) {
-        await recordReservationChanged({ system: "system" }, { before: reservation, after: row, guest, expired: true }, tx);
-      }
-      return row;
+    const change = await changeReservation({
+      restaurantId: restaurant.id,
+      id: reservation.id,
+      by: { system: "system" },
+      record: { guest, expired: true },
+      // A click just before the link ran out may still be on its way.
+      patch: async (current, tx) =>
+        current.status === "pending" && (await awaitsVerification(tx, reservation.id)) ? { status: "cancelled" } : null,
     });
+    if (!change.ok && change.reason === "not_applicable" && change.current.status !== "cancelled") {
+      return verifyFailure("already_verified", lang);
+    }
+    const cancelled = change.ok ? change.after : null;
 
     if (cancelled) {
       dispatchWebhook({
@@ -231,53 +227,56 @@ async function verify(request: NextRequest, slug: string, token: string | null, 
     });
   }
 
-  // Determine the correct status now that email is verified
-  const newStatus =
-    isRequestMode(restaurant, reservation.partySize) ||
-    restaurant.confirmationMode === "request"
-      ? "pending"
-      : "confirmed";
-
   // Use the link and change the reservation in one step, each only if it is
-  // still as it was read above: two requests with the same link, or a
-  // cancellation at the same moment, cannot both win.
-  const outcome = await db.transaction(async (tx) => {
-    const [used] = await tx
-      .update(bookingVerifications)
-      .set({ verifiedAt: new Date() })
-      .where(and(eq(bookingVerifications.id, verification.id), isNull(bookingVerifications.verifiedAt)))
-      .returning({ id: bookingVerifications.id });
-    if (!used) return "already_verified" as const;
-    const [row] = await tx
-      .update(reservations)
-      .set({ status: newStatus, updatedAt: new Date() })
-      .where(and(eq(reservations.id, reservation.id), eq(reservations.status, "pending")))
-      .returning();
-    // Cancelled between the read and here: leave the transaction, so the
-    // link stays unused.
-    if (!row) throw new CancelledMeanwhile();
-    await recordReservationVerified({ guest }, { before: reservation, after: row, guest }, tx);
-    return row;
+  // still open: two requests with the same link, or a cancellation at the
+  // same moment, cannot both win.
+  const outcome = await changeReservation({
+    restaurantId: restaurant.id,
+    id: reservation.id,
+    by: { guest },
+    patch: (current) =>
+      current.status !== "pending"
+        ? null
+        : {
+            status:
+              isRequestMode(restaurant, current.partySize) || restaurant.confirmationMode === "request"
+                ? "pending"
+                : "confirmed",
+          },
+    record: false,
+    also: async (tx, { before, after }) => {
+      const [used] = await tx
+        .update(bookingVerifications)
+        .set({ verifiedAt: new Date() })
+        .where(and(eq(bookingVerifications.id, verification.id), isNull(bookingVerifications.verifiedAt)))
+        .returning({ id: bookingVerifications.id });
+      if (!used) throw new LinkUsed();
+      await recordReservationVerified({ guest }, { before, after, guest }, tx);
+    },
   }).catch((err: unknown) => {
-    if (err instanceof CancelledMeanwhile) return "cancelled" as const;
+    if (err instanceof LinkUsed) return null;
     throw err;
   });
-  if (outcome === "already_verified" || outcome === "cancelled") {
-    return verifyFailure(outcome, lang);
+  if (!outcome) return verifyFailure("already_verified", lang);
+  if (!outcome.ok) {
+    // Cancelled between the read and here; the link stays unused.
+    const cancelled = outcome.reason !== "not_applicable" || outcome.current.status === "cancelled";
+    return verifyFailure(cancelled ? "cancelled" : "already_verified", lang);
   }
-  const updated = outcome;
+  const updated = outcome.after;
+  const newStatus = updated.status;
 
   if (newStatus === "confirmed") {
     dispatchWebhook({
       restaurantId: restaurant.id,
       event: "reservation.confirmed",
-      data: { reservation: updated ?? reservation, guest: guest ?? null },
+      data: { reservation: updated, guest: guest ?? null },
     });
   }
   dispatchWebhook({
     restaurantId: restaurant.id,
     event: "reservation.updated",
-    data: { reservation: updated ?? reservation },
+    data: { reservation: updated },
   });
 
   if (guest) {
@@ -293,9 +292,9 @@ async function verify(request: NextRequest, slug: string, token: string | null, 
       restaurantPhone: restaurant.phone || "",
       restaurantId: restaurant.id,
       restaurantEmail: restaurant.email,
-      date: reservation.date,
-      time: reservation.time,
-      partySize: reservation.partySize,
+      date: updated.date,
+      time: updated.time,
+      partySize: updated.partySize,
       manageUrl: withGuestLang(await newReservationManageUrl(slug, reservation.id), reservation),
       lang,
       occasion: reservation.occasion,

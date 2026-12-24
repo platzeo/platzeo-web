@@ -217,3 +217,34 @@ test("a failed load is not shown as an empty day", async ({ page, context }) => 
   await expect(rows(page)).toHaveCount(3);
 });
 
+test("a change that meets somebody else's shows what is different and keeps the input", async ({ page, context }) => {
+  const home = await createHome();
+  const [reservation] = await fillDay(home, 1);
+  await loginAs(context, home.owner.email, home.owner.password);
+  await page.goto("/admin/reservations");
+  await rows(page).first().click();
+  await drawer(page).getByRole("button", { name: "Bearbeiten" }).click();
+  await drawer(page).getByLabel("Uhrzeit").fill("20:15");
+  await drawer(page).getByLabel("Notizen").fill("Fensterplatz");
+
+  // A colleague moves the same reservation meanwhile.
+  await db
+    .update(schema.reservations)
+    .set({ time: "18:30", partySize: 4 })
+    .where(eq(schema.reservations.id, reservation.id));
+  await drawer(page).getByRole("button", { name: "Speichern" }).click();
+
+  const alert = drawer(page).getByRole("alert");
+  await expect(alert).toContainText("Diese Reservierung wurde inzwischen geändert.");
+  await expect(alert).toContainText("Uhrzeit: 11:00 → 18:30");
+  await expect(alert).toContainText("Personen: 2 → 4");
+  await expect(drawer(page).getByLabel("Uhrzeit")).toHaveValue("20:15");
+  await expect(drawer(page).getByLabel("Notizen")).toHaveValue("Fensterplatz");
+  await expect(drawer(page).locator("#edit-reservation-party")).toHaveValue("4");
+
+  // Saving again is a decision about what is on the screen now.
+  await drawer(page).getByRole("button", { name: "Speichern" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Änderungen gespeichert" })).toBeVisible();
+  const [row] = await db.select().from(schema.reservations).where(eq(schema.reservations.id, reservation.id));
+  expect(row).toMatchObject({ time: "20:15:00", partySize: 4, notes: "Fensterplatz" });
+});

@@ -10,7 +10,7 @@ import { db } from "@/lib/db";
 import { guests, reservations } from "@/lib/db/schema";
 import type { Tx } from "@/lib/events";
 import { seatedSinceLabel } from "@/lib/seated-now";
-import { reservationTableIds, type TableBlock } from "@/lib/table-state";
+import { reservationTableIds, tableBlockMessage, type TableBlock } from "@/lib/table-state";
 
 type Conn = Tx | typeof db;
 
@@ -71,6 +71,35 @@ export function seatedPartyMessage(party: SeatedParty, tableName: string | null 
   const who = [party.firstName, party.lastName].filter(Boolean).join(" ") || "eine andere Gruppe";
   const table = tableName ? `Tisch ${tableName}` : "diesem Tisch";
   return `An ${table} sitzt noch ${who} (seit ${seatedSinceLabel(party)}). Bitte zuerst abschließen oder einen anderen Tisch wählen.`;
+}
+
+/**
+ * Why a party cannot sit down at `tableIds` right now, or null. Whatever the
+ * time of its reservation, and before anything the table is booked for later
+ * on (L-1): two parties cannot sit at one table, so whoever is seated there
+ * has to be completed or seated elsewhere first. Whoever is seated counts,
+ * on whatever day that visit began: a walk-in of the evening before still
+ * sits there after midnight (S2VP-10). And a table staff marked by hand
+ * ("Besetzt", "Reserviert") or blocked is not free now either (S3CD-03).
+ *
+ * `own`: tables the party sits at already, they are not in the way.
+ */
+export function notFreeToSit(
+  tableIds: readonly string[],
+  parties: SeatedParty[],
+  tableById: ReadonlyMap<string, { name: string; status: string }>,
+  own: readonly string[] = [],
+): string | null {
+  const hit = partyAtTables(parties, tableIds);
+  if (hit) return seatedPartyMessage(hit.party, tableById.get(hit.tableId)?.name);
+  for (const tableId of tableIds) {
+    const table = tableById.get(tableId);
+    if (!table || table.status === "free" || own.includes(tableId)) continue;
+    const reason =
+      table.status === "maintenance" ? "maintenance" : table.status === "reserved" ? "reserved_now" : "occupied_now";
+    return tableBlockMessage({ reason }, table.name);
+  }
+  return null;
 }
 
 /**

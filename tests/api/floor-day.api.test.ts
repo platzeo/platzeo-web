@@ -133,6 +133,34 @@ describe("a refusal at an occupied table names who sits there (S2CK-05)", () => 
     expect(row.status).toBe("seated");
   });
 
+  it.each(["entered as a walk-in", "moved from another table"])(
+    "names the party although the table has a later reservation: %s",
+    async (how) => {
+      await clearFloor();
+      await db
+        .update(schema.reservations)
+        .set({ status: "cancelled" })
+        .where(and(eq(schema.reservations.restaurantId, restaurantId), eq(schema.reservations.status, "confirmed")));
+      await stillSeated(T1, yesterday, "22:30");
+      // The slots below begin now; this one collides with them at any hour.
+      const now = timeStrInTz(new Date());
+      const later = await reservation({ tableId: T1, date: today, time: now, durationMinutes: 180 });
+
+      const party = { date: today, time: now, partySize: 2 };
+      const res =
+        how === "entered as a walk-in"
+          ? await request("/api/admin/reservations", {
+              method: "POST",
+              jar: owner,
+              json: { ...party, guestFirstName: "Walk-in", tableId: T1, source: "walkin", status: "seated" },
+            })
+          : await patch((await stillSeated(T2, today, now)).id, { tableId: T1 });
+      await db.update(schema.reservations).set({ status: "cancelled" }).where(eq(schema.reservations.id, later.id));
+      expect(res.status, res.body).toBe(409);
+      expect(res.json<Json>().error).toContain(`An Tisch T1 sitzt noch ${guestName} (seit gestern 22:30 Uhr).`);
+    },
+  );
+
   it("names the party when a seated party is moved onto its table", async () => {
     await clearFloor();
     await stillSeated(T1, yesterday, "22:30");

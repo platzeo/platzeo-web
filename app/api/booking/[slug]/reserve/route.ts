@@ -37,12 +37,13 @@ import {
   BookingConflictError,
   adjacentDates,
   bookingLock,
+  datesInReach,
   eventBlocksForDate,
-  filterOnlineBookableTables,
   filterOnlineTables,
-  findFreeTable,
+  findFreeTables,
   freeOnlineSeats,
   isRequestMode,
+  onlineTableOptions,
   relativeToDate,
   resolveBookableSlot,
   wholeHouseBlocked,
@@ -240,20 +241,21 @@ export async function POST(
       ? "pending"
       : "confirmed";
 
-  // Candidate tables (online-bookable, fitting, area rules), smallest first.
+  // Candidate tables, single or joined (online-bookable, fitting, area
+  // rules), smallest first. The slots route asks for the same.
   const [allTables, allAreas] = await Promise.all([
     db.select().from(tables).where(eq(tables.restaurantId, restaurant.id)),
     db.select().from(areas).where(eq(areas.restaurantId, restaurant.id)),
   ]);
-  const availableTables = filterOnlineBookableTables(allTables, allAreas, partySize);
-  // A party above the request threshold may be larger than every single
-  // table. The restaurant decides about a request and can push tables
+  const options = onlineTableOptions(allTables, allAreas)(partySize);
+  // A party above the request threshold may be larger than everything that
+  // is set up. The restaurant decides about a request and can push tables
   // together, so the request is taken while the free online tables together
   // have enough seats, and stored without a table.
   const requestTables = requestMode ? filterOnlineTables(allTables, allAreas) : [];
   const requestSeats = requestTables.reduce((sum, t) => sum + t.maxCapacity, 0);
 
-  if (availableTables.length === 0 && requestSeats < partySize) {
+  if (options.single.length + options.joined.length === 0 && requestSeats < partySize) {
     return bookingErrorResponse("NO_TABLES_AVAILABLE", 409, lang, undefined, CORS);
   }
 
@@ -292,8 +294,7 @@ export async function POST(
       // A table can still be occupied from the evening before, and a late
       // slot runs into the next morning, so the neighbouring days are locked
       // and read as well (always in the same order: no deadlock).
-      const days = adjacentDates(date);
-      for (const day of days) await tx.execute(bookingLock(restaurant.id, day));
+      for (const day of adjacentDates(date)) await tx.execute(bookingLock(restaurant.id, day));
 
       // An exact repeat (same address, day, time and party size) of a booking
       // that is still active creates no second one (G-27). A booking whose
@@ -329,7 +330,7 @@ export async function POST(
           .where(
             and(
               eq(reservations.restaurantId, restaurant.id),
-              inArray(reservations.date, days),
+              inArray(reservations.date, datesInReach(date)),
               inArray(reservations.status, [...HOLDING_STATUSES])
             )
           ),
@@ -376,17 +377,9 @@ export async function POST(
           now: tableNow,
         });
 
-      const table = findFreeTable(
-        availableTables,
-        slot,
-        existingReservations,
-        eventBlocks,
-        bufferMinutes,
-        null,
-        alsoBlocked,
-      );
+      const free = findFreeTables(options, slot, existingReservations, eventBlocks, bufferMinutes, alsoBlocked);
       if (
-        !table &&
+        !free &&
         freeOnlineSeats(requestTables, slot, existingReservations, eventBlocks, bufferMinutes, alsoBlocked) <
           partySize
       ) {
@@ -462,7 +455,8 @@ export async function POST(
         .values({
           restaurantId: restaurant.id,
           guestId: guest.id,
-          tableId: table?.id ?? null,
+          tableId: free?.[0].id ?? null,
+          combinedTableIds: free && free.length > 1 ? free.map((t) => t.id) : [],
           date,
           time,
           partySize,

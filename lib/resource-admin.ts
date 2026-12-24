@@ -9,7 +9,7 @@
 import { and, eq, gt, inArray, lt, ne, sql } from "drizzle-orm";
 import { db, type Database } from "@/lib/db";
 import { guests, resourceBlocks, resourceBookings, resources, restaurants } from "@/lib/db/schema";
-import { countResourceConflicts, resourceBlockConflicts } from "@/lib/availability";
+import { resourceBlockConflicts, unitsInUse } from "@/lib/availability";
 import { dateStrInTz, timeStrInTz } from "@/lib/dates";
 import { withRestaurantBrand } from "@/lib/email/brand";
 import { sendMail } from "@/lib/email/transport";
@@ -69,8 +69,8 @@ export const BOOKING_TIME_WARNINGS: Record<BookingTimeProblem, string> = {
 
 /**
  * True when no unit of the activity is free from `startsAt` to `endsAt`:
- * as many bookings as there are units overlap (with the buffer), or the
- * time is blocked. Same rule as the public book route; `exceptBookingId`
+ * all of them are in use at some moment (with the buffer), or the time is
+ * blocked. Same rule as the public book route; `exceptBookingId`
  * leaves the booking that is being changed out of the count.
  */
 export async function noUnitFree(
@@ -95,7 +95,7 @@ export async function noUnitFree(
         ...(exceptBookingId ? [ne(resourceBookings.id, exceptBookingId)] : []),
       ),
     );
-  if (countResourceConflicts(nearby, candidate, resource.bufferMinutes) >= Math.max(1, resource.quantity)) {
+  if (unitsInUse(nearby, candidate, resource.bufferMinutes) >= Math.max(1, resource.quantity)) {
     return true;
   }
 

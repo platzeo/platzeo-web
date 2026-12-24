@@ -47,6 +47,9 @@ export const BOOKING_RULE_BOUNDS = {
   tableWarningMinutes: { min: 0, max: 240 },
 } as const;
 
+/** The longest visit staff can enter: a day. */
+export const MAX_VISIT_MINUTES = 24 * 60;
+
 export type BookingRuleKey = keyof typeof BOOKING_RULE_BOUNDS;
 
 /** A whole number inside the bounds of a booking rule, with German messages. */
