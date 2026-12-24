@@ -94,7 +94,7 @@ async function openGuest(page: Page, name: string) {
   await expect(drawer(page).getByRole("heading", { name: "Statistik" })).toBeVisible();
 }
 
-test("every row shows who it is, and nothing collides", async ({ page, context, issues }) => {
+test("every row shows who it is, and nothing collides", { tag: ["@tablet", "@phone"] }, async ({ page, context, issues }) => {
   const h = await house();
   await openGuests(page, context, h.host);
 
@@ -146,7 +146,7 @@ test("every row shows who it is, and nothing collides", async ({ page, context, 
   expect(issues.all()).toEqual([]);
 });
 
-test("the table has its columns where there is room for them", async ({ page, context }, info) => {
+test("the table has its columns where there is room for them", { tag: "@phone" }, async ({ page, context }, info) => {
   const h = await house();
   await openGuests(page, context, h.host);
   const headers = page.getByRole("button", { name: /^(Gast|E-Mail|Telefon|Treue|No-Shows|Res\.)/ });
@@ -171,7 +171,7 @@ test("the table has its columns where there is room for them", async ({ page, co
   }
 });
 
-test("the search finds guests the way staff type them", async ({ page, context }, info) => {
+test("the search finds guests the way staff type them", { tag: "@phone" }, async ({ page, context }, info) => {
   const h = await house();
   await openGuests(page, context, h.host);
   const cases: Array<[string, string[]]> = [

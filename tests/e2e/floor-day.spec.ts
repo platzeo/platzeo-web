@@ -86,7 +86,7 @@ test("today's reservation list shows the party still seated since yesterday (S2C
   await expect(row).toBeVisible();
 });
 
-test("the status menu of a table card says that Frei completes the visit (S2CK-02)", async ({ page, context }) => {
+test("the status menu of a table card says that Frei completes the visit (S2CK-02)", { tag: "@phone" }, async ({ page, context }) => {
   const home = await createHome();
   await seatedSinceYesterday(home);
   await loginAs(context, home.owner.email, home.owner.password);
@@ -102,8 +102,7 @@ test("the status menu of a table card says that Frei completes the visit (S2CK-0
   await expect(page.getByRole("menuitem", { name: /^Gesperrt/ })).not.toContainText("Schließt");
 });
 
-test("the day header of the calendar stays in view when the day is wider than a phone (S2CK-03)", async ({ page, context }, testInfo) => {
-  test.skip(testInfo.project.name !== "phone", "the grid scrolls sideways on a phone only");
+test("the day header of the calendar stays in view when the day is wider than a phone (S2CK-03)", { tag: ["@phone", "@no-desktop"] }, async ({ page, context }) => {
   const home = await createHome();
   for (const firstName of ["Anna", "Bert", "Carla", "Dora"]) {
     await addReservation(home, { tableId: null, time: "19:00", firstName });
@@ -120,8 +119,7 @@ test("the day header of the calendar stays in view when the day is wider than a 
   expect(text.x + text.width).toBeLessThanOrEqual(outer.x + outer.width + 1);
 });
 
-test("the taller time grid on a tablet opens at the day's opening hour (AO2-08)", async ({ page, context }, testInfo) => {
-  test.skip(testInfo.project.name !== "tablet", "the grid is taller where a finger points");
+test("the taller time grid on a tablet opens at the day's opening hour (AO2-08)", { tag: ["@tablet", "@no-desktop"] }, async ({ page, context }) => {
   const home = await createHome();
   // Tomorrow opens at 17:00, the other days at 11:00 (the axis starts at 10).
   const tomorrow = new Date(`${addDaysStr(today, 1)}T12:00:00Z`);
@@ -151,8 +149,7 @@ test("the taller time grid on a tablet opens at the day's opening hour (AO2-08)"
 test.describe("a landscape tablet", () => {
   test.use({ viewport: { width: 1180, height: 820 } });
 
-  test("folds the status tiles into one row above the plan (AO2-01)", async ({ page, context }, testInfo) => {
-    test.skip(testInfo.project.name === "phone", "a phone is not a landscape tablet");
+  test("folds the status tiles into one row above the plan (AO2-01)", { tag: ["@tablet", "@no-desktop"] }, async ({ page, context }) => {
     const home = await createHome();
     await loginAs(context, home.owner.email, home.owner.password);
     await page.goto("/admin/tables");
@@ -164,8 +161,7 @@ test.describe("a landscape tablet", () => {
     expect((await tile.boundingBox())!.height).toBeGreaterThan(50);
   });
 
-  test("gives the days of the date picker 44 px (AO2-02)", async ({ page, context }, testInfo) => {
-    test.skip(testInfo.project.name !== "tablet", "the wider aside is for a finger");
+  test("gives the days of the date picker 44 px (AO2-02)", { tag: ["@tablet", "@no-desktop"] }, async ({ page, context }) => {
     const home = await createHome();
     await loginAs(context, home.owner.email, home.owner.password);
     await page.goto("/admin/reservations");

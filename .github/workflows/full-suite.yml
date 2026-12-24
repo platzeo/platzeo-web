@@ -1,11 +1,11 @@
 name: Full suite
 
-# Everything `npm test` runs locally, split into jobs that run side by side:
-# the checks without a server, the API suite, and the browser suite once per
-# width. The last two run against a production build with Postgres 18 and
-# Mailpit from dev/docker-compose.yml. Nightly, and by hand from the Actions
-# tab. The nightly run is skipped when master has not changed since the last
-# green run.
+# The suites that need a server, in jobs that run side by side: the API suite,
+# and the browser suite on a desktop and on the small screens. They run against
+# a production build with Postgres 18 and Mailpit from dev/docker-compose.yml.
+# Types, lint and unit tests ran in ci.yml on the same commit. Nightly, and by
+# hand from the Actions tab. The nightly run is skipped when master has not
+# changed since the last green run.
 
 on:
   schedule:
@@ -49,44 +49,27 @@ jobs:
     needs: changed
     if: needs.changed.outputs.run == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: checks
-            args: --only typecheck,lint,unit
           - name: api
             args: --only api
-            server: true
           - name: browser desktop
             args: --only e2e --width desktop
-            server: true
             browser: true
-          - name: browser tablet
-            args: --only e2e --width tablet
-            server: true
-            browser: true
-          - name: browser phone
-            args: --only e2e --width phone
-            server: true
+          - name: browser small screens
+            args: --only e2e --width tablet,phone
             browser: true
     env:
       NEXT_TELEMETRY_DISABLED: "1"
       CI: "1"
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
+      - uses: ./.github/actions/setup
 
       - name: Start Postgres and Mailpit
-        if: matrix.server
         run: node scripts/local.mjs up
 
       - name: Install the browser

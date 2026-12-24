@@ -97,8 +97,7 @@ async function flow(browser: Browser, baseURL: string, size: (typeof SIZES)[numb
   await context.close();
 }
 
-test("a restaurant asks for help and gets an answer", async ({ browser, baseURL }, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop", "runs once, at both sizes, in the desktop project");
+test("a restaurant asks for help and gets an answer", async ({ browser, baseURL }) => {
   test.setTimeout(120_000);
   let fake: FakeZammad | null = null;
   try {

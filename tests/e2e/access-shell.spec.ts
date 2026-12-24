@@ -12,7 +12,6 @@ import { mailLink, toTestUrl, waitForMail } from "../helpers/mailpit";
 import { addMember, createOrganisation } from "../helpers/roles";
 import { expect, expectNoHorizontalOverflow, loginAs, test, type Page } from "./fixtures";
 import { snap } from "./access-snap";
-import type { MembershipRole } from "@/lib/permissions/roles";
 
 const ALL_NAV = [
   "Dashboard",
@@ -29,63 +28,6 @@ const ALL_NAV = [
   "Staff App",
   "Abrechnung",
   "Einstellungen",
-];
-
-/** What each role is offered, and where it lands after the login. */
-const ROLES: Array<{
-  role: MembershipRole;
-  label: string;
-  nav: string[];
-  home: string;
-  settings: string[];
-}> = [
-  {
-    role: "restaurant_owner",
-    label: "Inhaber",
-    nav: ALL_NAV,
-    home: "/admin/dashboard",
-    // Both hold `settings.profile` (the notification mails) and
-    // `integrations.oauth.authorize` (connected applications). Only the
-    // owner holds `settings.export`, the data export (S3PR-05).
-    settings: ["Profil", "Öffnungszeiten", "Buchungseinstellungen", "Benachrichtigungen", "Tische & Raumplan", "Team", "Rollen", "API-Schlüssel", "Anwendungen", "Datenexport", "Mein Konto"],
-  },
-  {
-    role: "manager",
-    label: "Manager",
-    nav: ALL_NAV.filter((n) => n !== "Abrechnung"),
-    home: "/admin/dashboard",
-    // Both hold `settings.profile` (the notification mails) and
-    // `integrations.oauth.authorize` (connected applications).
-    settings: ["Profil", "Öffnungszeiten", "Buchungseinstellungen", "Benachrichtigungen", "Tische & Raumplan", "Team", "Rollen", "API-Schlüssel", "Anwendungen", "Mein Konto"],
-  },
-  {
-    role: "host",
-    label: "Empfang",
-    nav: ["Dashboard", "Kalender", "Reservierungen", "Veranstaltungen", "Aktivitäten", "Tische", "Gäste", "Analytics", "Treueprogramm", "Einstellungen"],
-    home: "/admin/dashboard",
-    settings: ["Mein Konto"],
-  },
-  {
-    role: "service",
-    label: "Service",
-    nav: ["Dashboard", "Kalender", "Reservierungen", "Tische", "Einstellungen"],
-    home: "/admin/dashboard",
-    settings: ["Mein Konto"],
-  },
-  {
-    role: "viewer",
-    label: "Nur ansehen",
-    nav: ["Dashboard", "Kalender", "Reservierungen", "Tische", "Einstellungen"],
-    home: "/admin/dashboard",
-    settings: ["Mein Konto"],
-  },
-  {
-    role: "accountant",
-    label: "Buchhaltung",
-    nav: ["Analytics", "Abrechnung", "Einstellungen"],
-    home: "/admin/analytics",
-    settings: ["Mein Konto"],
-  },
 ];
 
 async function world() {
@@ -118,46 +60,33 @@ async function navLabels(page: Page): Promise<string[]> {
   return (await sidebar(page).getByRole("navigation").getByRole("link").allInnerTexts()).map((t) => t.trim());
 }
 
-for (const expected of ROLES) {
-  test(`${expected.label}: the sidebar offers what the role may open and nothing else`, async ({
-    page,
-    context,
-  }) => {
-    const { org, restaurant } = await world();
-    const person = await createUser({
-      role: "viewer",
-      orgId: org.id,
-      firstName: "Maximiliane-Sophie",
-      lastName: "von Hohenlohe-Langenburg",
-    });
-    await addMember(person.user.id, restaurant.id, expected.role);
-    await loginAs(context, person.email, person.password);
-
-    // Everybody is sent to the dashboard first; who may not see it is taken on.
-    await page.goto("/admin/dashboard");
-    await expect(page).toHaveURL(new RegExp(`${expected.home}$`));
-    await openSidebar(page);
-    expect(await navLabels(page)).toEqual(
-      // Entries of pages built later are not this test's business.
-      expect.arrayContaining(expected.nav),
-    );
-    const offered = await navLabels(page);
-    for (const label of ALL_NAV.filter((n) => !expected.nav.includes(n))) {
-      expect(offered, `${expected.label} must not be offered ${label}`).not.toContain(label);
-    }
-    // The role of this restaurant, not the account role (which is "viewer").
-    await expect(page.getByTestId("sidebar-role")).toHaveText(expected.label);
-    await snap(page, `sidebar-${expected.role}`);
-
-    await page.goto("/admin/settings");
-    const sections = page.getByRole("navigation", { name: "Bereiche der Einstellungen" });
-    await expect(sections.locator("a, button")).toHaveText(expected.settings);
-    await page.goto("/admin/settings?tab=account");
-    await expect(page.getByTestId("account-role")).toHaveText(`Rolle in ${restaurant.name}: ${expected.label}`);
-    await expectNoHorizontalOverflow(page);
-    await snap(page, `account-${expected.role}`);
+// What every role is offered: tests/unit/permission-navigation.test.ts.
+test("the sidebar and the settings offer what the role may open and nothing else", { tag: "@phone" }, async ({ page, context }) => {
+  const { org, restaurant } = await world();
+  const person = await createUser({
+    role: "viewer",
+    orgId: org.id,
+    firstName: "Maximiliane-Sophie",
+    lastName: "von Hohenlohe-Langenburg",
   });
-}
+  await addMember(person.user.id, restaurant.id, "accountant");
+  await loginAs(context, person.email, person.password);
+
+  // Everybody is sent to the dashboard first; who may not see it is taken on.
+  await page.goto("/admin/dashboard");
+  await expect(page).toHaveURL(/\/admin\/analytics$/);
+  await openSidebar(page);
+  expect((await navLabels(page)).filter((label) => ALL_NAV.includes(label))).toEqual(["Analytics", "Abrechnung", "Einstellungen"]);
+  // The role of this restaurant, not the account role (which is "viewer").
+  await expect(page.getByTestId("sidebar-role")).toHaveText("Buchhaltung");
+  await snap(page, "sidebar-accountant");
+
+  await page.goto("/admin/settings?tab=account");
+  await expect(page.getByRole("navigation", { name: "Bereiche der Einstellungen" }).locator("a, button")).toHaveText(["Mein Konto"]);
+  await expect(page.getByTestId("account-role")).toHaveText(`Rolle in ${restaurant.name}: Buchhaltung`);
+  await expectNoHorizontalOverflow(page);
+  await snap(page, "account-accountant");
+});
 
 test("a page the role may not open says so and leads back", async ({ page, context }) => {
   const { org, restaurant } = await world();
@@ -359,7 +288,7 @@ for (const kind of ["admin", "support"] as const) {
   });
 }
 
-test("no restaurant, a lost restaurant and a locked restaurant each get their own page", async ({
+test("no restaurant, a lost restaurant and a locked restaurant each get their own page", { tag: "@phone" }, async ({
   page,
   context,
   browser,

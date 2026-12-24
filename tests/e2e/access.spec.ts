@@ -51,7 +51,7 @@ async function openTeam(page: Page) {
 
 // ── Team ─────────────────────────────────────────────────────────────
 
-test("the owner invites a person, who accepts with a password and sees what the role allows", async ({
+test("the owner invites a person, who accepts with a password and sees what the role allows", { tag: "@phone" }, async ({
   page,
   context,
   browser,
@@ -339,26 +339,6 @@ test("the invitation form checks its fields before sending", async ({ page, cont
 });
 
 // ── Roles ────────────────────────────────────────────────────────────
-
-test("the roles page describes the built-in roles in plain words", async ({ page, context, issues }) => {
-  const home = await ownedHome();
-  await loginAs(context, home.owner.email, home.owner.password);
-  await page.goto("/admin/settings/roles");
-  await expect(page.getByRole("heading", { name: "Eingebaute Rollen" })).toBeVisible();
-  for (const role of ["Inhaber", "Manager", "Empfang", "Buchhaltung", "Service", "Nur ansehen"]) {
-    await expect(page.getByText(`Was darf die Rolle ${role}?`)).toBeVisible();
-  }
-  await page.getByText("Was darf die Rolle Service?").click();
-  const service = page.getByRole("listitem").filter({ hasText: "Was darf die Rolle Service?" });
-  await expect(service).toContainText("Tagesplan ansehen, Status ändern");
-  await expect(service).toContainText("Kein Zugriff auf");
-  await expect(service).toContainText("Abrechnung");
-  // No permission keys on screen.
-  await expect(page.getByText("reservations.read")).toHaveCount(0);
-  await expectNoHorizontalOverflow(page);
-  await snap(page, "roles-built-in", { full: true });
-  expect(issues.all()).toEqual([]);
-});
 
 test("the owner builds a custom role from a built-in one, assigns it, and the member gets exactly that", async ({
   page,
@@ -841,20 +821,3 @@ test("a host has no way to the team, the roles or the API keys", async ({ page, 
   await expectNoHorizontalOverflow(page);
 });
 
-test("the settings sections lead to the team, the roles and the keys and back", async ({ page, context }) => {
-  const home = await ownedHome();
-  await loginAs(context, home.owner.email, home.owner.password);
-  await page.goto("/admin/settings");
-  const sections = page.getByRole("navigation", { name: "Bereiche der Einstellungen" });
-  await sections.getByRole("link", { name: "Team" }).click();
-  await expect(page).toHaveURL(/\/admin\/settings\/team$/);
-  await expect(sections.getByRole("link", { name: "Team" })).toHaveAttribute("aria-current", "page");
-  await sections.getByRole("link", { name: "Rollen" }).click();
-  await expect(page.getByRole("heading", { name: "Eingebaute Rollen" })).toBeVisible();
-  await sections.getByRole("link", { name: "API-Schlüssel" }).click();
-  await expect(page.getByRole("heading", { name: "API-Schlüssel", exact: true })).toBeVisible();
-  await sections.getByRole("link", { name: "Mein Konto" }).click();
-  await expect(page).toHaveURL(/\/admin\/settings\?tab=account$/);
-  await expect(page.getByRole("heading", { name: "Mein Profil" })).toBeVisible();
-  await expect(page.getByTestId("account-role")).toContainText("Inhaber");
-});

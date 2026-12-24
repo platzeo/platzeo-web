@@ -63,8 +63,7 @@ async function boxesOf(page: Page, names: RegExp[]): Promise<Box[]> {
   return boxes;
 }
 
-test("parties without a table at the same time are stacked in the Ohne Tisch row", async ({ page, context }, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop", "the rule is the same at every width");
+test("parties without a table at the same time are stacked in the Ohne Tisch row", async ({ page, context }) => {
   const home = await world([
     { time: "12:30", name: "Erste", durationMinutes: 90 },
     { time: "13:00", name: "Zweite", durationMinutes: 90 },
@@ -77,8 +76,7 @@ test("parties without a table at the same time are stacked in the Ohne Tisch row
   expect(second.x).toBeLessThan(first.x + first.width);
 });
 
-test("marks of visits close together stay apart in the week and the month", async ({ page, context }, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop", "the rule is the same at every width");
+test("marks of visits close together stay apart in the week and the month", async ({ page, context }) => {
   const home = await world([
     { time: "12:00", name: "Mittag", durationMinutes: 30, table: 0 },
     { time: "12:45", name: "Spaet", durationMinutes: 30, table: 0 },
@@ -91,8 +89,7 @@ test("marks of visits close together stay apart in the week and the month", asyn
   }
 });
 
-test("a turned table reads upright and a blocked one is not drawn like overtime", async ({ page, context }, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop", "the rule is the same at every width");
+test("a turned table reads upright and a blocked one is not drawn like overtime", async ({ page, context }) => {
   const home = await createOwnedRestaurant();
   const [t1, t2] = home.tables;
   await db

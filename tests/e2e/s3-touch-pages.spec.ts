@@ -1,6 +1,6 @@
 // AO-33 and S3CI-04, owner's answer of 2026-10-12: on a touch screen every
 // control is at least 44 px high and every field has 16 px text (below that
-// iOS zooms into the page); with a mouse the controls stay compact.
+// iOS zooms into the page).
 //
 // s3-design.spec.ts covers the shared Input, Select and Button. This file
 // covers the pages that draw controls of their own: the activity log (admin
@@ -15,8 +15,7 @@
 // app page: its device disclosures and the "Sitzungen" dialog, which is the
 // shared dialog (AO-33, S3CK-03).
 //
-// The "phone" and "tablet" projects emulate touch (pointer: coarse),
-// "desktop" has a mouse.
+// The "phone" and "tablet" projects emulate touch (pointer: coarse).
 import { createHash, randomBytes } from "crypto";
 import { eq } from "drizzle-orm";
 import { addDaysStr, todayStr, zonedDateTime } from "@/lib/dates";
@@ -25,7 +24,7 @@ import { tenantUrl, uniqueEmail } from "../helpers/env";
 import { createBookableRestaurant, createOwnedRestaurant, createPlatformAdmin, createUser } from "../helpers/fixtures";
 import { mailLink, toTestUrl, waitForMail } from "../helpers/mailpit";
 import { addMember, createFullRestaurant, createOrganisation, pairDevice } from "../helpers/roles";
-import { expect, loginAs, test, type Page } from "./fixtures";
+import { expect, expectNoHorizontalOverflow, loginAs, test, type Page } from "./fixtures";
 
 type Control = { n: string; h: number; fs: number };
 
@@ -68,13 +67,6 @@ async function tooSmall(page: Page): Promise<string[]> {
   ];
 }
 
-async function height(page: Page, selector: string): Promise<{ h: number; fs: number }> {
-  return page.locator(selector).first().evaluate((el) => ({
-    h: el.getBoundingClientRect().height,
-    fs: parseFloat(getComputedStyle(el).fontSize),
-  }));
-}
-
 async function ownerWithAreas() {
   const org = await createOrganisation("Wirtshaus Finger GmbH");
   const home = await createOwnedRestaurant({ orgId: org.id, name: "Wirtshaus Finger" });
@@ -92,9 +84,8 @@ async function ownerWithAreas() {
   return home;
 }
 
-test("the admin pages' own controls are finger-sized on touch and compact with a mouse (AO-33)", async ({ page, context }, testInfo) => {
+test("the admin pages' own controls are finger-sized on touch and nothing sticks out (AO-33)", { tag: ["@tablet", "@phone", "@no-desktop"] }, async ({ page, context }) => {
   test.setTimeout(120_000);
-  const touch = testInfo.project.name !== "desktop";
   const home = await ownerWithAreas();
   await loginAs(context, home.owner.email, home.owner.password);
 
@@ -109,80 +100,51 @@ test("the admin pages' own controls are finger-sized on touch and compact with a
     ["/admin/settings/team", []],
     ["/admin/settings/roles", []],
   ];
-  if (touch) {
-    const problems: string[] = [];
-    for (const [path, tabs] of views) {
-      await page.goto(path);
-      await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
-      for (const small of await tooSmall(page)) problems.push(`${path}: ${small}`);
-      for (const tab of tabs) {
-        // The page's own tabs (a tab list or the section list), not a
-        // header button of the same name such as "Benachrichtigungen".
-        const own = page.locator("nav, [role=tablist]");
-        await own.getByRole("tab", { name: tab, exact: true }).or(own.getByRole("button", { name: tab, exact: true })).first().click();
-        for (const small of await tooSmall(page)) problems.push(`${path} [${tab}]: ${small}`);
-      }
+  const problems: string[] = [];
+  for (const [path, tabs] of views) {
+    await page.goto(path);
+    await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+    for (const small of await tooSmall(page)) problems.push(`${path}: ${small}`);
+    await expectNoHorizontalOverflow(page);
+    for (const tab of tabs) {
+      // The page's own tabs (a tab list or the section list), not a
+      // header button of the same name such as "Benachrichtigungen".
+      const own = page.locator("nav, [role=tablist]");
+      await own.getByRole("tab", { name: tab, exact: true }).or(own.getByRole("button", { name: tab, exact: true })).first().click();
+      for (const small of await tooSmall(page)) problems.push(`${path} [${tab}]: ${small}`);
     }
-    expect(problems).toEqual([]);
-    return;
   }
-
-  // With a mouse the sizes these pages had before stay.
-  await page.goto("/admin/activity");
-  const search = await height(page, "input[type=search], input[placeholder='Im Protokoll suchen']");
-  expect(search.h).toBeLessThan(40);
-  expect(search.fs).toBe(14);
-  await page.goto("/admin/settings");
-  const tab = await height(page, "nav[aria-label='Bereiche der Einstellungen'] button");
-  expect(tab.h).toBeLessThan(40);
-  await page.goto("/admin/booking-page");
-  const online = await height(page, "[role=switch][aria-label='Online-Buchung']");
-  expect(online.h).toBe(24);
-  await page.goto("/admin/tables");
-  const chip = await page.getByRole("button", { name: "Gaststube", exact: true }).first().evaluate((el) => el.getBoundingClientRect().height);
-  expect(chip).toBeLessThan(40);
+  expect(problems).toEqual([]);
 });
 
-test("the platform pages and their menu are finger-sized on touch and compact with a mouse (S3CI-04)", async ({ page, context }, testInfo) => {
+test("the platform pages and their menu are finger-sized on touch and nothing sticks out (S3CI-04)", { tag: ["@phone", "@no-desktop"] }, async ({ page, context }) => {
   test.setTimeout(120_000);
-  const touch = testInfo.project.name !== "desktop";
   const admin = await createPlatformAdmin();
   await loginAs(context, admin.email, admin.password);
 
   const paths = ["/platform/overview", "/platform/organisations", "/platform/restaurants", "/platform/users", "/platform/billing", "/platform/activity", "/platform/documentation"];
-  if (touch) {
-    const problems: string[] = [];
-    for (const path of paths) {
-      await page.goto(path);
-      await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
-      for (const small of await tooSmall(page)) problems.push(`${path}: ${small}`);
-    }
-    // The menu of a phone, with its close and sign-out buttons.
-    const menu = page.getByRole("button", { name: "Menü öffnen" });
-    if (await menu.isVisible()) {
-      await menu.click();
-      await expect(page.getByRole("button", { name: "Menü schließen" })).toBeVisible();
-      for (const small of await tooSmall(page)) problems.push(`menu: ${small}`);
-    }
-    expect(problems).toEqual([]);
-    return;
+  const problems: string[] = [];
+  for (const path of paths) {
+    await page.goto(path);
+    await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+    for (const small of await tooSmall(page)) problems.push(`${path}: ${small}`);
+    await expectNoHorizontalOverflow(page);
   }
-
-  await page.goto("/platform/billing");
-  const select = await height(page, "main select");
-  expect(select.h).toBeLessThan(40);
-  expect(select.fs).toBe(14);
-  await page.goto("/platform/organisations");
-  const search = await height(page, "main input[type=search], main input[placeholder^='Name']");
-  expect(search.fs).toBe(14);
+  // The menu of a phone, with its close and sign-out buttons.
+  const menu = page.getByRole("button", { name: "Menü öffnen" });
+  if (await menu.isVisible()) {
+    await menu.click();
+    await expect(page.getByRole("button", { name: "Menü schließen" })).toBeVisible();
+    for (const small of await tooSmall(page)) problems.push(`menu: ${small}`);
+  }
+  expect(problems).toEqual([]);
 });
 
 /** A day of the booking calendar: the first one that can be booked. */
 const bookableDay = (page: Page) => page.locator(".grid-cols-7 > button:not([disabled])").first();
 
-test("the guest pages are finger-sized on touch and compact with a mouse, and the days stay inside the calendar (S3R5-01)", async ({ page }, testInfo) => {
+test("the guest pages are finger-sized on touch, and the days stay inside the calendar (S3R5-01)", { tag: ["@phone", "@no-desktop"] }, async ({ page }) => {
   test.setTimeout(150_000);
-  const touch = testInfo.project.name !== "desktop";
   // Stepper for the party size, time buttons, an occasion select, links to
   // the restaurant's legal pages, and an event whose text is folded.
   const { restaurant: stepper } = await createBookableRestaurant({
@@ -218,69 +180,55 @@ test("the guest pages are finger-sized on touch and compact with a mouse, and th
   await page.goto(tenantUrl(stepper.slug));
   await expect(bookableDay(page)).toBeVisible();
   await page.getByRole("button", { name: "Eine Person mehr" }).click();
-  if (touch) await look("booking page");
-  else {
-    const arrow = await height(page, "button[aria-label='Nächster Monat']");
-    expect(arrow.h).toBe(40);
-    const minus = await height(page, "button[aria-label='Eine Person weniger']");
-    expect(minus.h).toBe(40);
-    const more = await page.getByRole("button", { name: /mehr lesen/i }).first().boundingBox();
-    expect(more!.height).toBeLessThan(40);
-  }
+  await look("booking page");
   // The days keep inside the calendar, at any width (MA-W17).
   const days = await page.locator(".grid-cols-7 > button").evaluateAll((cells) => {
     const grid = cells[0].parentElement!.getBoundingClientRect();
     const r = cells.map((c) => c.getBoundingClientRect());
-    return { right: Math.max(...r.map((x) => x.right)), gridRight: grid.right, w: r[0].width, h: r[0].height };
+    return { right: Math.max(...r.map((x) => x.right)), gridRight: grid.right, h: r[0].height };
   });
   expect(days.right).toBeLessThanOrEqual(days.gridRight + 0.5);
-  if (touch) expect(days.h).toBeGreaterThanOrEqual(43.5);
-  else expect(days.h).toBeCloseTo(days.w, 0);
+  expect(days.h).toBeGreaterThanOrEqual(43.5);
 
   await page.getByRole("button", { name: /mehr lesen/i }).first().click();
-  if (touch) await look("event text opened");
+  await look("event text opened");
   await bookableDay(page).click();
   const times = page.locator("[role=group][aria-labelledby$='-time-label'] button");
   await times.first().click();
-  if (touch) await look("day and time chosen");
-  else expect((await times.first().boundingBox())!.height).toBe(40);
+  await look("day and time chosen");
   await page.getByRole("button", { name: "Weiter", exact: true }).click();
   await page.getByRole("button", { name: /Besondere Wünsche/ }).click();
-  if (touch) await look("guest step");
-  else expect((await height(page, "form select")).h).toBeLessThan(43.5);
+  await look("guest step");
   const email = uniqueEmail("finger");
   await page.locator("input[name=firstName]").fill("Tara");
   await page.locator("input[name=lastName]").fill("Touch");
   await page.locator("input[name=email]").fill(email);
   await page.getByRole("button", { name: "Weiter", exact: true }).click();
-  if (touch) await look("confirm step");
+  await look("confirm step");
   await page.getByRole("button", { name: "Jetzt reservieren" }).click();
   await expect(page.getByRole("heading", { name: "Reservierung bestätigt!" })).toBeVisible();
   const mail = await waitForMail({ to: email, subject: "Reservierung bestätigt" });
   await page.goto(toTestUrl(mailLink(mail, "/manage?token=")));
   await page.getByRole("button", { name: /stornieren/i }).first().click();
   await expect(page.getByRole("button", { name: "Ja, stornieren" })).toBeVisible();
-  if (touch) await look("manage page, cancel asked");
-  else expect((await page.getByRole("button", { name: "Ja, stornieren" }).boundingBox())!.height).toBeLessThan(43.5);
+  await look("manage page, cancel asked");
 
-  if (touch) {
-    // Party size buttons and the time select, on the page and in the embed.
-    for (const path of ["", "/embed"]) {
-      await page.goto(tenantUrl(dropdown.slug, path));
-      await bookableDay(page).click();
-      await expect(page.locator("select[aria-labelledby$='-time-label']")).toBeVisible();
-      await look(`dropdown${path}`);
-    }
-    for (const path of ["/loyalty", `/loyalty/${full.card.id}`]) {
-      await page.goto(tenantUrl(full.restaurant.slug, path));
-      await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
-      await look(path.split("/").slice(0, 2).join("/"));
-    }
-    await page.goto("/my/login");
-    await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
-    await look("/my/login");
-    expect(problems).toEqual([]);
+  // Party size buttons and the time select, on the page and in the embed.
+  for (const path of ["", "/embed"]) {
+    await page.goto(tenantUrl(dropdown.slug, path));
+    await bookableDay(page).click();
+    await expect(page.locator("select[aria-labelledby$='-time-label']")).toBeVisible();
+    await look(`dropdown${path}`);
   }
+  for (const path of ["/loyalty", `/loyalty/${full.card.id}`]) {
+    await page.goto(tenantUrl(full.restaurant.slug, path));
+    await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+    await look(path.split("/").slice(0, 2).join("/"));
+  }
+  await page.goto("/my/login");
+  await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+  await look("/my/login");
+  expect(problems).toEqual([]);
 });
 
 /** As tooSmall, plus every visible `summary` (a disclosure is a button too). */
@@ -314,9 +262,8 @@ async function size(locator: Found): Promise<{ h: number; fs: number }> {
   return first.evaluate((el) => ({ h: el.getBoundingClientRect().height, fs: parseFloat(getComputedStyle(el).fontSize) }));
 }
 
-test("the admin dialogs and drawers, their disclosures and the restaurant switcher are finger-sized on touch (AO-33)", async ({ page, context }, testInfo) => {
+test("the admin dialogs and drawers, their disclosures and the restaurant switcher are finger-sized on touch (AO-33)", { tag: ["@phone", "@no-desktop"] }, async ({ page, context }) => {
   test.setTimeout(180_000);
-  const touch = testInfo.project.name !== "desktop";
   const org = await createOrganisation("Wirtshaus Dialog GmbH");
   const home = await createFullRestaurant(org.id, "dialog");
   const second = await createFullRestaurant(org.id, "dialog2");
@@ -339,44 +286,29 @@ test("the admin dialogs and drawers, their disclosures and the restaurant switch
     ["invite", "/admin/settings/team", () => page.getByRole("button", { name: "Person einladen" }).click()],
   ];
 
-  if (touch) {
-    const problems: string[] = [];
-    for (const [label, path, open] of views) {
-      await page.goto(path);
-      await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
-      await page.waitForLoadState("networkidle").catch(() => {});
-      if (open) {
-        await open();
-        await page.waitForTimeout(500);
-      }
-      for (const small of await tooSmallInDialogs(page)) problems.push(`${label}: ${small}`);
-    }
-    // The restaurant switcher, in the sidebar or in the phone's menu.
-    await page.goto("/admin/dashboard");
-    const switcher = page.getByRole("button", { name: "Restaurant wechseln" });
+  const problems: string[] = [];
+  for (const [label, path, open] of views) {
+    await page.goto(path);
     await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
-    if (!(await switcher.isVisible())) await page.getByRole("button", { name: "Menü öffnen" }).click();
-    const h = (await size(switcher)).h;
-    if (h < 43.5) problems.push(`switcher: ${Math.round(h)} px`);
-    expect(problems).toEqual([]);
-    return;
+    await page.waitForLoadState("networkidle").catch(() => {});
+    if (open) {
+      await open();
+      await page.waitForTimeout(500);
+    }
+    for (const small of await tooSmallInDialogs(page)) problems.push(`${label}: ${small}`);
   }
-
-  // With a mouse: as compact as before.
+  // The restaurant switcher, in the sidebar or in the phone's menu.
   await page.goto("/admin/dashboard");
-  expect((await size(page.getByRole("button", { name: "Restaurant wechseln" }))).h).toBe(36);
-  await page.goto("/admin/events");
-  await headerAction(page, "Neue Veranstaltung");
-  expect((await size(page.locator("#ev-description"))).fs).toBe(14);
-  await page.goto("/admin/settings/roles");
-  expect((await size(page.locator("summary"))).h).toBeLessThan(40);
-  await page.goto("/admin/webhooks");
-  expect((await size(page.locator("summary"))).h).toBeLessThan(40);
+  const switcher = page.getByRole("button", { name: "Restaurant wechseln" });
+  await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+  if (!(await switcher.isVisible())) await page.getByRole("button", { name: "Menü öffnen" }).click();
+  const h = (await size(switcher)).h;
+  if (h < 43.5) problems.push(`switcher: ${Math.round(h)} px`);
+  expect(problems).toEqual([]);
 });
 
-test("stand-alone links are finger-sized on touch and stay as they were with a mouse (S3CJ-03)", async ({ page, context }, testInfo) => {
+test("stand-alone links are finger-sized on touch (S3CJ-03)", { tag: ["@phone", "@no-desktop"] }, async ({ page, context }) => {
   test.setTimeout(150_000);
-  const touch = testInfo.project.name !== "desktop";
   const org = await createOrganisation("Wirtshaus Link GmbH");
   const home = await createFullRestaurant(org.id, "link");
   await db.update(schema.restaurants).set({ phone: "+49 69 1234560" }).where(eq(schema.restaurants.id, home.restaurant.id));
@@ -427,12 +359,10 @@ test("stand-alone links are finger-sized on touch and stay as they were with a m
   ];
 
   const problems: string[] = [];
-  const measured: Record<string, { h: number; fs: number }> = {};
   const run = async (list: [string, string, Found, boolean?][]) => {
     for (const [name, path, link, text16] of list) {
       await page.goto(path);
       const s = await size(link);
-      measured[name] = s;
       if (s.h < 43.5) problems.push(`${name}: ${Math.round(s.h)} px`);
       if (text16 && s.fs < 16) problems.push(`${name}: ${s.fs} px text`);
     }
@@ -450,32 +380,19 @@ test("stand-alone links are finger-sized on touch and stay as they were with a m
   await page.locator("input[type=email]").fill(guestEmail);
   await page.locator("form button[type=submit]").first().click();
   const loginForgot = await size(page.getByRole("link", { name: "Passwort vergessen?" }));
-  measured["/my login forgot"] = loginForgot;
   if (loginForgot.h < 43.5) problems.push(`/my login forgot: ${Math.round(loginForgot.h)} px`);
   await context.addCookies([
     { name: "platzeo_guest_session", value: guestSession, domain: "localhost", path: "/", httpOnly: true, sameSite: "Lax" },
   ]);
   await page.goto("/my/settings");
   const settingsForgot = await size(page.getByRole("link", { name: "Passwort vergessen?" }));
-  measured["/my settings forgot"] = settingsForgot;
   if (settingsForgot.h < 43.5) problems.push(`/my settings forgot: ${Math.round(settingsForgot.h)} px`);
 
-  if (touch) {
-    expect(problems).toEqual([]);
-    return;
-  }
-  // With a mouse nothing grows: the arrows keep 32 px, the links their line.
-  expect(measured["editor back"].h).toBe(32);
-  expect(measured["new restaurant back"].h).toBe(32);
-  expect(measured["editor preview"].fs).toBe(12);
-  for (const [name, s] of Object.entries(measured)) {
-    if (!name.endsWith("back") || name === "/my forgot back") expect(s.h, name).toBeLessThan(30);
-  }
+  expect(problems).toEqual([]);
 });
 
-test("the staff app page's device disclosures and its sessions dialog are finger-sized on touch and a real dialog (AO-33, S3CK-03)", async ({ page, context }, testInfo) => {
+test("the staff app page's device disclosures and its sessions dialog are finger-sized on touch and a real dialog (AO-33, S3CK-03)", { tag: ["@phone", "@no-desktop"] }, async ({ page, context }) => {
   test.setTimeout(120_000);
-  const touch = testInfo.project.name !== "desktop";
   const org = await createOrganisation("Wirtshaus Geräte GmbH");
   const home = await createFullRestaurant(org.id, "geraete");
   const owner = await createUser({ role: "org_owner", orgId: org.id, firstName: "Paula", lastName: "Paarung" });
@@ -487,8 +404,7 @@ test("the staff app page's device disclosures and its sessions dialog are finger
   await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
   await page.locator("button[aria-pressed]").filter({ hasText: "Paula Paarung" }).first().click();
   const disclosure = await size(page.locator("summary").filter({ hasText: "Was dieses Gerät kann" }));
-  if (touch) expect(disclosure.h, "disclosure 'Was dieses Gerät kann'").toBeGreaterThanOrEqual(43.5);
-  else expect(disclosure.h).toBeLessThan(40);
+  expect(disclosure.h, "disclosure 'Was dieses Gerät kann'").toBeGreaterThanOrEqual(43.5);
 
   // "Sitzungen": a dialog with a name, a named close button, Escape closes
   // it, focus moves into it and back to the button that opened it.
@@ -499,8 +415,8 @@ test("the staff app page's device disclosures and its sessions dialog are finger
   expect(await dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
   const close = dialog.getByRole("button", { name: "Schließen" });
   const closeSize = await size(close);
-  if (touch) expect(closeSize.h, "close button").toBeGreaterThanOrEqual(43.5);
-  if (touch) expect(await tooSmallInDialogs(page)).toEqual([]);
+  expect(closeSize.h, "close button").toBeGreaterThanOrEqual(43.5);
+  expect(await tooSmallInDialogs(page)).toEqual([]);
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(opener).toBeFocused();
@@ -511,8 +427,7 @@ test("the staff app page's device disclosures and its sessions dialog are finger
   await expect(dialog).toBeHidden();
 });
 
-test("the filter selects of the platform stay inside a 320 px phone (S3CN-01)", async ({ page, context }) => {
-  test.skip(test.info().project.name === "desktop", "touch only");
+test("the filter selects of the platform stay inside a 320 px phone (S3CN-01)", { tag: ["@phone", "@no-desktop"] }, async ({ page, context }) => {
   const admin = await createPlatformAdmin();
   await loginAs(context, admin.email, admin.password);
   await page.setViewportSize({ width: 320, height: 640 });

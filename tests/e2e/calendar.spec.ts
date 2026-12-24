@@ -80,7 +80,7 @@ async function expectInsideViewport(page: Page, locator: ReturnType<Page["locato
   expect(box!.x + box!.width, `${what} ends inside the screen`).toBeLessThanOrEqual(width + 1);
 }
 
-test("every view is one tap away and nothing leaves the screen", async ({ page, context, issues }) => {
+test("every view is one tap away and nothing leaves the screen", { tag: ["@tablet", "@phone"] }, async ({ page, context, issues }) => {
   // Four views, each measured: more steps than the usual test.
   test.slow();
   const home = await calendarWorld([{ time: "19:00", name: "Abend" }]);
@@ -170,7 +170,7 @@ test("a reservation outside the opening hours is drawn in the day and the week",
   }
 });
 
-test("many reservations at one time stay readable in the week and lead to the day", async ({ page, context }) => {
+test("many reservations at one time stay readable in the week and lead to the day", { tag: ["@tablet", "@phone"] }, async ({ page, context }) => {
   const home = await calendarWorld(
     Array.from({ length: BUSY }, (_, i) => ({ time: "20:00", name: `Voll${i + 1}` })),
   );
@@ -209,7 +209,7 @@ test("many reservations at one time stay readable in the week and lead to the da
   await expectNoHorizontalOverflow(page);
 });
 
-test("the month counts the day where names do not fit, and a tap opens the day", async ({ page, context }) => {
+test("the month counts the day where names do not fit, and a tap opens the day", { tag: "@phone" }, async ({ page, context }) => {
   const home = await calendarWorld([
     { time: "12:00", name: "Mittag" },
     { time: "18:00", name: "Abend1" },

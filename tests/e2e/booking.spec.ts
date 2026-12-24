@@ -27,7 +27,7 @@ async function pickDate(page: Page, date: string): Promise<void> {
   await days.locator("button", { hasText: new RegExp(`^${day}$`) }).click();
 }
 
-test("a guest books a table on the restaurant's own site and gets a working manage link by mail", async ({
+test("a guest books a table on the restaurant's own site and gets a working manage link by mail", { tag: "@phone" }, async ({
   page,
   issues,
 }) => {

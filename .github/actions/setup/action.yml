@@ -1,0 +1,26 @@
+name: Set up
+description: Node and the dependencies. They come from a cache while package-lock.json stays the same.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+
+    - id: modules
+      uses: actions/cache@v4
+      with:
+        path: node_modules
+        key: node_modules-${{ runner.os }}-22-${{ hashFiles('package-lock.json') }}
+
+    - if: steps.modules.outputs.cache-hit != 'true'
+      shell: bash
+      run: npm ci --prefer-offline --no-audit --no-fund
+
+    # What webpack keeps between builds, from the newest build of master
+    # (saved in ci.yml).
+    - uses: actions/cache/restore@v4
+      with:
+        path: .next/cache
+        key: webpack-${{ runner.os }}-${{ github.sha }}
+        restore-keys: webpack-${{ runner.os }}-

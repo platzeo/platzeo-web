@@ -260,14 +260,17 @@ describe("staff app session", () => {
       expect(x.json<Exchange>().sessionToken).toBe(y.json<Exchange>().sessionToken);
       expect(await liveSessions(fp)).toBe(1);
     }
-    for (let run = 0; run < 3; run++) {
-      const code = await pairingCode();
-      const fp1 = fingerprint();
-      const fp2 = fingerprint();
-      const [x, y] = await Promise.all([exchange(code, fp1), exchange(code, fp2)]);
-      expect([x.status, y.status].sort()).toEqual([200, 401]);
-      expect((await liveSessions(fp1)) + (await liveSessions(fp2))).toBe(1);
-    }
+    // The loser waits four seconds for the winner's session, so all runs go at once.
+    await Promise.all(
+      Array.from({ length: 3 }, async () => {
+        const code = await pairingCode();
+        const fp1 = fingerprint();
+        const fp2 = fingerprint();
+        const [x, y] = await Promise.all([exchange(code, fp1), exchange(code, fp2)]);
+        expect([x.status, y.status].sort()).toEqual([200, 401]);
+        expect((await liveSessions(fp1)) + (await liveSessions(fp2))).toBe(1);
+      }),
+    );
   }, 60_000);
 
   it("an expired code that was never used stays refused", async () => {

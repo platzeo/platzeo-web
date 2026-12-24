@@ -688,6 +688,8 @@ describe("the mail queue", () => {
       entityId: reservationId,
       dedupeKey: `reservation.request:${reservationId}:day-before`,
       payload: { reminder: true },
+      // The database counts microseconds, the queue's clock here milliseconds.
+      nextAttemptAt: new Date(Date.now() - 1000),
     });
     const sent: string[] = [];
     await drain.drainRestaurantMail({

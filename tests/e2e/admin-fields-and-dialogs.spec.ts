@@ -80,7 +80,7 @@ test("the reservation list keeps its day in the address, and a new reservation s
   await expect(page.locator("#new-reservation-date")).toHaveValue(today);
 });
 
-test("a dialog with unsaved input asks on Back and warns on reload", async ({ page, context }) => {
+test("a dialog with unsaved input asks on Back and warns on reload", { tag: "@phone" }, async ({ page, context }) => {
   const home = await createHome();
   await loginAs(context, home.owner.email, home.owner.password);
   await page.goto("/admin/dashboard");
@@ -122,8 +122,7 @@ test("a dialog with unsaved input asks on Back and warns on reload", async ({ pa
   await expect(page).toHaveURL(/\/admin\/dashboard$/);
 });
 
-test("the open phone menu is a dialog with a name that keeps Tab inside", async ({ page, context }, testInfo) => {
-  test.skip(testInfo.project.name !== "phone", "the menu is an overlay only below 768 px");
+test("the open phone menu is a dialog with a name that keeps Tab inside", { tag: ["@phone", "@no-desktop"] }, async ({ page, context }) => {
   const home = await createHome();
   await loginAs(context, home.owner.email, home.owner.password);
   await page.goto("/admin/dashboard");

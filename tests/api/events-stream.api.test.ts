@@ -103,7 +103,7 @@ describe("opening the stream", () => {
     const ready = await s.waitFor((e) => e.event === "ready", 3_000);
     expect(Date.now() - started).toBeLessThan(3_000);
     expect(ready.id).toMatch(/^\d+$/);
-    expect(ready.json).toMatchObject({ resync: false, heartbeatSeconds: 25 });
+    expect(ready.json).toMatchObject({ resync: false, heartbeatSeconds: 1 });
   });
 
   it("works for a browser session and for a staff-app bearer token", async () => {
@@ -276,8 +276,8 @@ describe("coming back", () => {
   it("sends a heartbeat", async () => {
     const s = await stream({ jar: owner });
     await s.waitFor((e) => e.event === "ready");
-    const ping = await s.waitFor((e) => e.event === "ping", 28_000);
+    const ping = await s.waitFor((e) => e.event === "ping", 5_000);
     // A ping has no id: it must not move the client's Last-Event-ID.
     expect(ping.id).toBeNull();
-  }, 35_000);
+  });
 });

@@ -15,7 +15,8 @@ import {
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-const HEARTBEAT_MS = 25_000;
+/** The test server shortens this (scripts/test-env.mjs). */
+const HEARTBEAT_MS = Number(process.env.STREAM_HEARTBEAT_MS) || 25_000;
 /** A stream is closed after this long; the client reconnects and is authorised again. */
 const MAX_LIFETIME_MS = 15 * 60_000;
 const RETRY_MS = 3_000;

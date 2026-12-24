@@ -21,7 +21,7 @@ async function chooseDayAndTime(page: Page): Promise<void> {
   await page.getByRole("button", { name: "18:00", exact: true }).click();
 }
 
-test("Back and Forward walk the steps of the booking form, a reload keeps the entries", async ({ page }) => {
+test("Back and Forward walk the steps of the booking form, a reload keeps the entries", { tag: "@phone" }, async ({ page }) => {
   const { restaurant } = await createBookableRestaurant({ name: "Wirtshaus Zurück" });
   const email = uniqueEmail("zurueck");
 
@@ -67,7 +67,7 @@ test("Back and Forward walk the steps of the booking form, a reload keeps the en
   await expect(page).toHaveURL(/\/verify$/);
 });
 
-test("the sign-up dialog of an event closes with Escape and with Back, and names what the guest signs up for", async ({ page }) => {
+test("the sign-up dialog of an event closes with Escape and with Back, and names what the guest signs up for", { tag: "@phone" }, async ({ page }) => {
   const { restaurant } = await createBookableRestaurant({ name: "Wirtshaus Dialog" });
   const day = addDaysStr(todayStr(), 9);
   await db.insert(schema.events).values([

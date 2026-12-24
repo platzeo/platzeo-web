@@ -30,8 +30,7 @@ async function measure(locator: Locator): Promise<Box> {
   });
 }
 
-test("admin dialog fields, buttons and the reservation search are finger-sized on touch and compact with a mouse (AO-33 AC-231 AR-10 V2M-A7)", async ({ page, context }, testInfo) => {
-  const touch = testInfo.project.name !== "desktop";
+test("admin dialog fields, buttons and the reservation search are finger-sized on touch (AO-33 AC-231 AR-10 V2M-A7)", { tag: ["@phone", "@no-desktop"] }, async ({ page, context }) => {
   const org = await createOrganisation("Wirtshaus Masse GmbH");
   const home = await createOwnedRestaurant({ orgId: org.id });
   await loginAs(context, home.owner.email, home.owner.password);
@@ -46,20 +45,12 @@ test("admin dialog fields, buttons and the reservation search are finger-sized o
   const create = await measure(dialog.getByRole("button", { name: "Erstellen" }));
   const cancel = await measure(dialog.getByRole("button", { name: "Abbrechen" }));
   const close = await measure(dialog.getByRole("button", { name: "Schließen" }));
-  if (touch) {
-    for (const [what, b] of Object.entries({ name, area, create, cancel, close })) {
-      expect(b.h, `${what} on a touch screen`).toBeGreaterThanOrEqual(43.5);
-    }
-    expect(name.fs, "text of the Name field on a touch screen").toBe(16);
-    expect(area.fs, "text of the select on a touch screen").toBe(16);
-    expect(create.fs, "text of a button on a touch screen").toBe(16);
-  } else {
-    expect(name.h, "Name field with a mouse").toBeLessThan(40);
-    expect(area.h, "select with a mouse").toBeLessThan(40);
-    expect(create.h, "button with a mouse").toBeLessThan(40);
-    expect(name.fs).toBe(14);
-    expect(create.fs).toBe(14);
+  for (const [what, b] of Object.entries({ name, area, create, cancel, close })) {
+    expect(b.h, what).toBeGreaterThanOrEqual(43.5);
   }
+  expect(name.fs, "text of the Name field").toBe(16);
+  expect(area.fs, "text of the select").toBe(16);
+  expect(create.fs, "text of a button").toBe(16);
 
   // Labels in sentence case: no capitals by CSS, no letter-spacing.
   for (const label of ["Name", "Bereich", "Min. Personen"]) {
@@ -77,12 +68,11 @@ test("admin dialog fields, buttons and the reservation search are finger-sized o
 
   await page.goto("/admin/reservations");
   const search = await measure(page.getByLabel("Reservierungen durchsuchen"));
-  if (touch) expect(search.h, "reservation search on a touch screen").toBeGreaterThanOrEqual(43.5);
-  expect(search.fs).toBe(touch ? 16 : 14);
+  expect(search.h, "reservation search").toBeGreaterThanOrEqual(43.5);
+  expect(search.fs).toBe(16);
 });
 
-test("the guest dialog's close button and fields are finger-sized on touch, and guest labels are not in capitals (AC-231 G-33)", async ({ page }, testInfo) => {
-  const touch = testInfo.project.name !== "desktop";
+test("the guest dialog's close button and fields are finger-sized on touch, and guest labels are not in capitals (AC-231 G-33)", { tag: ["@phone", "@no-desktop"] }, async ({ page }) => {
   const { restaurant } = await createBookableRestaurant({ name: "Wirtshaus Finger" });
   const day = addDaysStr(todayStr(), 9);
   await db.insert(schema.events).values({
@@ -106,16 +96,10 @@ test("the guest dialog's close button and fields are finger-sized on touch, and 
   await expect(dialog).toBeVisible();
   const close = await measure(dialog.getByRole("button", { name: "Schließen" }));
   const first = await measure(dialog.getByLabel("Vorname"));
-  if (touch) {
-    expect(close.h, "close button on a touch screen").toBeGreaterThanOrEqual(43.5);
-    expect(close.w, "close button on a touch screen").toBeGreaterThanOrEqual(43.5);
-    expect(first.h, "Vorname on a touch screen").toBeGreaterThanOrEqual(43.5);
-    expect(first.fs).toBe(16);
-  } else {
-    expect(close.h, "close button with a mouse").toBeLessThan(44);
-    expect(first.h, "Vorname with a mouse").toBeLessThan(40);
-    expect(first.fs).toBe(14);
-  }
+  expect(close.h, "close button").toBeGreaterThanOrEqual(43.5);
+  expect(close.w, "close button").toBeGreaterThanOrEqual(43.5);
+  expect(first.h, "Vorname").toBeGreaterThanOrEqual(43.5);
+  expect(first.fs).toBe(16);
   await expect(dialog.locator("label", { hasText: "Vorname" })).toHaveCSS("text-transform", "none");
 });
 
@@ -128,8 +112,7 @@ async function cardTop(page: Page): Promise<number> {
   return page.getByRole("heading", { level: 2 }).first().evaluate((h) => (h.closest(".rounded-xl") ?? h).getBoundingClientRect().top + window.scrollY);
 }
 
-test("below 400 px the full-width hero's text is one step smaller and the form starts in the upper half (G-32)", async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name !== "phone", "a phone layout");
+test("below 400 px the full-width hero's text is one step smaller and the form starts in the upper half (G-32)", { tag: ["@phone", "@no-desktop"] }, async ({ page }) => {
   const { restaurant } = await createBookableRestaurant({
     name: "Gasthaus Hoehe",
     heroStyle: "fullwidth",

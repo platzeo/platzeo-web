@@ -9,7 +9,7 @@ import { request } from "../helpers/http";
 import { mailLink, toTestUrl, waitForMail } from "../helpers/mailpit";
 import { expect, expectNoHorizontalOverflow, test } from "./fixtures";
 
-test("the manage page of an event sign-up shows the end, the price per person and the restaurant's name", async ({ page }) => {
+test("the manage page of an event sign-up shows the end, the price per person and the restaurant's name", { tag: "@phone" }, async ({ page }) => {
   const { restaurant } = await createBookableRestaurant({
     name: "Wirtshaus Anmeldung",
     pageTitle: "Herzlich willkommen",

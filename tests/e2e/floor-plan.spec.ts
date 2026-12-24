@@ -51,7 +51,7 @@ const viewOf = (page: Page) =>
     return world?.style.transform ?? "";
   });
 
-test("a click or tap on a table of the live plan opens its details", async ({ page, context }, testInfo) => {
+test("a click or tap on a table of the live plan opens its details", { tag: "@tablet" }, async ({ page, context }, testInfo) => {
   const touch = testInfo.project.name !== "desktop";
   const home = await restaurantWithPlan();
   const t2 = home.tables.find((t) => t.name === "T2")!;
@@ -74,7 +74,7 @@ test("a click or tap on a table of the live plan opens its details", async ({ pa
   await expect(details).not.toBeInViewport();
 });
 
-test("a drag that starts on a table moves the live plan and opens nothing", async ({ page, context }, testInfo) => {
+test("a drag that starts on a table moves the live plan and opens nothing", { tag: "@tablet" }, async ({ page, context }, testInfo) => {
   const touch = testInfo.project.name !== "desktop";
   const home = await restaurantWithPlan();
   const t1 = home.tables.find((t) => t.name === "T1")!;
@@ -146,8 +146,7 @@ async function restaurantWithSmallTables(): Promise<OwnedRestaurant> {
   return { ...home, tables: [...home.tables, round] };
 }
 
-test("on a touch screen every table of the live plan is a finger-sized target (AO-30)", async ({ page, context }, testInfo) => {
-  test.skip(testInfo.project.name === "desktop", "a mouse hits the table itself");
+test("on a touch screen every table of the live plan is a finger-sized target (AO-30)", { tag: ["@tablet", "@phone", "@no-desktop"] }, async ({ page, context }, testInfo) => {
   test.slow();
   const home = await restaurantWithSmallTables();
   await loginAs(context, home.owner.email, home.owner.password);

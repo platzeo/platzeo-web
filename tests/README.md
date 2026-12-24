@@ -6,8 +6,24 @@ Three suites, all run from `web/`:
 | --- | --- | --- |
 | `npm run test:unit` | Vitest, pure logic in `tests/unit` | nothing |
 | `npm run test:api` | Vitest, real HTTP against the test server, `tests/api` | docker stack |
-| `npm run test:e2e` | Playwright (Chromium) at 1440, 820 and 390 px, `tests/e2e` | docker stack |
-| `npm test` | typecheck, lint, unit, api, e2e in that order, one summary | docker stack |
+| `npm run test:e2e` | Playwright (Chromium), `tests/e2e` | docker stack |
+| `npm test` | typecheck, lint and unit side by side, then api, then e2e, one summary | docker stack |
+
+## What gets a test
+
+Speed of development comes first. Every test costs time on every run and on
+every change of what it checks.
+
+- Test what hurts when it breaks: bookings, tables, money, login and
+  permissions, guest data, and bugs that could come back. No tests for copy,
+  styling, config, or what TypeScript catches.
+- One test per behaviour, at the lowest level that can show it: unit before
+  API before browser. When one function decides something for every role or
+  route, test the function.
+- A browser test runs on a desktop only. The tags `@tablet` (820 px) and
+  `@phone` (390 px) add those screens, for tests of layout and touch.
+  `@no-desktop` leaves the desktop out.
+- Wait for a state, never for a time.
 
 `npm run typecheck` and `npm run lint` cover the test files too: they are part
 of the same TypeScript project and the same ESLint config as the app.
@@ -59,11 +75,8 @@ migrations to `platzeo_test` and rebuild when a file in `app`, `components`,
 `lib`, `public` or the config changed since the last test build (about three
 minutes). `TEST_NO_BUILD=1` or `--no-build` skips that when only tests
 changed; the server then runs the older build, and the sweep over the admin
-and platform routes skips routes that are on disk but not in that build. The build type-checks the whole project, so a type error anywhere
-fails the build, and with it both suites. The build runs with
-`PLATZEO_TEST_BUILD=1`; `next.config.ts` could use that to skip the type
-check for this build and leave type errors to `npm run typecheck`. It does
-not do so yet.
+and platform routes skips routes that are on disk but not in that build. This
+build leaves type errors to `npm run typecheck`.
 
 ```
 npm run test:server             # build if needed and start
@@ -203,9 +216,10 @@ test("the dashboard fits the screen", async ({ page, context, issues }) => {
 });
 ```
 
-Every browser test runs in the three projects `desktop`, `tablet` and
-`phone`. Screenshots, traces and the HTML report of failed tests are in
-`tests/.output/`.
+Screens are chosen with tags: `test("…", { tag: ["@tablet", "@phone"] }, …)`,
+see "What gets a test". A failed test runs once more to record a trace and
+fails the run even if it passes then. Screenshots, traces and the HTML report
+of failed tests are in `tests/.output/`.
 
 ## Helpers
 
@@ -321,7 +335,7 @@ only, so `mail.text` is empty).
 - `tests/api/billing-page.api.test.ts`: the status and invoices routes per
   role, the downgrade choice, and the invoice list against the fake client.
 - `tests/e2e/billing.spec.ts` and `pricing-button.spec.ts`: the page in
-  every state and the paths of the pricing button, at the three widths.
+  every state and the paths of the pricing button.
   `tests/e2e/billing-world.ts` builds an organisation in a given state for
   them (`billingWorld`, `member`, `ledger`).
 
@@ -343,9 +357,10 @@ audit log, the event stream and push (`lib/events`).
   the log; filters; paging over 12,000 entries; retention.
 - `events-stream`: `GET /api/admin/stream` as a session and as a device,
   permissions, the day plan, another restaurant, `Last-Event-ID`, the
-  connection cap, the heartbeat (this one waits 25 seconds).
+  connection cap, the heartbeat (every second on the test server, every 25
+  in production).
 - `events-multiprocess`: starts a second server process of the same build on
-  port 3217, checks that a change taken by one process reaches the stream of
+  port 3217 (slot 0), checks that a change taken by one process reaches the stream of
   the other, then kills and restarts it and lets a client recover. The test
   server itself is never restarted.
 - `events-push`: the test server runs with `PUSH_TRANSPORT=fake`, which sends

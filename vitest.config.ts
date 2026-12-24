@@ -41,6 +41,8 @@ export default defineConfig({
           // beforeAll.
           pool: "forks",
           poolOptions: { forks: { singleFork: true } },
+          // For the tests of one file marked `concurrent`.
+          maxConcurrency: 8,
           testTimeout: 30_000,
           hookTimeout: 60_000,
         },

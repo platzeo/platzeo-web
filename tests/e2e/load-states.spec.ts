@@ -82,9 +82,8 @@ test("Tische: without the day's reservations no table is called marked by hand (
   await expect(page.getByTestId("tables-reservations-error")).toHaveCount(0);
 });
 
-test("month picker: says when the days with reservations did not load (AO-18)", async ({ page, context }, testInfo) => {
+test("month picker: says when the days with reservations did not load (AO-18)", async ({ page, context }) => {
   // The picker is a column of the wide layout only.
-  test.skip(testInfo.project.name !== "desktop", "the month picker is shown from 1024 px on");
   const w = await world("monat");
   await loginAs(context, w.owner.email, w.owner.password);
   const summary = await failing(page, (url) => url.pathname === "/api/admin/reservations/summary");

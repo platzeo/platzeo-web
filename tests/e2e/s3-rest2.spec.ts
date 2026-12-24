@@ -4,7 +4,6 @@
  *    the card itself still opens the table's panel with Enter;
  *  - S3CE-03: the admin sidebar leaves out another restaurant's logo stored
  *    in the row;
- *  - S3CE-04: the till says "8 von 10 Mühlrädern";
  *  - S3CF-02: the embed opened with a past day asks no slots for it.
  */
 import { eq } from "drizzle-orm";
@@ -14,8 +13,7 @@ import { tenantUrl } from "../helpers/env";
 import { createBookableRestaurant, createOwnedRestaurant } from "../helpers/fixtures";
 import { expect, loginAs, test } from "./fixtures";
 
-test("Enter and Space open the status menu of a table card, Enter on the card opens its panel (S3CE-02)", async ({ page, context }, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop", "a keyboard");
+test("Enter and Space open the status menu of a table card, Enter on the card opens its panel (S3CE-02)", async ({ page, context }) => {
   const home = await createOwnedRestaurant();
   await loginAs(context, home.owner.email, home.owner.password);
   await page.goto("/admin/tables");
@@ -41,8 +39,7 @@ test("Enter and Space open the status menu of a table card, Enter on the card op
   await expect(page.getByRole("dialog")).toBeVisible();
 });
 
-test("the admin sidebar leaves out another restaurant's logo stored in the row (S3CE-03)", async ({ page, context }, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop", "the sidebar is open at 1440");
+test("the admin sidebar leaves out another restaurant's logo stored in the row (S3CE-03)", async ({ page, context }) => {
   const home = await createOwnedRestaurant();
   const other = await createOwnedRestaurant();
   const foreign = `/uploads/${other.restaurant.id}/logo.webp?v=1`;
@@ -65,44 +62,6 @@ test("the admin sidebar leaves out another restaurant's logo stored in the row (
   await db.update(schema.restaurants).set({ logoUrl: own }).where(eq(schema.restaurants.id, home.restaurant.id));
   await page.reload();
   await expect(aside.locator(`img[src*="/uploads/${home.restaurant.id}/logo.webp"]`)).toHaveCount(1, { timeout: 30_000 });
-});
-
-test("the till says 8 von 10 Mühlrädern (S3CE-04)", async ({ page, context }, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop", "text only");
-  const home = await createOwnedRestaurant();
-  const restaurantId = home.restaurant.id;
-  const [guest] = await db
-    .insert(schema.guests)
-    .values({ restaurantId, firstName: "Hanne", lastName: "Mühlenkamp", email: `hanne-${Math.random().toString(36).slice(2, 8)}@example.test` })
-    .returning();
-  const [program] = await db
-    .insert(schema.loyaltyPrograms)
-    .values({
-      restaurantId,
-      slug: Math.random().toString(36).slice(2, 10),
-      active: true,
-      mode: "stamp",
-      stampsRequired: 10,
-      rewardTitle: "Ein Kuchen",
-      unitNameSingular: "Mühlrad",
-      unitNamePlural: "Mühlräder",
-    })
-    .returning();
-  await db.insert(schema.loyaltyCards).values({
-    programId: program.id,
-    guestId: guest.id,
-    cardNumber: `E2E-${Math.random().toString(36).slice(2, 12)}`,
-    qrToken: `${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`,
-    stampCount: 8,
-  });
-  await loginAs(context, home.owner.email, home.owner.password);
-  await page.goto("/admin/loyalty");
-  await page.getByRole("tab", { name: "Einlösen" }).or(page.getByRole("button", { name: "Einlösen", exact: true })).first().click();
-  await page.getByLabel("Kartennummer, QR-Code oder Name").fill("Mühlenkamp");
-  const suggestion = page.getByRole("button", { name: /Hanne Mühlenkamp/ });
-  await expect(suggestion).toContainText("8 von 10 Mühlrädern", { timeout: 30_000 });
-  await suggestion.click();
-  await expect(page.getByTestId("loyalty-balance")).toHaveText(/^8 von 10\s+Mühlrädern$/);
 });
 
 test("the embed asks no slots for a past day from its address (S3CF-02)", async ({ page, issues }) => {

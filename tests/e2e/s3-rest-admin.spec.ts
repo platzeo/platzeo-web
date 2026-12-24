@@ -12,8 +12,7 @@ import { uniqueEmail } from "../helpers/env";
 import { createOwnedRestaurant } from "../helpers/fixtures";
 import { expect, loginAs, test } from "./fixtures";
 
-test("Escape closes the status menu of a table card and gives the focus back (S3CD-01)", async ({ page, context }, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop", "a keyboard");
+test("Escape closes the status menu of a table card and gives the focus back (S3CD-01)", async ({ page, context }) => {
   const home = await createOwnedRestaurant();
   await loginAs(context, home.owner.email, home.owner.password);
   await page.goto("/admin/tables");
@@ -28,8 +27,7 @@ test("Escape closes the status menu of a table card and gives the focus back (S3
   await expect(button).toBeFocused();
 });
 
-test("the floor plan and its legend fit a 1024x768 tablet (S3CD-04)", async ({ browser }, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop", "the window size is set here");
+test("the floor plan and its legend fit a 1024x768 tablet (S3CD-04)", async ({ browser }) => {
   const home = await createOwnedRestaurant();
   for (const [i, t] of home.tables.entries()) {
     await db.update(schema.tables).set({ posX: 10 + i * 20, posY: 20 }).where(eq(schema.tables.id, t.id));
@@ -75,8 +73,7 @@ test("the floor plan and its legend fit a 1024x768 tablet (S3CD-04)", async ({ b
   await context.close();
 });
 
-test("the booking-page preview leaves out another restaurant's hero (S2LP-1)", async ({ page, context }, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop", "the preview is open at 1440");
+test("the booking-page preview leaves out another restaurant's hero (S2LP-1)", async ({ page, context }) => {
   const home = await createOwnedRestaurant();
   const other = await createOwnedRestaurant();
   const foreign = `/uploads/${other.restaurant.id}/hero.webp`;
@@ -96,8 +93,7 @@ test("the booking-page preview leaves out another restaurant's hero (S2LP-1)", a
   expect(asked.filter((u) => u.includes(foreign))).toEqual([]);
 });
 
-test("a taken booking-page address gets the focus at sign-up (S3CC-1)", async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop", "focus is the same at every width");
+test("a taken booking-page address gets the focus at sign-up (S3CC-1)", async ({ page }) => {
   const taken = await createOwnedRestaurant();
   await page.goto("/signup");
   await page.getByLabel("Vorname").fill("Maria");

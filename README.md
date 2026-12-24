@@ -159,11 +159,12 @@ no `.env` file. Flags: `--only`, `--no-build`, `--stop`. Reports go to
 ## CI and deploy
 
 - **CI** (`.github/workflows/ci.yml`): on every push to master and every pull
-  request: type check, ESLint with no warnings, unit tests, production build.
-- **Full suite** (`full-suite.yml`): nightly at 01:30 UTC and by hand. Runs
-  everything `npm test` does, split into parallel jobs: checks, API and the
-  browser tests per width. Skips a night when master has not changed since the
-  last green run; uploads the reports when something fails.
+  request: type check and unit tests in one job, ESLint with no warnings and
+  the production build in another.
+- **Full suite** (`full-suite.yml`): nightly at 01:30 UTC and by hand. The API
+  tests and the browser tests (desktop, small screens) in parallel jobs. Skips
+  a night when master has not changed since the last green run; uploads the
+  reports when something fails.
 - **Deploy** (`deploy.yml`): by hand only, from master, type `deploy` to
   confirm. Builds in the runner, uploads into the slot that isn't live
   (3600 or 3601), installs production dependencies, runs the migrations, and

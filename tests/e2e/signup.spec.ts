@@ -30,7 +30,7 @@ async function planOfRestaurant(slug: string): Promise<{ organisation: string }>
   return row;
 }
 
-test("a new owner signs up on one screen and lands in the dashboard, signed in", async ({ page, issues }) => {
+test("a new owner signs up on one screen and lands in the dashboard, signed in", { tag: "@phone" }, async ({ page, issues }) => {
   const email = uniqueEmail("owner");
   const slug = uniqueSlug("trattoria");
 

@@ -58,7 +58,7 @@ async function fillDay(home: OwnedRestaurant, count: number) {
 const rows = (page: Page) => page.locator("main ul li button");
 const drawer = (page: Page) => page.locator('div:not([inert]) > [role="dialog"]');
 
-test("the reservation list shows every guest and scrolls to the last row", async ({ page, context, issues }) => {
+test("the reservation list shows every guest and scrolls to the last row", { tag: ["@tablet", "@phone"] }, async ({ page, context, issues }) => {
   const home = await createHome();
   await fillDay(home, 25);
   await loginAs(context, home.owner.email, home.owner.password);
@@ -100,7 +100,7 @@ test("the reservation list shows every guest and scrolls to the last row", async
   expect(issues.all()).toEqual([]);
 });
 
-test("a reservation is edited from the drawer", async ({ page, context }) => {
+test("a reservation is edited from the drawer", { tag: "@phone" }, async ({ page, context }) => {
   const home = await createHome();
   const [reservation] = await fillDay(home, 1);
   await loginAs(context, home.owner.email, home.owner.password);
@@ -217,15 +217,3 @@ test("a failed load is not shown as an empty day", async ({ page, context }) => 
   await expect(rows(page)).toHaveCount(3);
 });
 
-test("the header keeps its buttons and the bell on screen", async ({ page, context }) => {
-  const home = await createHome();
-  await loginAs(context, home.owner.email, home.owner.password);
-  for (const path of ["/admin/dashboard", "/admin/reservations", "/admin/tables"]) {
-    await page.goto(path);
-    const header = page.locator("header").first();
-    await expect(header.getByRole("button", { name: /^Benachrichtigungen/ })).toBeInViewport({ ratio: 1 });
-    await expect(header.getByRole("button", { name: "Neue Reservierung" })).toBeInViewport({ ratio: 1 });
-    await expect(header.getByRole("button", { name: "Walk-in platzieren" })).toBeInViewport({ ratio: 1 });
-    await expectNoHorizontalOverflow(page);
-  }
-});

@@ -7,19 +7,22 @@
  *   unit        vitest, pure logic
  *   server      build and start the test server, migrate the test database
  *   api         vitest against the test server
- *   e2e         playwright against the test server, three widths
+ *   e2e         playwright against the test server
  *
- * A failing stage does not stop the later ones, except that api and e2e are
- * not run when the test server could not be built or started.
+ * The first three need no server and run at the same time where the machine
+ * has the cores for it. A failing stage does not stop the later ones, except
+ * that api and e2e are not run when the test server could not be built or
+ * started.
  *
  *   npm test                        everything
  *   npm test -- --only unit,api     some stages
  *   npm test -- --no-build          reuse the last test build
  *   npm test -- --stop              stop the test server afterwards
- *   npm test -- --only e2e --width phone   the browser tests at one width
+ *   npm test -- --only e2e --width tablet,phone   the browser tests at some widths
  */
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { OUTPUT_DIR, WEB_DIR } from "./test-env.mjs";
 import { acquireRunLock, ensureServer, releaseRunLock, stopServer } from "./test-server.mjs";
@@ -30,8 +33,8 @@ const onlyAt = args.indexOf("--only");
 const only = onlyAt >= 0 ? new Set((args[onlyAt + 1] ?? "").split(",")) : null;
 const wanted = (stage) => (only ? only.has(stage) : true);
 const widthAt = args.indexOf("--width");
-const width = widthAt >= 0 ? args[widthAt + 1] : null;
-if (widthAt >= 0 && !["desktop", "tablet", "phone"].includes(width)) {
+const widths = widthAt >= 0 ? (args[widthAt + 1] ?? "").split(",") : [];
+if (widthAt >= 0 && !widths.every((w) => ["desktop", "tablet", "phone"].includes(w))) {
   console.error("--width must be desktop, tablet or phone.");
   process.exit(2);
 }
@@ -50,6 +53,21 @@ function run(name, script, scriptArgs, env = {}) {
     env: { ...process.env, ...env },
   });
   return { ok: res.status === 0, seconds: Math.round((Date.now() - started) / 1000) };
+}
+
+/** Like `run`, next to others: the output appears in one piece at the end. */
+function runBeside(name, script, scriptArgs) {
+  const started = Date.now();
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [script, ...scriptArgs], { cwd: WEB_DIR, windowsHide: true });
+    let output = "";
+    child.stdout.on("data", (chunk) => (output += chunk));
+    child.stderr.on("data", (chunk) => (output += chunk));
+    child.on("close", (code) => {
+      console.log(`\n━━ ${name} ━━\n${output.trimEnd()}`);
+      resolve({ ok: code === 0, seconds: Math.round((Date.now() - started) / 1000) });
+    });
+  });
 }
 
 function readJson(file) {
@@ -126,23 +144,20 @@ function record(name, outcome, counts = null, note = "") {
 
 mkdirSync(OUTPUT_DIR, { recursive: true });
 
-if (wanted("typecheck")) {
-  record("typecheck", run("typecheck", bin("typescript", "bin", "tsc"), ["--noEmit"]));
-}
-
-if (wanted("lint")) {
+const unitFile = join(OUTPUT_DIR, "unit-results.json");
+rmSync(unitFile, { force: true });
+// On the two cores of a CI runner side by side takes longer than in a row.
+const roomy = availableParallelism() >= 8;
+const checks = [
+  ["typecheck", bin("typescript", "bin", "tsc"), ["--noEmit"]],
   // The tree is free of warnings; `--max-warnings 0` keeps it that way.
-  record("lint", run("lint", bin("eslint", "bin", "eslint.js"), ["--max-warnings", "0"]));
-}
-
-if (wanted("unit")) {
-  const file = join(OUTPUT_DIR, "unit-results.json");
-  rmSync(file, { force: true });
-  const outcome = run("unit", bin("vitest", "vitest.mjs"), [
-    "run", "--project", "unit", `--outputFile.json=${file}`,
-  ]);
-  record("unit", outcome, vitestCounts(file));
-}
+  ["lint", bin("eslint", "bin", "eslint.js"), ["--max-warnings", "0", ...(roomy ? ["--concurrency", "auto"] : [])]],
+  ["unit", bin("vitest", "vitest.mjs"), ["run", "--project", "unit", `--outputFile.json=${unitFile}`]],
+].filter(([name]) => wanted(name));
+const outcomes = roomy
+  ? await Promise.all(checks.map((check) => runBeside(...check)))
+  : checks.map((check) => run(...check));
+checks.forEach(([name], i) => record(name, outcomes[i], name === "unit" ? vitestCounts(unitFile) : null));
 
 let serverOk = true;
 if (wanted("api") || wanted("e2e")) {
@@ -184,7 +199,7 @@ if (wanted("e2e")) {
   else {
     const file = join(OUTPUT_DIR, "e2e-results.json");
     rmSync(file, { force: true });
-    const outcome = run("e2e", bin("@playwright", "test", "cli.js"), ["test", ...(width ? [`--project=${width}`] : [])], reuse);
+    const outcome = run("e2e", bin("@playwright", "test", "cli.js"), ["test", ...widths.map((w) => `--project=${w}`)], reuse);
     record("e2e", outcome, playwrightCounts(file));
   }
 }

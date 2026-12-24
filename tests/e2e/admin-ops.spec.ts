@@ -4,7 +4,7 @@ import { db, schema } from "../helpers/db";
 import { uniqueEmail } from "../helpers/env";
 import { createOwnedRestaurant, type OwnedRestaurant } from "../helpers/fixtures";
 import { createOrganisation } from "../helpers/roles";
-import { expect, loginAs, test, type Page } from "./fixtures";
+import { expect, expectNoHorizontalOverflow, loginAs, test, type Page } from "./fixtures";
 
 // What was left of the daily-operations screens after their independent
 // check (`.full-pass/verify/admin-ops.md`): errors that were drawn out of
@@ -154,10 +154,9 @@ test("the table pages show a failed load instead of zero tables (AO-18)", async 
   }
 });
 
-test("header actions are finger-sized on a touch screen and compact with a mouse (AO-33)", async ({ page, context }, testInfo) => {
+test("header actions stay on a small screen and are finger-sized (AO-33)", { tag: ["@tablet", "@phone", "@no-desktop"] }, async ({ page, context }, testInfo) => {
   const home = await createHome();
   await loginAs(context, home.owner.email, home.owner.password);
-  const touch = testInfo.project.name !== "desktop";
   for (const path of ["/admin/dashboard", "/admin/reservations", "/admin/tables"]) {
     await page.goto(path);
     const header = page.locator("header").first();
@@ -173,25 +172,19 @@ test("header actions are finger-sized on a touch screen and compact with a mouse
         : []),
     ];
     for (const control of controls) {
+      await expect(control).toBeInViewport({ ratio: 1 });
       const box = (await control.boundingBox())!;
-      if (touch) {
-        expect(box.height, `${path}: ${await control.getAttribute("aria-label")}`).toBeGreaterThanOrEqual(43.5);
-        expect(box.width).toBeGreaterThanOrEqual(43.5);
-      } else {
-        expect(box.height).toBeLessThanOrEqual(40);
-      }
+      expect(box.height, `${path}: ${await control.getAttribute("aria-label")}`).toBeGreaterThanOrEqual(43.5);
+      expect(box.width).toBeGreaterThanOrEqual(43.5);
     }
+    await expectNoHorizontalOverflow(page);
   }
   // 16 px text in the search field, or iOS zooms the page on focus.
   await page.goto("/admin/reservations");
-  const size = await page
-    .getByLabel("Reservierungen durchsuchen")
-    .evaluate((input) => parseFloat(getComputedStyle(input).fontSize));
-  expect(size).toBe(touch ? 16 : 14);
+  await expect(page.getByLabel("Reservierungen durchsuchen")).toHaveCSS("font-size", "16px");
 });
 
-test("the phone menu closes with Escape and is out of reach while closed (AO-32)", async ({ page, context }, testInfo) => {
-  test.skip(testInfo.project.name !== "phone", "the menu is an overlay below 768 px only");
+test("the phone menu closes with Escape and is out of reach while closed (AO-32)", { tag: ["@phone", "@no-desktop"] }, async ({ page, context }) => {
   const home = await createHome();
   await loginAs(context, home.owner.email, home.owner.password);
   await page.goto("/admin/dashboard");

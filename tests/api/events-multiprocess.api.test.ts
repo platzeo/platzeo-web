@@ -19,7 +19,7 @@ import { login } from "../helpers/auth";
 import { TEST_PORT } from "../helpers/env";
 import { request, type CookieJar } from "../helpers/http";
 
-const SECOND_PORT = 3217;
+const SECOND_PORT = TEST_PORT + 17;
 const NEXT_BIN = join(WEB_DIR, "node_modules", "next", "dist", "bin", "next");
 
 let second: ChildProcess | null = null;

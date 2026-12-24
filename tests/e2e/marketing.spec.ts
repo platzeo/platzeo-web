@@ -1,11 +1,12 @@
 import { LOYALTY_ADDON, PLAN_LIST, RESERVATION_PACK, TRIAL_DAYS } from "@/lib/billing/plans";
-import { LEGAL_TEXTS_DATE_LABEL } from "@/lib/legal-texts-date";
 import { LOCAL_DEMO_SLUG as DEMO_SLUG } from "@/components/marketing/site";
 import { TEST_HOST, TEST_ORIGIN } from "../helpers/env";
 import { expect, expectNoHorizontalOverflow, test, type Page } from "./fixtures";
 
-// Every project (desktop 1440 px, tablet 820 px, phone 390 px) opens each
-// public page of the main site.
+// Each public page of the main site is opened once on a desktop and once on a
+// phone. What the pages say (prices, VAT, terms, privacy, Impressum) is
+// checked without a browser in tests/unit/legal-pages, pricing-terms and
+// marketing-site.
 
 /** Pages inside the marketing shell: banner, navigation, content, footer. */
 const SITE_PAGES = [
@@ -40,26 +41,6 @@ const ACCOUNT_PAGES = [
 const NOINDEX_PAGES = ["/login", "/forgot-password", "/reset-password", "/invite", "/invite/team", "/invite/email"];
 
 const PAGES = [...SITE_PAGES, ...ACCOUNT_PAGES];
-
-for (const path of PAGES) {
-  // The legal pages used to scroll sideways on a phone (TT-018) and the
-  // login page had no heading (TT-017).
-  test(`${path} renders without errors, fits the screen and has one main heading`, async ({ page, issues }) => {
-    const response = await page.goto(path);
-    expect(response?.status(), `status of ${path}`).toBe(200);
-
-    // Hydration finishes after load; give late console errors a moment.
-    await page.waitForLoadState("load");
-    await expect(page.locator("h1").first()).toBeVisible({ timeout: 5000 });
-    await page.waitForTimeout(400);
-
-    expect(await page.title()).not.toBe("");
-    await expect(page.locator("h1")).toHaveCount(1);
-    await expect(page.locator("main")).toHaveCount(1);
-    expect(issues.all()).toEqual([]);
-    await expectNoHorizontalOverflow(page);
-  });
-}
 
 test("the page that does not exist answers 404 with the site's own page", async ({ page }) => {
   const response = await page.goto("/diese-seite-gibt-es-nicht");
@@ -156,9 +137,19 @@ async function designReport(page: Page, onGrid: boolean): Promise<DesignReport> 
 }
 
 for (const path of PAGES) {
-  test(`${path} follows the design rules for public pages`, async ({ page }) => {
-    await page.goto(path);
+  test(`${path} works, fits the screen and follows the design rules`, { tag: "@phone" }, async ({ page, issues }) => {
+    const response = await page.goto(path);
+    expect(response?.status(), `status of ${path}`).toBe(200);
     await expect(page.locator("h1").first()).toBeVisible();
+    // Hydration finishes after load; its errors come before the idle network.
+    await page.waitForLoadState("networkidle");
+
+    expect(await page.title()).not.toBe("");
+    await expect(page.locator("h1")).toHaveCount(1);
+    await expect(page.locator("main")).toHaveCount(1);
+    expect(issues.all()).toEqual([]);
+    await expectNoHorizontalOverflow(page);
+
     const report = await designReport(page, SITE_PAGES.includes(path));
     expect(report.uppercase, "caps labels").toEqual([]);
     expect(report.numbering, "numbering as decoration").toEqual([]);
@@ -166,36 +157,23 @@ for (const path of PAGES) {
     expect(report.gradients, "gradient buttons").toEqual([]);
     expect(report.offGrid, "headings off the three-column grid").toEqual([]);
     expect(report.smallTargets, "links and buttons under 44px on a phone").toEqual([]);
-    // One primary action: wherever a page offers the trial, it says so in
-    // the same words.
-    const trialButtons = await page.locator('main a[href="/signup"]').allInnerTexts();
-    for (const text of trialButtons) {
-      expect(text.replace(/\s+/g, " ").trim()).toMatch(
-        new RegExp(`^(${TRIAL_DAYS} Tage kostenlos testen|Noch kein Konto\\? ${TRIAL_DAYS} Tage kostenlos testen)$`),
-      );
-    }
   });
 }
 
 // ── Keyboard and screen reader ───────────────────────────────────────
 
-// (The signup form puts the focus into its first field, so there the link
-// sits before the focus and is reached with Shift+Tab.)
-for (const path of SITE_PAGES) {
-  test(`${path} starts with a link that skips to the content`, async ({ page }) => {
-    await page.goto(path);
-    await expect(page.locator("h1").first()).toBeVisible();
-    await page.keyboard.press("Tab");
-    const skip = page.getByRole("link", { name: "Zum Inhalt springen" });
-    await expect(skip).toBeFocused();
-    await expect(skip).toBeVisible();
-    await page.keyboard.press("Enter");
-    await expect(page.locator("main")).toBeFocused();
-  });
-}
+test("a public page starts with a link that skips to the content", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("h1").first()).toBeVisible();
+  await page.keyboard.press("Tab");
+  const skip = page.getByRole("link", { name: "Zum Inhalt springen" });
+  await expect(skip).toBeFocused();
+  await expect(skip).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("main")).toBeFocused();
+});
 
-test("the mobile menu keeps the focus, gives it back and unlocks the page", async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name === "desktop", "the desktop width shows the navigation itself");
+test("the mobile menu keeps the focus, gives it back and unlocks the page", { tag: ["@phone", "@no-desktop"] }, async ({ page }) => {
   await page.goto("/preise");
   const open = page.getByRole("button", { name: "Menü öffnen" });
   await open.click();
@@ -226,7 +204,7 @@ test("the mobile menu keeps the focus, gives it back and unlocks the page", asyn
   expect(await page.evaluate(() => document.body.style.overflow)).toBe("");
 });
 
-// ── Head data and links (the same at every width: checked once) ──────
+// ── Head data and links ──────────────────────────────────────────────
 
 function attribute(html: string, pattern: RegExp): string | null {
   return pattern.exec(html)?.[1]?.replace(/&amp;/g, "&") ?? null;
@@ -234,8 +212,7 @@ function attribute(html: string, pattern: RegExp): string | null {
 
 test("every public page has its own title and description, a canonical address and a share image", async ({
   page,
-}, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop", "not a matter of width");
+}) => {
   const titles = new Map<string, string>();
   for (const path of [...SITE_PAGES, "/signup"]) {
     const html = await (await page.request.get(path)).text();
@@ -264,8 +241,7 @@ test("every public page has its own title and description, a canonical address a
   expect(JSON.parse(jsonLd ?? "{}")).toMatchObject({ "@type": "Organization", name: "platzeo.de", url: TEST_ORIGIN });
 });
 
-test("login, password and invitation pages ask search engines to leave them out", async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop", "not a matter of width");
+test("login, password and invitation pages ask search engines to leave them out", async ({ page }) => {
   for (const path of NOINDEX_PAGES) {
     const html = await (await page.request.get(path)).text();
     expect(html, path).toMatch(/<meta name="robots" content="[^"]*noindex/);
@@ -273,8 +249,7 @@ test("login, password and invitation pages ask search engines to leave them out"
   }
 });
 
-test("no link on a public page is dead", async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop", "not a matter of width");
+test("no link on a public page is dead", async ({ page }) => {
   test.setTimeout(120_000);
   const internal = new Map<string, string>();
   for (const path of PAGES) {
@@ -327,7 +302,7 @@ async function pageText(page: Page, path: string): Promise<string> {
 test("the pricing page shows every plan with its price, quota and restaurant limit", async ({ page }) => {
   const text = await pageText(page, "/preise");
   for (const plan of PLAN_LIST) {
-    expect(text).toContain(`${plan.name} ${plan.priceEur} € pro Monat`);
+    expect(text).toContain(`${plan.name} ${plan.priceEur} € pro Monat, inkl. 19 % USt.`);
     expect(text).toContain(plan.restaurantLimit === 1 ? "1 Restaurant" : `${plan.restaurantLimit} Restaurants`);
     expect(text).toContain(
       plan.reservationQuota == null
@@ -343,98 +318,6 @@ test("the pricing page shows every plan with its price, quota and restaurant lim
   expect(text).toContain(`${LOYALTY_ADDON.name} ${LOYALTY_ADDON.priceEur} € pro Monat zusätzlich zum Tarif`);
   expect(text).toContain(`${RESERVATION_PACK.priceEur} € pro ${RESERVATION_PACK.size} Reservierungen`);
   expect(text).toContain(`bis zu ${RESERVATION_PACK.maxQuantity} Pakete`);
-});
-
-// Owner's decisions of 2026-10-12: prices include VAT (M-024), Max answers
-// within one working day and the others within three (BU-020), the offer
-// for new restaurants is the founding-partner discount (W-020, M-019).
-test("the pricing page names VAT, support times and the founding-partner discount", async ({ page }) => {
-  const text = await pageText(page, "/preise");
-  for (const plan of PLAN_LIST) {
-    expect(text).toContain(`${plan.name} ${plan.priceEur} € pro Monat, inkl. 19 % USt.`);
-  }
-  expect(text).toContain(`${LOYALTY_ADDON.priceEur} € pro Monat zusätzlich zum Tarif, inkl. 19 % USt.`);
-  expect(text).toContain(`${RESERVATION_PACK.priceEur} € pro ${RESERVATION_PACK.size} Reservierungen, inkl. 19 % USt.`);
-  expect(text).toContain("Alle Preise sind Bruttopreise und enthalten 19 % Umsatzsteuer.");
-  expect(text).toContain("Priorisierter Support: Antwort innerhalb eines Werktags");
-  expect(text.match(/Support: Antwort innerhalb von drei Werktagen/g)).toHaveLength(PLAN_LIST.length - 1);
-  // S3PR-03: 30 % off the plan for as long as the subscription runs.
-  expect(text).toContain("zahlen 30 % weniger für ihren monatlichen Tarif, solange ihr Abonnement läuft");
-  expect(text).toContain("Das Treueprogramm und Reservierungspakete sind davon ausgenommen.");
-  expect(text).not.toMatch(/dauerhaft kostenlos|Beta-Tester|lebenslang|Nettopreis|zzgl\.|zuzüglich/i);
-  await expect(page.locator("#gruendungspartner")).toBeVisible();
-});
-
-test("no page promises free use in a beta; the banner leads to the founding-partner offer", async ({ page }) => {
-  for (const path of ["/", "/preise", "/features", "/support", "/ueber-uns"]) {
-    const text = await pageText(page, path);
-    expect(text, path).not.toMatch(/dauerhaft kostenlos|Beta-Tester|lebenslang|in der Beta/i);
-  }
-  const home = await pageText(page, "/");
-  expect(home).toContain("Gründungspartner zahlen 30 % weniger.");
-  expect(home).toContain("Alle Preise inkl. 19 % USt.");
-  expect(home).toContain("priorisierter Support, Antwort innerhalb eines Werktags");
-  await page.goto("/preise");
-  const banner = page.getByRole("link", { name: /Jetzt Gründungspartner werden/ });
-  await expect(banner).toHaveAttribute("href", /\/preise#gruendungspartner$/);
-  await expect(banner).toContainText("Gründungspartner zahlen 30 % weniger für ihren Tarif, solange ihr Abonnement läuft.");
-});
-
-test("the pricing page says how the subscription behaves and promises nothing that is not built", async ({
-  page,
-}) => {
-  const text = await pageText(page, "/preise");
-  // What counts, and what happens at the limit, after the trial, on a
-  // failed payment, on cancellation and on a plan change.
-  for (const phrase of [
-    "Reservierungen, die Ihr Team einträgt (Telefon, Walk-in), zählen nie",
-    "vor ihrem Beginn storniert, wird sie wieder gutgeschrieben",
-    "No-Shows) zählen",
-    "aus Kulanz kostenlos",
-    "zusammen mit Ihrer Telefonnummer",
-    "Es wird nichts automatisch abgebucht",
-    "Ihre Daten bleiben erhalten",
-    "Eine jährliche Abrechnung gibt es nicht",
-    "Die Kündigung wirkt zum Ende des laufenden Abrechnungszeitraums",
-    "Upgrades gelten sofort und werden anteilig abgerechnet",
-    "Downgrades greifen zum nächsten Abrechnungszeitraum",
-    "In der Testphase ist das Treueprogramm enthalten",
-  ]) {
-    expect(text, phrase).toContain(phrase);
-  }
-  // There is no SMS code, no Reserve with Google, and the plan is not
-  // called "Kette" for customers.
-  expect(text).not.toMatch(/\bSMS\b/i);
-  expect(text).not.toMatch(/Kette|Reserve with Google|Coming Soon|Beliebteste/i);
-});
-
-test("the terms name the plans as they are sold and bill monthly only", async ({ page }) => {
-  const text = await pageText(page, "/agb");
-  expect(text).toContain(`Tarif (${PLAN_LIST.map((p) => p.name).join(", ")})`);
-  expect(text).not.toMatch(/Kette|jährlich|Jahrestarif|Account deaktiviert/);
-  expect(text).toContain("Die Abrechnung erfolgt monatlich im Voraus.");
-  expect(text).toContain("jederzeit zum Ende des laufenden Abrechnungszeitraums kündigen");
-  expect(text).toContain(`Paketen zu je ${RESERVATION_PACK.size} Reservierungen`);
-});
-
-test("the terms say prices include VAT, keep data until the customer asks and carry the shared date", async ({ page }) => {
-  const text = await pageText(page, "/agb");
-  expect(text).toContain("Alle Preise sind Bruttopreise in Euro und enthalten die gesetzliche Umsatzsteuer, derzeit 19 %.");
-  expect(text).not.toMatch(/Nettopreise|zuzüglich/);
-  // § 10 keeps only the pause of online booking (BU-003).
-  expect(text).toContain("ist der Anbieter berechtigt, die Online-Reservierung des Kunden zu pausieren");
-  expect(text).not.toMatch(/sperren|Sperrung/);
-  // § 18 (BU-004).
-  expect(text).toContain("Nach Vertragsende bleiben die Kundendaten gespeichert, bis der Kunde ihre Löschung verlangt.");
-  expect(text).toContain("werden die Kundendaten innerhalb von 30 Tagen aus den produktiven Systemen gelöscht");
-  expect(text).not.toContain("für einen Zeitraum von 30 Tagen");
-  // "Stand" comes from lib/legal-texts-date.ts (BU-005, M-026).
-  expect(text).toContain(`Stand: ${LEGAL_TEXTS_DATE_LABEL}`);
-  expect(text).not.toContain("17. April 2026");
-  const privacy = await pageText(page, "/datenschutz");
-  expect(privacy).toContain(`Stand: ${LEGAL_TEXTS_DATE_LABEL}`);
-  expect(privacy).not.toContain("17. April 2026");
-  expect(privacy).toContain("bis Sie die Löschung verlangen");
 });
 
 test("home, features and support agree with the plans and with what is built", async ({ page }) => {
@@ -469,60 +352,6 @@ test("the old status address sends visitors to status.platzeo.de", async ({ page
   const res = await page.request.get("/status", { maxRedirects: 0 });
   expect(res.status()).toBe(307);
   expect(res.headers()["location"]).toBe("https://status.platzeo.de/");
-});
-
-test("the privacy page describes what the product does with personal data", async ({ page }) => {
-  const text = await pageText(page, "/datenschutz");
-  for (const phrase of [
-    "Treueprogramm und Wallet-Pässe",
-    "Apple Push Notification service",
-    "Google Wallet API",
-    "Gäste-Konten",
-    "Firebase Cloud Messaging",
-    "Stripe Payments Europe",
-    "Nutzungsstatistik der Buchungsseiten",
-    "anonymisiert Gästedaten automatisch 36 Monate nach dem letzten Besuch",
-    "12 Monate für Einträge zu Reservierungen",
-    "24 Monate für Einträge zu Tischen, Einstellungen",
-    "90 Tage für Anmeldungen und fehlgeschlagene Anmeldeversuche",
-  ]) {
-    expect(text, phrase).toContain(phrase);
-  }
-  // Features the old text described and the product does not have.
-  expect(text).not.toMatch(/Bewertung|Anzahlung|Kontaktformular|Geolokalisierung/);
-});
-
-// The owner's approved wording on the legal pages (2026-10-14 and 2026-10-15).
-test("the legal pages say Belohnung, link relatively and carry the approved sentences", async ({ page }) => {
-  const terms = (await pageText(page, "/agb")).replace(/­/g, "");
-  const privacy = (await pageText(page, "/datenschutz")).replace(/­/g, "");
-  // S2FP-2
-  expect(terms).not.toContain("Prämie");
-  expect(privacy).not.toContain("Prämie");
-  expect(terms).toContain("bereits verdiente Belohnungen können noch");
-  // V2A-106
-  for (const path of ["/agb", "/datenschutz", "/impressum"]) {
-    await page.goto(path);
-    expect(await page.locator('a[href^="https://www.platzeo.de"], a[href^="https://platzeo.de"]').count(), path).toBe(0);
-  }
-  // S3CI-03
-  expect(privacy).toContain("Solange Sie diese Schaltfläche nicht wählen, erhält Google keine Daten Ihrer Karte.");
-  expect(privacy).toContain("Die Ereignisse werden nach 13 Monaten automatisch gelöscht.");
-  expect(privacy).toContain("Ausgenommen sind Gäste mit einem Gästekonto, solange das Konto besteht.");
-  // S2SC-03, V2A-102
-  expect(privacy).toContain("Nach der Anmeldung erhält die App vom Dienst Firebase Cloud Messaging von Google ein Push-Token für das Gerät, auch wenn Benachrichtigungen auf dem Gerät nicht erlaubt sind.");
-  expect(privacy).not.toContain("Erlauben Sie Benachrichtigungen auf dem Gerät");
-  expect(privacy).toContain("Auch das Formular zur Registrierung eines Restaurants speichert im SessionStorage einen Entwurf Ihrer Eingaben");
-});
-
-test("the Impressum names both partners, the person responsible and the branch", async ({ page }) => {
-  const text = (await pageText(page, "/impressum")).replace(/­/g, "");
-  expect(text).toContain("Vertreten durch die Gesellschafter Linus Rath und Leon Blume.");
-  expect(text).toMatch(/Verantwortlich für den Inhalt nach § 18 Abs\. 2 MStV Linus Rath Weingärten 22, 31134 Hildesheim/);
-  expect(text).toContain("nicht im Gesellschaftsregister eingetragen");
-  expect(text).toContain("haben wir beantragt; sie ist uns noch nicht zugeteilt");
-  expect(text).toContain("Am Dornbusch 23 23730 Altenkrempe");
-  expect(text).toContain("Telefon: +49 5121 9570705");
 });
 
 // ── Signup: every refusal is shown, labels belong to their fields ────

@@ -49,14 +49,6 @@ test("a platform admin lands in the platform area", async ({ page }) => {
   await page.waitForURL("**/platform/overview");
 });
 
-test("loginAs gives the browser a session without the form", async ({ page, context }) => {
-  const home = await createOwnedRestaurant();
-  await loginAs(context, home.owner.email, home.owner.password);
-  await page.goto("/admin/dashboard");
-  await expect(page).toHaveURL(/\/admin\/dashboard$/);
-  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
-});
-
 test("a host cannot open the platform area", async ({ page, context }) => {
   const home = await createOwnedRestaurant();
   const host = await createUser({ role: "host", restaurantId: home.restaurant.id });

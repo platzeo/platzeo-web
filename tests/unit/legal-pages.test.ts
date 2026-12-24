@@ -14,6 +14,7 @@ import AgbPage from "@/app/agb/page";
 import DatenschutzPage from "@/app/datenschutz/page";
 import ImpressumPage from "@/app/impressum/page";
 import { BOOKING_EVENTS_MONTHS } from "@/components/marketing/privacy-facts";
+import { PLAN_LIST, RESERVATION_PACK } from "@/lib/billing/plans";
 import { GUEST_RETENTION_MONTHS } from "@/lib/guests/retention-period";
 
 vi.mock("@/components/marketing/page-shell", () => ({
@@ -75,6 +76,25 @@ describe("the three sentences of S3CI-03 on /datenschutz", () => {
     );
     expect(privacy.text).toContain("(mit Gästekonto: solange es besteht; die Nutzung einer Treuekarte zählt als Besuch)");
     expect(privacy.text).not.toMatch(/aktive[rn]? Treuekarte/);
+  });
+});
+
+describe("the contract on /agb", () => {
+  it("names the plans as they are sold, bills monthly and pauses instead of locking", () => {
+    expect(agb.text).toContain(`Tarif (${PLAN_LIST.map((p) => p.name).join(", ")})`);
+    expect(agb.text).toContain(`Paketen zu je ${RESERVATION_PACK.size} Reservierungen`);
+    expect(agb.text).toContain("Die Abrechnung erfolgt monatlich im Voraus.");
+    expect(agb.text).toContain("jederzeit zum Ende des laufenden Abrechnungszeitraums kündigen");
+    expect(agb.text).toContain("ist der Anbieter berechtigt, die Online-Reservierung des Kunden zu pausieren");
+    expect(agb.text).not.toMatch(/Kette|jährlich|Jahrestarif|sperren|Sperrung/);
+  });
+});
+
+describe("the services named on /datenschutz", () => {
+  it("are the ones that get personal data", () => {
+    for (const service of ["Apple Push Notification service", "Google Wallet API", "Firebase Cloud Messaging", "Stripe Payments Europe"]) {
+      expect(privacy.text, service).toContain(service);
+    }
   });
 });
 

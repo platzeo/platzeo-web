@@ -234,50 +234,53 @@ describe("route manifest", () => {
 
 // ── The matrix ──────────────────────────────────────────────────────
 
+// One test per actor. Its calls go one after the other, since signing out and
+// leaving a restaurant change what the next call may do; the actors do not
+// touch each other and go side by side. A failure lists every wrong answer.
+const PER_ACTOR = 240_000;
+
 const gateEntries = ROUTE_MANIFEST.filter((e) => !e.api);
 
-describe.each(ACTORS)("as $label", (actor) => {
-  it.for(gateEntries.map((entry) => ({ entry, label: manifestKey(entry.method, entry.path) })))(
-    "$label",
-    async ({ entry }, ctx) => {
+/** The older build of a --no-build run does not have this route yet. */
+const missingInBuild = (res: TestResponse) => staleBuild && res.status === 404 && res.body.includes("<html");
+
+describe("every route and method", () => {
+  it.concurrent.each(ACTORS)("as $label", { timeout: PER_ACTOR }, async (actor) => {
+    const wrong: string[] = [];
+    for (const entry of gateEntries) {
       const res = await call(entry, actor, {});
-      if (staleBuild && res.status === 404 && res.body.includes("<html")) ctx.skip();
+      if (missingInBuild(res)) continue;
       const allowed = expectedAllowed(entry, actor);
       // A method that decides by its body sends an empty body down whichever
       // branch is its default, which may need more than the entry does. For
       // those, the empty call only has to keep out who holds none of the
       // keys; who gets in with which body is what the probes below check.
       const branchDecides = (entry.probes?.length ?? 0) > 0 && allowed;
-      if (!branchDecides) {
-        expect(
-          !denied(res),
-          `${actor.label} on ${entry.method} ${entry.path}: expected ${allowed ? "allowed" : "denied"}, got ${describeOutcome(res)}`,
-        ).toBe(allowed);
+      if (!branchDecides && denied(res) === allowed) {
+        wrong.push(`${entry.method} ${entry.path}: expected ${allowed ? "allowed" : "denied"}, got ${describeOutcome(res)}`);
       }
-      if (actor.kind === "anonymous" && entry.access.kind !== "public") {
-        expect(res.status, entry.path).toBe(401);
+      if (actor.kind === "anonymous" && entry.access.kind !== "public" && res.status !== 401) {
+        wrong.push(`${entry.method} ${entry.path}: expected 401 without credentials, got ${describeOutcome(res)}`);
       }
-    },
-  );
+    }
+    expect(wrong).toEqual([]);
+  });
 });
 
-const probeCases = ROUTE_MANIFEST.flatMap((entry) =>
-  (entry.probes ?? []).map((probe) => ({
-    entry,
-    probe,
-    label: `${entry.method} ${entry.path} (${probe.label})`,
-  })),
-);
+const probeCases = ROUTE_MANIFEST.flatMap((entry) => (entry.probes ?? []).map((probe) => ({ entry, probe })));
 
-describe.each(ACTORS.filter((a) => a.kind !== "anonymous"))("by body, as $label", (actor) => {
-  it.for(probeCases)("$label", async ({ entry, probe }, ctx) => {
-    const res = await call(entry, actor, probe.body, probeIds(entry.path));
-    if (staleBuild && res.status === 404 && res.body.includes("<html")) ctx.skip();
-    const allowed = expectedAllowed(entry, actor) && probe.needs.every((p) => holds(actor, p));
-    expect(
-      !denied(res),
-      `${actor.label} on ${entry.method} ${entry.path} with ${JSON.stringify(probe.body)}: expected ${allowed ? "allowed" : "denied"}, got ${describeOutcome(res)}`,
-    ).toBe(allowed);
+describe("methods that decide by their body", () => {
+  it.concurrent.each(ACTORS.filter((a) => a.kind !== "anonymous"))("as $label", { timeout: PER_ACTOR }, async (actor) => {
+    const wrong: string[] = [];
+    for (const { entry, probe } of probeCases) {
+      const res = await call(entry, actor, probe.body, probeIds(entry.path));
+      if (missingInBuild(res)) continue;
+      const allowed = expectedAllowed(entry, actor) && probe.needs.every((p) => holds(actor, p));
+      if (denied(res) === allowed) {
+        wrong.push(`${entry.method} ${entry.path} (${probe.label}): expected ${allowed ? "allowed" : "denied"}, got ${describeOutcome(res)}`);
+      }
+    }
+    expect(wrong).toEqual([]);
   });
 });
 

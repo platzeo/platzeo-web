@@ -92,7 +92,7 @@ const activeRestaurant = (page: Page) =>
     return { id: body.restaurant?.id ?? null, via: body.via ?? null };
   });
 
-test("three locations: side by side on a wide screen, stacked on a narrow one", async ({ page, context, issues }) => {
+test("three locations: side by side on a wide screen, stacked on a narrow one", { tag: "@phone" }, async ({ page, context, issues }) => {
   const world = await organisation(
     ["Gasthaus Zur Alten Brücke", "Weinstube Am Markt", "Biergarten Am Langen Waldsee Und Am Ufer"],
     { plan: "kette" },

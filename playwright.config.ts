@@ -12,7 +12,10 @@ export default defineConfig({
   // tests may run side by side.
   fullyParallel: true,
   workers: Number(process.env.E2E_WORKERS) || 3,
-  retries: 0,
+  // A failed test runs once more only to record a trace: recording every test
+  // would slow all of them down. A test that then passes still fails the run.
+  retries: 1,
+  failOnFlakyTests: true,
   forbidOnly: Boolean(process.env.CI),
   timeout: 60_000,
   expect: { timeout: 10_000 },
@@ -27,17 +30,22 @@ export default defineConfig({
     locale: "de-DE",
     timezoneId: "Europe/Berlin",
     screenshot: "only-on-failure",
-    trace: "retain-on-failure",
+    trace: "on-first-retry",
     video: "off",
   },
-  // Three widths. Chromium everywhere: it resolves `<slug>.localhost` itself.
+  // Chromium everywhere: it resolves `<slug>.localhost` itself. A test runs on
+  // a desktop. It also runs on a tablet or a phone when it carries that tag,
+  // which is for tests of layout and touch, and `@no-desktop` leaves the
+  // desktop out.
   projects: [
     {
       name: "desktop",
+      grepInvert: /@no-desktop/,
       use: { viewport: { width: 1440, height: 900 } },
     },
     {
       name: "tablet",
+      grep: /@tablet/,
       use: {
         ...devices["Galaxy Tab S9"],
         viewport: { width: 820, height: 1180 },
@@ -45,6 +53,7 @@ export default defineConfig({
     },
     {
       name: "phone",
+      grep: /@phone/,
       use: {
         ...devices["Pixel 7"],
         viewport: { width: 390, height: 844 },

@@ -91,7 +91,7 @@ test("trial: end date, what happens then, and choosing a plan without Stripe", a
   expect(unexpected(issues, [503])).toEqual([]);
 });
 
-test("active: plan and price, next charge, usage against the quota, cancel in two steps", async ({ page, context, issues }) => {
+test("active: plan and price, next charge, usage against the quota, cancel in two steps", { tag: "@phone" }, async ({ page, context, issues }) => {
   const renews = inDays(20);
   const { owner } = await billingWorld(
     { plan: "starter", currentPeriodEnd: renews, addonLoyalty: true },
@@ -595,11 +595,10 @@ test("an organisation owner reaches the billing page through one of the restaura
   expect(unexpected(issues)).toEqual([]);
 });
 
-test("on a touch screen the pack count is a full finger high and stays inside a narrow phone (AO-33, S3CM-01)", async ({
+test("on a touch screen the pack count is a full finger high and stays inside a narrow phone (AO-33, S3CM-01)", { tag: ["@phone", "@no-desktop"] }, async ({
   page,
   context,
 }) => {
-  test.skip(test.info().project.name === "desktop", "touch only");
   const { owner } = await billingWorld({ plan: "starter" });
   await loginAs(context, owner.email, owner.password);
   await page.setViewportSize({ width: 320, height: 640 });
