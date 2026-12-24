@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { todayStr } from "@/lib/dates";
+import { addDaysStr, todayStr } from "@/lib/dates";
 import { db, schema } from "../helpers/db";
 import { uniqueEmail } from "../helpers/env";
 import { createOwnedRestaurant, createUser, type OwnedRestaurant } from "../helpers/fixtures";
@@ -166,38 +166,67 @@ test("a read-only role gets no buttons it cannot use", async ({ page, context, i
   expect(issues.all()).toEqual([]);
 });
 
-test("a caller is entered with a name and a phone number", async ({ page, context }) => {
+test("a caller nobody knows needs a name and a number, and the form is ready for the next call", { tag: "@phone" }, async ({ page, context }) => {
   const home = await createHome();
   await loginAs(context, home.owner.email, home.owner.password);
   await page.goto("/admin/reservations");
   await page.getByRole("button", { name: "Neue Reservierung" }).click();
   const dialog = page.getByRole("dialog", { name: "Neue Reservierung anlegen" });
   const submit = dialog.getByRole("button", { name: "Reservierung anlegen" });
+  const guest = dialog.getByLabel("Gast", { exact: true });
 
   // The button is there without scrolling, on a phone too (AO-15).
   await expect(submit).toBeInViewport({ ratio: 1 });
 
+  await dialog.getByLabel("Personen", { exact: true }).fill("14");
+  await guest.fill("Bernd Hofmann");
   await submit.click();
-  await expect(dialog.getByText("Bitte E-Mail oder Telefonnummer angeben").first()).toBeVisible();
-
-  await dialog.getByLabel("Vorname").fill("Bernd");
-  await dialog.getByLabel("Nachname").fill("Hofmann");
+  await expect(dialog.getByLabel("Telefon")).toBeFocused();
   await dialog.getByLabel("Telefon").fill("069 123456");
-  await dialog.getByLabel("Personen").fill("14");
 
   // Escape does not throw the entry away (AO-32).
   await page.keyboard.press("Escape");
   await expect(page.getByText("Ihre Eingaben sind noch nicht gespeichert")).toBeVisible();
   await page.getByRole("button", { name: "Weiter bearbeiten" }).click();
-  await expect(dialog.getByLabel("Vorname")).toHaveValue("Bernd");
+  await expect(guest).toHaveValue("Bernd Hofmann");
 
   await submit.click();
-  await expect(page.getByRole("status").filter({ hasText: "angelegt" })).toBeVisible();
-  const guests = await db.select().from(schema.guests).where(eq(schema.guests.restaurantId, home.restaurant.id));
-  expect(guests.map((g) => `${g.firstName} ${g.lastName}`)).toEqual(["Bernd Hofmann"]);
+  await expect(dialog.getByRole("status").filter({ hasText: "Bernd Hofmann" })).toContainText("14 Personen, ohne Tisch angelegt");
+  await expect(guest).toHaveValue("");
+  const [made] = await db
+    .select()
+    .from(schema.reservations)
+    .innerJoin(schema.guests, eq(schema.guests.id, schema.reservations.guestId))
+    .where(eq(schema.reservations.restaurantId, home.restaurant.id));
+  expect(made.guests).toMatchObject({ firstName: "Bernd", lastName: "Hofmann", phone: "069 123456" });
+  expect(made.reservations).toMatchObject({ partySize: 14, status: "confirmed", source: "phone" });
+});
+
+test("a known guest is booked with the keyboard alone", async ({ page, context }) => {
+  const home = await createHome();
+  const person = { restaurantId: home.restaurant.id, firstName: "Zoë", lastName: "Müller", email: uniqueEmail("zoe"), phone: "+49 611 1234567" };
+  const [zoe] = await db.insert(schema.guests).values([person, { ...person, firstName: "Uwe", lastName: "Mühl", email: uniqueEmail("uwe"), phone: "0151 1" }]).returning();
+  const day = addDaysStr(today, 1);
+  await loginAs(context, home.owner.email, home.owner.password);
+  await page.goto(`/admin/reservations?date=${day}`);
+  await page.getByRole("button", { name: "Neue Reservierung" }).click();
+  const dialog = page.getByRole("dialog", { name: "Neue Reservierung anlegen" });
+  await expect(dialog.getByLabel("Personen", { exact: true })).toBeFocused();
+
+  await page.keyboard.type("4");
+  await page.keyboard.press("Enter");
+  // By number, in another notation than the stored one.
+  await page.keyboard.type("0611123");
+  await expect(dialog.getByRole("option", { name: /Zoë Müller/ })).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByLabel("Gast", { exact: true })).toHaveValue(/Zoë Müller/);
+  await page.keyboard.press("Enter");
+
+  await expect(dialog.getByRole("status").filter({ hasText: "Zoë Müller" })).toContainText("Tisch T2 angelegt");
+  await expect(dialog.getByLabel("Personen", { exact: true })).toBeFocused();
   const made = await db.select().from(schema.reservations).where(eq(schema.reservations.restaurantId, home.restaurant.id));
   expect(made).toHaveLength(1);
-  expect(made[0]).toMatchObject({ partySize: 14, status: "confirmed", source: "phone" });
+  expect(made[0]).toMatchObject({ guestId: zoe.id, date: day, partySize: 4, tableId: home.tables[1].id });
 });
 
 test("a failed load is not shown as an empty day", async ({ page, context }) => {

@@ -24,6 +24,7 @@ import type {
   AdminRestaurant,
   AreaRow,
   AdminReservation,
+  CreatedReservation,
   ReservationWithGuest,
   ResourceListItem,
   TableRow,
@@ -39,7 +40,7 @@ import { useRealtime } from "./realtime-client";
 /* ── Modal state ─────────────────────────────────────────────────── */
 export type ModalState =
   | { type: "none" }
-  | { type: "new-reservation"; walkIn?: boolean; tableId?: string }
+  | { type: "new-reservation"; walkIn?: boolean; tableId?: string; date?: string; time?: string }
   | { type: "reservation-detail"; reservationId: string }
   | { type: "table-form"; table?: Table }
   | { type: "delete-table"; tableId: string; tableName: string };
@@ -49,19 +50,20 @@ export interface NewReservationData {
   date: string;
   time: string;
   partySize: number;
-  firstName: string;
-  lastName: string;
-  email: string;
-  phone: string;
+  /** A guest the restaurant knows, instead of the four fields below. */
+  guestId?: string;
+  firstName?: string;
+  lastName?: string;
+  email?: string;
+  phone?: string;
   tableId?: string;
   combinedTableIds?: string[];
   requiredTagIds?: string[];
+  areaId?: string;
   source: "online" | "phone" | "walkin" | "google" | "api";
   occasion?: string;
   notes?: string;
   status: ReservationStatus;
-  /** Change the stored profile of a known guest to the name and phone entered. */
-  updateGuest?: boolean;
   /** false: no confirmation mail. */
   notifyGuest?: boolean;
 }
@@ -135,14 +137,15 @@ interface AdminStore {
   viewedDate: string | null;
   setViewedDate: (date: string | null) => void;
   modal: ModalState;
-  /** `tableId`: start with this table selected. */
-  openNewReservation: (options?: { tableId?: string } | unknown) => void;
+  /** Start with this table, day or time. */
+  openNewReservation: (options?: { tableId?: string; date?: string; time?: string } | unknown) => void;
   openNewWalkin: (options?: { tableId?: string } | unknown) => void;
   openReservationDetail: (id: string) => void;
   openTableForm: (table?: Table) => void;
   openDeleteTable: (id: string, name: string) => void;
   closeModal: () => void;
-  addReservation: (data: NewReservationData) => Promise<void>;
+  /** Enters a reservation. The dialog stays open; the caller closes it. */
+  addReservation: (data: NewReservationData) => Promise<CreatedReservation>;
   /** Resolves with the answer of the server: which mail the guest got, if any. */
   updateReservationStatus: (
     id: string,
@@ -193,9 +196,9 @@ interface AdminStore {
 /* ── Context ─────────────────────────────────────────────────────── */
 const AdminContext = createContext<AdminStore | null>(null);
 
-function tableIdOf(options: unknown): string | undefined {
-  const id = (options as { tableId?: unknown } | null | undefined)?.tableId;
-  return typeof id === "string" ? id : undefined;
+function presetOf(options: unknown, key: "tableId" | "date" | "time"): string | undefined {
+  const value = (options as Record<string, unknown> | null | undefined)?.[key];
+  return typeof value === "string" ? value : undefined;
 }
 
 /** Truncate "HH:MM:SS" → "HH:MM" */
@@ -648,11 +651,16 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   // A notice that is still showing would lie over the buttons of the dialog.
   const openNewReservation = useCallback((options?: unknown) => {
     setNotice(null);
-    setModal({ type: "new-reservation", tableId: tableIdOf(options) });
+    setModal({
+      type: "new-reservation",
+      tableId: presetOf(options, "tableId"),
+      date: presetOf(options, "date"),
+      time: presetOf(options, "time"),
+    });
   }, []);
   const openNewWalkin = useCallback((options?: unknown) => {
     setNotice(null);
-    setModal({ type: "new-reservation", walkIn: true, tableId: tableIdOf(options) });
+    setModal({ type: "new-reservation", walkIn: true, tableId: presetOf(options, "tableId") });
   }, []);
   const openReservationDetail = useCallback(
     (id: string) => setModal({ type: "reservation-detail", reservationId: id }),
@@ -672,10 +680,11 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   // ── Mutation: add reservation ────────────────────────────────────
   const addReservation = useCallback(
     async (data: NewReservationData) => {
-      await api.admin.createReservation({
+      const created = await api.admin.createReservation({
         date: data.date,
         time: data.time,
         partySize: data.partySize,
+        guestId: data.guestId,
         guestEmail: data.email,
         guestFirstName: data.firstName,
         guestLastName: data.lastName,
@@ -683,17 +692,17 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         tableId: data.tableId || undefined,
         combinedTableIds: data.combinedTableIds,
         requiredTagIds: data.requiredTagIds && data.requiredTagIds.length > 0 ? data.requiredTagIds : undefined,
+        areaId: data.areaId || undefined,
         source: data.source,
         occasion: data.occasion || undefined,
         notes: data.notes || undefined,
         status: data.status,
-        updateGuest: data.updateGuest || undefined,
         notifyGuest: data.notifyGuest,
       });
       await Promise.all([refetchReservations(), refetchTables()]);
-      closeModal();
+      return created;
     },
-    [refetchReservations, refetchTables, closeModal],
+    [refetchReservations, refetchTables],
   );
 
   // ── Mutation: update reservation status ──────────────────────────

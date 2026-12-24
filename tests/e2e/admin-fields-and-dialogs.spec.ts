@@ -86,8 +86,8 @@ test("a dialog with unsaved input asks on Back and warns on reload", { tag: "@ph
   await page.goto("/admin/dashboard");
   await page.goto("/admin/reservations");
   await openNewReservation(page);
-  const firstName = dialog(page).getByLabel("Vorname *");
-  await firstName.fill("Berta");
+  const guest = dialog(page).getByLabel("Gast", { exact: true });
+  await guest.fill("Berta");
 
   // Reload: the browser's own question. Staying keeps the dialog.
   // (The reload itself never finishes once the question is answered with
@@ -101,14 +101,14 @@ test("a dialog with unsaved input asks on Back and warns on reload", { tag: "@ph
   });
   void page.reload().catch(() => {});
   expect(await asked).toBe("beforeunload");
-  await expect(firstName).toHaveValue("Berta");
+  await expect(guest).toHaveValue("Berta");
 
   // Back: the page stays and the dialog asks.
   const back = () => page.evaluate(() => window.history.back());
   await back();
   await expect(page).toHaveURL(/\/admin\/reservations$/);
   await expect(page.getByRole("alertdialog", { name: "Ungespeicherte Eingaben" })).toBeVisible();
-  await expect(firstName).toHaveValue("Berta");
+  await expect(guest).toHaveValue("Berta");
   await page.getByRole("button", { name: "Weiter bearbeiten" }).click();
   await expect(dialog(page)).toBeVisible();
 

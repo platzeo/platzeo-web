@@ -49,8 +49,9 @@ import type {
   WebhookRow,
 } from "@/lib/api-types";
 import type { CustomDomainAnswer } from "@/lib/custom-domain/view";
+import type { FoundGuest } from "@/lib/guests/search";
 
-export type { DuplicateGuest, ImportCheck };
+export type { DuplicateGuest, FoundGuest, ImportCheck };
 /** An import as JSON: its dates are strings. */
 export type DescribedImport = Omit<ImportState, "finishedAt" | "undoUntil"> & {
   finishedAt: string | null;
@@ -242,6 +243,8 @@ export const api = {
     getGuestMail: (id: string) => request<{ failed: FailedGuestMail | null }>(`/api/admin/reservations/${id}/mail`),
     resendGuestMail: (id: string) =>
       request<{ state: "sent" | "waiting" | "failed" | "skipped" }>(`/api/admin/reservations/${id}/mail`, { method: "POST" }),
+    /** The few guests that match what is being typed. */
+    findGuests: (text: string) => request<FoundGuest[]>(`/api/admin/guests?q=${encodeURIComponent(text)}`),
     /** The guest with exactly this e-mail address, if there is one. */
     lookupGuest: (email: string) =>
       request<GuestLookup[]>(`/api/admin/guests?email=${encodeURIComponent(email)}`),

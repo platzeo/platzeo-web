@@ -5,7 +5,6 @@ import {
   USER_ROLE_VALUES,
   accountUpdateApiSchema,
   adminReservationApiSchema,
-  adminReservationSchema,
   bookingReservationSchema,
   bookingReserveApiSchema,
   changePasswordApiSchema,
@@ -230,23 +229,6 @@ describe("booking and guest forms", () => {
   it("the public form does not require a phone number, the guest form does", () => {
     expect(ok(bookingReservationSchema, booking())).toBe(true);
     expect(rejected(guestSchema, { firstName: "A", lastName: "B", email: "a@example.com", phone: "" })).toEqual(["phone"]);
-  });
-
-  // AO-08: a caller is entered with a name and one way to reach them.
-  it("the admin form asks for an e-mail address or a phone number, not for both", () => {
-    const base = { ...booking(), source: "phone", status: "confirmed" };
-    expect(ok(adminReservationSchema, { ...base, phone: "" })).toBe(true);
-    expect(ok(adminReservationSchema, { ...base, email: "", phone: "069 123456" })).toBe(true);
-    expect(rejected(adminReservationSchema, { ...base, email: "", phone: "" }).sort()).toEqual(["email", "phone"]);
-    expect(rejected(adminReservationSchema, { ...base, email: "", phone: "12" }).sort()).toEqual(["email", "phone"]);
-    expect(rejected(adminReservationSchema, { ...base, email: "kein-at", phone: "069 123456" })).toEqual(["email"]);
-  });
-
-  it("the admin form limits source and status to what staff may set", () => {
-    const base = { ...booking(), phone: "030 1234", source: "phone", status: "confirmed" };
-    expect(ok(adminReservationSchema, base)).toBe(true);
-    expect(rejected(adminReservationSchema, { ...base, source: "google" })).toEqual(["source"]);
-    expect(rejected(adminReservationSchema, { ...base, status: "cancelled" })).toEqual(["status"]);
   });
 
   it("names German messages for the form", () => {

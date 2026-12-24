@@ -82,7 +82,7 @@ export type ReservationChangeInput = {
   /** A reservation this caller may not see is answered like a missing one. */
   visible?: (current: Reservation) => boolean;
   /** Details of the entry in the activity log; false: the caller writes its own in `also`. */
-  record?: false | { expired?: boolean; guest?: { id?: string; firstName?: string | null; lastName?: string | null } | null };
+  record?: false | { expired?: boolean; silent?: boolean; guest?: { id?: string; firstName?: string | null; lastName?: string | null } | null };
   /** More work in the same transaction, after the change. A throw undoes it all. */
   also?: (
     tx: Tx,

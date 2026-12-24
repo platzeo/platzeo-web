@@ -4,8 +4,8 @@ import { reservations, guests, tables as tablesSchema, shifts } from "@/lib/db/s
 import { eq, and, gte, lte } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import { apiError } from "@/lib/api-errors";
-import { clampToReservationWindow, guestOnReservation } from "@/lib/permissions/day-plan";
-import { withMailFlag } from "@/lib/reservation-guest-mail";
+import { clampToReservationWindow } from "@/lib/permissions/day-plan";
+import { guestsShown } from "@/lib/guests/shown";
 import { reservationTableIds } from "@/lib/table-state";
 
 export async function GET(request: NextRequest) {
@@ -63,11 +63,12 @@ export async function GET(request: NextRequest) {
   // table only, so the calendars get the whole set: `tableIds` to draw the
   // block on each table, `tableNames` to say "N1 + N2".
   const tableNameById = new Map(tableRows.map((t) => [t.id, t.name]));
+  const shown = await guestsShown(ctx, rows.map((r) => r.guest));
   const result = rows.map((r) => {
     const tableIds = reservationTableIds(r.reservation);
     return {
       ...r.reservation,
-      guest: withMailFlag(guestOnReservation(ctx, r.guest), r.guest),
+      guest: shown(r.guest),
       table: r.table,
       tableIds,
       tableNames: tableIds.flatMap((id) => tableNameById.get(id) ?? []),

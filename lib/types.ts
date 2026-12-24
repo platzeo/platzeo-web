@@ -193,6 +193,11 @@ export interface Guest {
   notes?: string | null;
   marketingConsent?: boolean;
   noShowCount?: number;
+  vip?: boolean;
+  allergies?: string | null;
+  /** Before today. */
+  visits?: number;
+  lastVisit?: string | null;
 }
 
 export interface Reservation {

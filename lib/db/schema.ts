@@ -250,6 +250,14 @@ export const restaurants = pgTable(
     // version without it is live (see 0071 for why not sooner).
     capacityUnit: capacityUnitEnum("capacity_unit").notNull().default("covers"),
     tableWarningMinutes: smallint("table_warning_minutes").notNull().default(30),
+    /** From this many no-shows on staff see a warning at the guest (0086, lib/no-shows). */
+    noShowWarnAfter: smallint("no_show_warn_after").notNull().default(2),
+    /** What an online booking of such a guest becomes. */
+    noShowAction: varchar("no_show_action", { length: 10 }).$type<"none" | "request" | "block">().notNull().default("none"),
+    /** So long after the booked time an untouched reservation becomes a no-show; NULL: never. */
+    autoNoShowMinutes: smallint("auto_no_show_minutes"),
+    /** When that was switched on: earlier visits are left alone. */
+    autoNoShowSince: timestamp("auto_no_show_since", { withTimezone: true }),
     floorPlanElements: jsonb("floor_plan_elements").$type<FloorPlanElement[]>().notNull().default([]),
     tablePresets: jsonb("table_presets").$type<TablePreset[]>().notNull().default([]),
     // Booking page customization
@@ -606,6 +614,9 @@ export const guests = pgTable(
     marketingConsentAt: timestamp("marketing_consent_at", { withTimezone: true }),
     marketingConsentText: text("marketing_consent_text"),
     noShowCount: integer("no_show_count").notNull().default(0),
+    vip: boolean("vip").notNull().default(false),
+    /** Health data (0086): only for roles with guests.read, never in a push message or a webhook. */
+    allergies: text("allergies"),
     accountId: uuid("account_id").references(() => guestAccounts.id, { onDelete: "set null" }),
     /** The last mail that asked for a review, and when the guest ended them (0087, lib/reviews). */
     reviewAskedAt: timestamp("review_asked_at", { withTimezone: true }),
@@ -636,6 +647,45 @@ export const guestsRelations = relations(guests, ({ one, many }) => ({
 }));
 
 // ─── Reservations ───────────────────────────────────────────────────
+
+/**
+ * A reservation that repeats (0086, lib/series): how its next dates are made.
+ * The dates themselves are ordinary reservations with `seriesId`.
+ */
+export const reservationSeries = pgTable(
+  "reservation_series",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    restaurantId: uuid("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    guestId: uuid("guest_id")
+      .notNull()
+      .references(() => guests.id, { onDelete: "cascade" }),
+    /** 1, 2 or 4 */
+    intervalWeeks: smallint("interval_weeks").notNull(),
+    /** The dates are counted from here. */
+    startDate: date("start_date").notNull(),
+    /** The last possible day; NULL: no end. */
+    until: date("until"),
+    /** Every date up to this day has been made or left out. */
+    generatedUntil: date("generated_until").notNull(),
+    time: time("time").notNull(),
+    partySize: smallint("party_size").notNull(),
+    durationMinutes: smallint("duration_minutes").notNull(),
+    /** The table the guests want; NULL: any. */
+    tableId: uuid("table_id").references(() => tables.id, { onDelete: "set null" }),
+    combinedTableIds: jsonb("combined_table_ids").$type<string[]>().notNull().default([]),
+    occasion: varchar("occasion", { length: 100 }),
+    notes: text("notes"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("reservation_series_restaurant_idx").on(t.restaurantId),
+    index("reservation_series_guest_idx").on(t.guestId),
+  ],
+);
 
 export const reservations = pgTable(
   "reservations",
@@ -689,6 +739,8 @@ export const reservations = pgTable(
      */
     revision: integer("revision").notNull().default(1),
     fieldRevisions: jsonb("field_revisions").$type<Partial<Record<string, number>>>().notNull().default({}),
+    /** The series this date belongs to (0086). */
+    seriesId: uuid("series_id").references(() => reservationSeries.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -704,6 +756,7 @@ export const reservations = pgTable(
     // The public API: what changed since (0082).
     index("reservations_restaurant_updated_idx").on(t.restaurantId, t.updatedAt),
     index("reservations_offered_idx").on(t.offeredUntil).where(sql`${t.offeredUntil} IS NOT NULL`),
+    index("reservations_series_idx").on(t.seriesId, t.date).where(sql`${t.seriesId} IS NOT NULL`),
   ]
 );
 
