@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { and, asc, eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { addDaysStr, todayStr } from "@/lib/dates";
-import { createOrg } from "../helpers/billing";
+import { createOrg, lockWaiters } from "../helpers/billing";
 import { login } from "../helpers/auth";
 import { db, resetDb, schema } from "../helpers/db";
 import { uniqueEmail } from "../helpers/env";
@@ -167,7 +167,7 @@ describe("a reservation that repeats", () => {
     await db.transaction(async (tx) => {
       await tx.update(schema.restaurants).set({ status: "archived" }).where(eq(schema.restaurants.id, id));
       running = continueSeries();
-      await new Promise((resolve) => setTimeout(resolve, 700));
+      await expect.poll(lockWaiters, { timeout: 10_000 }).toBeGreaterThan(0);
     });
     await running;
     expect(await datesOf(seriesId)).toHaveLength(20);
