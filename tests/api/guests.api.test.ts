@@ -7,7 +7,7 @@
  * Who may do what: owner exports and deletes, manager exports, host and
  * below neither. Another restaurant's guest does not exist (404).
  */
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { db, resetDb, schema } from "../helpers/db";
@@ -614,6 +614,43 @@ describe("deleting a guest", () => {
       expect((await request(guestPath(standInId), { method: "DELETE", jar: owner })).status).toBe(404);
       expect((await request(exportPath(standInId), { jar: owner })).status).toBe(404);
       expect((await request(`/api/admin/guests?email=${encodeURIComponent(DELETED_GUEST_EMAIL)}`, { jar: owner })).json()).toEqual([]);
+    });
+
+    it("reaches the entries about bookings that staff deleted before", async () => {
+      const p = await person();
+      const [namesake] = await db
+        .insert(schema.guests)
+        .values({ restaurantId: p.restaurantId, firstName: "Emil", lastName: p.lastName, email: uniqueEmail("emil"), phone: "" })
+        .returning();
+      // From before the log said whose booking was deleted: only the name is there.
+      const name = `E. ${p.lastName}`;
+      const [old] = await db
+        .insert(schema.auditLog)
+        .values({
+          restaurantId: p.restaurantId,
+          area: "resources",
+          action: "resource.booking.deleted",
+          actorKind: "user",
+          actorName: "Kathrin Berger",
+          entityType: "resource_booking",
+          entityId: randomUUID(),
+          entityLabel: `${name}, Kegelbahn, 12.10. 19:00 Uhr`,
+          summary: `Buchung gelöscht: ${name}, Kegelbahn, 12.10. 19:00 Uhr`,
+        })
+        .returning();
+      const gone = [p.booking.id, p.signup.id];
+      const about = async () => (await auditOf(p.restaurantId)).filter((e) => gone.includes(e.entityId ?? "") || e.id === old.id);
+
+      for (const path of [`/api/admin/resource-bookings/${p.booking.id}`, `/api/admin/events/${p.event.id}/signups/${p.signup.id}`]) {
+        expect((await request(path, { method: "DELETE", jar: owner })).status).toBe(200);
+      }
+      expect((await about()).filter((e) => e.entityLabel?.startsWith(name))).toHaveLength(3);
+
+      expect((await request(guestPath(p.guest.id), { method: "DELETE", jar: owner })).status).toBe(200);
+      // Two guests had this name, so the old entry could be the other one's.
+      expect((await about()).map((e) => e.id)).toEqual([old.id]);
+      expect((await request(guestPath(namesake.id), { method: "DELETE", jar: owner })).status).toBe(200);
+      expect(await about()).toEqual([]);
     });
 
     it("uses the same stand-in row for the next deleted guest", async () => {

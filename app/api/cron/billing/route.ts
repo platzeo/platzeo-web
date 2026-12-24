@@ -1,5 +1,5 @@
 import { runBillingCron, runBillingNightly } from "@/lib/billing/cron";
-import { safeEqual } from "@/lib/security";
+import { cronRefusal, runCronJob } from "@/lib/cron";
 import { getStripe, stripeConfigured } from "@/lib/stripe";
 
 /**
@@ -19,23 +19,20 @@ import { getStripe, stripeConfigured } from "@/lib/stripe";
  * Safe to call as often as you like: each mail goes out once.
  */
 export async function GET(request: Request) {
-  const secret = process.env.CRON_SECRET;
-  if (!secret) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  const header = request.headers.get("authorization") ?? "";
-  const presented = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
-  if (!presented || !safeEqual(presented, secret)) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const refusal = cronRefusal(request);
+  if (refusal) return refusal;
 
   const job = new URL(request.url).searchParams.get("job") ?? "hourly";
   if (job === "nightly") {
-    const report = await runBillingNightly(new Date(), stripeConfigured() ? getStripe() : null);
+    const report = await runCronJob(
+      "billing-nightly",
+      () => runBillingNightly(new Date(), stripeConfigured() ? getStripe() : null),
+      (r) => r.reconcileErrors === 0,
+    );
     return Response.json({ job, ...report });
   }
   if (job !== "hourly") {
     return Response.json({ error: "Unknown job" }, { status: 400 });
   }
-  return Response.json({ job, ...(await runBillingCron()) });
+  return Response.json({ job, ...(await runCronJob("billing-hourly", () => runBillingCron())) });
 }

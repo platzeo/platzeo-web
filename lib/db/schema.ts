@@ -2394,6 +2394,18 @@ export const auditLog = pgTable(
   ],
 );
 
+// The cron jobs as our monitoring sees them (lib/cron.ts, migration 0078).
+
+export const cronHeartbeats = pgTable("cron_heartbeats", {
+  job: varchar("job", { length: 32 }).primaryKey(),
+  startedAt: timestamp("started_at", { withTimezone: true }),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+  /** ok | failed */
+  outcome: varchar("outcome", { length: 8 }),
+  /** The end of the last run that went well. */
+  okAt: timestamp("ok_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const realtimeEvents = pgTable(
   "realtime_events",
   {

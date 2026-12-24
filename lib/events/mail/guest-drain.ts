@@ -29,6 +29,7 @@ import { createHash } from "crypto";
 import { and, eq, lt, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { guestMailOutbox } from "@/lib/db/schema";
+import { reportError } from "@/lib/error-report";
 import { deliverMail, type Delivery, type MailMessage } from "@/lib/email/transport";
 import type { AuditAction } from "../catalogue";
 import { recordEvent } from "../record";
@@ -162,6 +163,16 @@ async function giveUp(
     );
     return true;
   });
+  // A refused address or a full mailbox is the recipient's. No mail server to
+  // talk to, or a mail that cannot be built, is ours.
+  if (gaveUp && (why.reason === "broken" || row.reason === "away" || row.reason === "broken")) {
+    reportError(new Error("gave up a guest mail"), {
+      source: "mail",
+      mailKind: row.kind,
+      restaurantId: row.restaurantId,
+      note: why.error,
+    });
+  }
   if (gaveUp) console.error(`[mail] gave up a guest mail (${row.kind}, row ${row.id}): ${why.reason ?? why.status}`);
 }
 

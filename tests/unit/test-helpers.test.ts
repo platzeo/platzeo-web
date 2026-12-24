@@ -55,7 +55,7 @@ describe("unique names", () => {
     const slugs = Array.from({ length: 200 }, () => uniqueSlug("bistro"));
     expect(new Set(slugs).size).toBe(200);
     for (const slug of slugs) expect(slug).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
-    expect(uniqueEmail("gast")).toMatch(/^gast-[a-z0-9]+@platzeo-test\.example$/);
+    expect(uniqueEmail("gast")).toMatch(/^gast-[a-z0-9]+@platzeo-test(-\d+)?\.example$/);
   });
 });
 

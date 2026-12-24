@@ -43,6 +43,7 @@ import {
   userRestaurants,
 } from "@/lib/db/schema";
 import { dateStrInTz, dayOfWeekStr, minuteOfDayInTz } from "@/lib/dates";
+import { reportError } from "@/lib/error-report";
 import { devicePermissions, membershipPermissions } from "@/lib/permissions/access";
 import { sanitizePermissions } from "@/lib/permissions/catalogue";
 import { dayPlanWindowAt } from "@/lib/permissions/day-plan";
@@ -338,6 +339,14 @@ async function sendRow(row: OutboxRow, transport: PushTransport, now: Date, repo
     return;
   }
   await finish(row, lastError && retry ? "failed" : "done", lastError, now);
+  // Not a device that is gone: Firebase was away for all attempts, or refuses us.
+  if (lastError) {
+    reportError(new Error("gave up a push notification"), {
+      source: "push",
+      restaurantId: row.restaurantId,
+      note: lastError,
+    });
+  }
 }
 
 /**

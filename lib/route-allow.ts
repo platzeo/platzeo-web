@@ -10,19 +10,26 @@ import { ROUTE_METHODS, ROUTE_REFUSED } from "./route-methods";
 
 type Segment = { kind: 0 | 1 | 2; name: string };
 
-const ROUTES: { pattern: string; segments: Segment[] }[] = Object.keys(ROUTE_METHODS).map((pattern) => ({
-  pattern,
-  segments: pattern
-    .split("/")
-    .filter(Boolean)
-    .map((name) =>
-      name.startsWith("[[...") || name.startsWith("[...")
-        ? { kind: 2 as const, name }
-        : name.startsWith("[")
-          ? { kind: 1 as const, name }
-          : { kind: 0 as const, name },
-    ),
-}));
+type Route = { pattern: string; segments: Segment[] };
+
+/** Patterns made ready for `bestMatch`. */
+export function compileRoutes(patterns: readonly string[]): Route[] {
+  return patterns.map((pattern) => ({
+    pattern,
+    segments: pattern
+      .split("/")
+      .filter(Boolean)
+      .map((name) =>
+        name.startsWith("[[...") || name.startsWith("[...")
+          ? { kind: 2 as const, name }
+          : name.startsWith("[")
+            ? { kind: 1 as const, name }
+            : { kind: 0 as const, name },
+      ),
+  }));
+}
+
+const ROUTES = compileRoutes(Object.keys(ROUTE_METHODS));
 
 /** The ranks of the segments that match, or null: lower is more specific. */
 function rank(segments: Segment[], parts: string[]): number[] | null {
@@ -42,16 +49,21 @@ function rank(segments: Segment[], parts: string[]): number[] | null {
   return parts.length === segments.length ? ranks : null;
 }
 
-/** The route file pattern an address is answered by, or null for none. */
-export function routeFor(pathname: string): string | null {
+/** The most specific of the patterns an address fits, or null for none. */
+export function bestMatch(routes: readonly Route[], pathname: string): string | null {
   const parts = pathname.split("/").filter(Boolean);
   let best: { pattern: string; ranks: number[] } | null = null;
-  for (const route of ROUTES) {
+  for (const route of routes) {
     const ranks = rank(route.segments, parts);
     if (!ranks) continue;
     if (!best || moreSpecific(ranks, best.ranks)) best = { pattern: route.pattern, ranks };
   }
   return best?.pattern ?? null;
+}
+
+/** The route file pattern an address is answered by, or null for none. */
+export function routeFor(pathname: string): string | null {
+  return bestMatch(ROUTES, pathname);
 }
 
 function moreSpecific(a: number[], b: number[]): boolean {

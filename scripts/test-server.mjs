@@ -62,6 +62,8 @@ const BUILD_ID_FILE = join(WEB_DIR, ".next", "BUILD_ID");
 const SOURCE_DIRS = ["app", "components", "lib", "public"];
 const SOURCE_FILES = [
   "proxy.ts",
+  "instrumentation.ts",
+  "instrumentation-client.ts",
   "next.config.ts",
   "package.json",
   "package-lock.json",

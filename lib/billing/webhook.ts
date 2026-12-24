@@ -35,6 +35,7 @@ import {
   stripeEvents,
   stripeObjects,
 } from "@/lib/db/schema";
+import { reportError } from "@/lib/error-report";
 import { recordBillingStateChanged } from "@/lib/events/billing";
 import { PermanentBillingError } from "./errors";
 import { sendBillingMail, sendPlatformAlert } from "./notify";
@@ -109,6 +110,7 @@ export async function handleStripeWebhook(input: {
   const secret = input.secret === undefined ? webhookSecret() : normaliseSecret(input.secret);
   if (!secret) {
     console.error("[billing] webhook refused: STRIPE_WEBHOOK_SECRET is empty or not a whsec_ secret");
+    reportError(new Error("STRIPE_WEBHOOK_SECRET is missing"), { source: "billing" });
     return { status: 503, body: { error: "Webhook is not configured" } };
   }
   if (!input.signature) {
@@ -144,6 +146,7 @@ export async function processStripeEvent(
   } catch (err) {
     // The log itself could not be written (database down). Stripe retries.
     console.error(`[billing] webhook ${event.type} (${event.id}) could not be recorded:`, errorMessage(err));
+    reportError(err, { source: "billing", stripeEvent: event });
     return { status: 500, body: { error: "Webhook handler failed" } };
   }
 
@@ -156,6 +159,7 @@ export async function processStripeEvent(
       `[billing] webhook ${event.type} (${event.id}) failed, attempt ${outcome.attempts}:`,
       outcome.message,
     );
+    reportError(outcome.error ?? new Error(outcome.message), { source: "billing", stripeEvent: event });
     if (outcome.attempts === 1) {
       await sendPlatformAlert("alert_webhook_failed", {
         detail: `Ereignis ${event.id} (${event.type}): ${outcome.message}`,

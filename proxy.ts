@@ -298,6 +298,8 @@ function isMachineRequest(req: NextRequest): boolean {
     pathname.startsWith("/api/v1/") ||
     pathname.startsWith("/api/cron/") ||
     pathname === "/api/health" ||
+    pathname.startsWith("/api/health/") ||
+    pathname === "/api/client-errors" ||
     pathname === "/api/oauth/token" ||
     pathname === "/api/oauth/revoke" ||
     pathname === "/api/oauth/register" ||

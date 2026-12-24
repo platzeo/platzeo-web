@@ -11,6 +11,7 @@ import { apiError, isUniqueViolation, readJson, validationError } from "@/lib/ap
 import { eventDateErrors, parseEventInstant } from "@/lib/event-rules";
 import { signupDeadlineError } from "@/lib/event-signup-deadline";
 import { keepWaitingSignupMails, queueGuestMail, signupSnapshot } from "@/lib/events/mail/guest-queue";
+import { deletedOf, guestsOfSignups } from "@/lib/guests/deleted-bookings";
 import { recordEvent, diff, touched } from "@/lib/events";
 import {
   eventNotFound,
@@ -193,14 +194,17 @@ export async function DELETE(
         payload: { snapshot: signupSnapshot(guest, row) },
       });
     }
+    // Also the cancelled ones and those of an event that is over: their
+    // entries in the log name guests as well.
+    const gone = deletedOf(await guestsOfSignups(tx, ctx.restaurantId, eq(eventSignups.eventId, row.id)));
     await tx.delete(events).where(mine);
-    return { deleted: row, guests, guestsNotified: mailable.length };
+    return { deleted: row, guests, guestsNotified: mailable.length, gone };
   });
   if (!result) return eventNotFound();
   if (result.refused) {
     return apiError("EVENT_HAS_SIGNUPS", { signups: result.refused.signups, persons: result.refused.persons });
   }
-  const { deleted, guests, guestsNotified } = result;
+  const { deleted, guests, guestsNotified, gone } = result;
   const persons = guests.reduce((sum, g) => sum + g.partySize, 0);
 
   await recordEvent(ctx, {
@@ -215,9 +219,10 @@ export async function DELETE(
             signupsCancelled: guests.length,
             personsCancelled: persons,
             guestsNotified,
+            ...gone,
           },
         }
-      : {}),
+      : { meta: gone }),
   });
 
   return Response.json({

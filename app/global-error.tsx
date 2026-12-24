@@ -1,103 +1,58 @@
 "use client";
 
-export default function GlobalError({
-  error,
-  reset,
-}: {
-  error: Error & { digest?: string };
-  reset: () => void;
-}) {
-  const isDev = process.env.NODE_ENV !== "production";
+import { useEffect } from "react";
+import { referenceOf, reportBrowserError } from "@/lib/error-report/client";
+
+/**
+ * Only when the root layout itself breaks. It replaces the whole document, so
+ * none of the site's styles are there. Every other error has the error.tsx
+ * next to it (components/error-screen.tsx).
+ */
+export default function GlobalError({ error, retry }: { error: Error & { digest?: string }; retry: () => void }) {
+  useEffect(() => reportBrowserError(error), [error]);
   return (
     <html lang="de">
       <body
         style={{
           margin: 0,
           minHeight: "100vh",
-          background: "#eceae4",
-          fontFamily:
-            "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
-          color: "#1a1a1a",
+          boxSizing: "border-box",
+          padding: "64px 24px",
           display: "flex",
-          alignItems: "center",
+          flexDirection: "column",
           justifyContent: "center",
-          padding: 32,
+          alignItems: "flex-start",
+          background: "#fff",
+          color: "#4a4a4a",
+          fontFamily: "Manrope, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+          fontSize: 17,
+          lineHeight: 1.6,
         }}
       >
-        <div
+        <title>Etwas ist schiefgelaufen</title>
+        <h1 style={{ margin: 0, fontSize: 36, lineHeight: 1.1, color: "#1a1a1a" }}>Etwas ist schiefgelaufen</h1>
+        <p style={{ margin: "20px 0 0" }}>Die Seite konnte nicht geladen werden. Bitte versuchen Sie es noch einmal.</p>
+        <button
+          type="button"
+          onClick={() => retry()}
           style={{
-            background: "#fff",
-            maxWidth: 520,
-            width: "100%",
-            borderRadius: 12,
-            boxShadow: "0 1px 3px rgba(0,0,0,.06)",
-            padding: 40,
+            marginTop: 32,
+            minHeight: 48,
+            padding: "0 24px",
+            background: "#14422b",
+            color: "#fff",
+            border: 0,
+            borderRadius: 6,
+            font: "inherit",
+            fontWeight: 700,
+            cursor: "pointer",
           }}
         >
-          <p
-            style={{
-              margin: "0 0 12px",
-              fontSize: 13,
-              fontWeight: 600,
-              color: "#6b6b6b",
-            }}
-          >
-            Fehler 500
-          </p>
-          <h1
-            style={{
-              margin: "0 0 12px",
-              fontSize: 24,
-              fontWeight: 600,
-              color: "#14422b",
-              lineHeight: 1.3,
-            }}
-          >
-            Etwas ist schiefgelaufen
-          </h1>
-          <p style={{ margin: "0 0 8px", fontSize: 15, lineHeight: 1.6, color: "#4a4a4a" }}>
-            Beim Laden der Seite ist ein Fehler aufgetreten. Bitte versuchen Sie es erneut.
-          </p>
-          {isDev && error?.message ? (
-            <pre
-              style={{
-                margin: "24px 0 0",
-                padding: 16,
-                background: "#f4f4f2",
-                borderRadius: 8,
-                fontSize: 12,
-                color: "#555",
-                overflow: "auto",
-                whiteSpace: "pre-wrap",
-                wordBreak: "break-word",
-              }}
-            >
-              {error.message}
-              {error.digest ? `\n\nDigest: ${error.digest}` : ""}
-            </pre>
-          ) : error?.digest ? (
-            <p style={{ margin: "16px 0 0", fontSize: 12, color: "#888" }}>
-              Referenz: {error.digest}
-            </p>
-          ) : null}
-          <button
-            onClick={() => reset()}
-            style={{
-              display: "inline-block",
-              marginTop: 20,
-              padding: "10px 22px",
-              background: "#14422b",
-              color: "#fff",
-              border: 0,
-              borderRadius: 6,
-              fontSize: 14,
-              fontWeight: 600,
-              cursor: "pointer",
-            }}
-          >
-            Erneut versuchen
-          </button>
-        </div>
+          Erneut versuchen
+        </button>
+        <p style={{ margin: "24px 0 0", fontSize: 14 }}>
+          Fehlernummer <span style={{ fontFamily: "monospace" }}>{referenceOf(error)}</span>
+        </p>
       </body>
     </html>
   );

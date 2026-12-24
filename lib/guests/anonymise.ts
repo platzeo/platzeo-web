@@ -54,6 +54,7 @@ import {
   isPlaceholderEmail,
 } from "@/lib/guest-placeholder";
 import { detachGuestReservations } from "@/lib/reservation-change";
+import { entriesOfDeletedBookings } from "./deleted-bookings";
 import { signupsOfGuest } from "./signups";
 
 type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
@@ -79,6 +80,8 @@ export const NO_COUNTS: AnonymisedCounts = {
 export type GuestToAnonymise = {
   id: string;
   restaurantId: string;
+  firstName: string;
+  lastName: string;
   email: string;
   accountId: string | null;
 };
@@ -207,6 +210,9 @@ export async function anonymiseGuest(
           named("resource_booking", bookingIds),
           named("event_signup", signupIds),
           and(eq(auditLog.actorKind, "guest"), eq(auditLog.actorId, guest.id)),
+          // Bookings that staff deleted before: nothing links them to the
+          // guest any more but the log itself.
+          inArray(auditLog.id, await entriesOfDeletedBookings(tx, guest)),
         ),
       ),
     )

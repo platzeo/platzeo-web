@@ -1,7 +1,9 @@
 /**
  * Errors of the billing operations and how they become HTTP responses.
- * No imports, so routes, library code and tests can all use it.
+ * For the server: routes, library code and tests.
  */
+
+import { reportError } from "@/lib/error-report";
 
 /** A refusal the billing page shows to the owner. `code` is stable, `message` is German. */
 export class BillingError extends Error {
@@ -44,6 +46,7 @@ export function billingErrorResponse(err: unknown): Response {
         { status: 402 },
       );
     }
+    reportError(err, { source: "billing" });
     return Response.json(
       {
         error: "Die Zahlungsabwicklung hat die Anfrage nicht angenommen. Bitte versuchen Sie es erneut.",

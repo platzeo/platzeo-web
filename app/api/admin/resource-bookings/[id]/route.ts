@@ -9,6 +9,7 @@ import { apiError, isUuid, readJson, validationError } from "@/lib/api-errors";
 import { resourceLocks } from "@/lib/availability";
 import { dateStrInTz } from "@/lib/dates";
 import { activitySnapshot, keepWaitingActivityMails, queueActivityMail } from "@/lib/events/mail/guest-queue";
+import { deletedOf } from "@/lib/guests/deleted-bookings";
 import {
   bookingAuditLabel,
   hasMailAddress,
@@ -235,19 +236,25 @@ export async function DELETE(
       });
       guestNotified = true;
     }
+    if (row) {
+      await recordEvent(
+        ctx,
+        {
+          action: "resource.booking.deleted",
+          entity: {
+            type: "resource_booking",
+            id: row.id,
+            label: bookingAuditLabel(found.guest, found.resource?.name, row.startsAt),
+          },
+          meta: deletedOf([{ id: row.id, guestId: row.guestId }]),
+          realtime: { date: dateStrInTz(row.startsAt) },
+        },
+        tx,
+      );
+    }
     return row;
   });
   if (!deleted) return apiError("NOT_FOUND", NOT_FOUND);
-
-  await recordEvent(ctx, {
-    action: "resource.booking.deleted",
-    entity: {
-      type: "resource_booking",
-      id: deleted.id,
-      label: bookingAuditLabel(found.guest, found.resource?.name, deleted.startsAt),
-    },
-    realtime: { date: dateStrInTz(deleted.startsAt) },
-  });
 
   return Response.json({ success: true, guestNotified });
 }

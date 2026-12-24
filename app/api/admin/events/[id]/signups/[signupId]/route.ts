@@ -10,6 +10,7 @@ import { apiError, isUuid, readJson, validationError } from "@/lib/api-errors";
 import { bookingLock } from "@/lib/availability";
 import { dateStrInTz } from "@/lib/dates";
 import { keepWaitingSignupMails, queueSignupMail } from "@/lib/events/mail/guest-queue";
+import { deletedOf, guestsOfSignups } from "@/lib/guests/deleted-bookings";
 import { recordEvent, diff, touched, shortGuestName } from "@/lib/events";
 import {
   eventNotFound,
@@ -179,22 +180,25 @@ export async function DELETE(
 
   const mine = and(eq(eventSignups.id, signupId), eq(eventSignups.eventId, event.id));
   const deleted = await db.transaction(async (tx) => {
+    const meta = deletedOf(await guestsOfSignups(tx, ctx.restaurantId, mine));
     // Cancelled a moment ago, and the mail about it still waits.
     await keepWaitingSignupMails(tx, eq(eventSignups.id, signupId));
     const [row] = await tx.delete(eventSignups).where(mine).returning();
+    if (row) {
+      await recordEvent(
+        ctx,
+        {
+          action: "event.signup.deleted",
+          entity: { type: "event_signup", id: row.id, label: `${shortGuestName(row)}, ${event.title}` },
+          meta,
+        },
+        tx,
+      );
+    }
     return row;
   });
 
   if (!deleted) return signupNotFound();
-
-  await recordEvent(ctx, {
-    action: "event.signup.deleted",
-    entity: {
-      type: "event_signup",
-      id: deleted.id,
-      label: `${shortGuestName(deleted)}, ${event.title}`,
-    },
-  });
 
   return Response.json({ success: true });
 }

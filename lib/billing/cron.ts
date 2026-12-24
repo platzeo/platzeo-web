@@ -16,6 +16,7 @@ import { and, eq, gt, isNotNull, isNull, lt, lte, notInArray, or, sql } from "dr
 import type Stripe from "stripe";
 import { db } from "@/lib/db";
 import { billingPeriods, organisations, stripeEvents } from "@/lib/db/schema";
+import { reportError } from "@/lib/error-report";
 import { change, recordEvent } from "@/lib/events";
 import { recordBillingStateChanged, restaurantsOverLimit } from "@/lib/events/billing";
 import { refreshSubscription } from "./checkout";
@@ -371,6 +372,7 @@ export async function runBillingNightly(
   const ledgerMismatches = await findLedgerMismatches();
   if (ledgerMismatches.length > 0) {
     console.error("[billing] pack-credit balance differs from its ledger:", ledgerMismatches);
+    reportError(new Error("credits differ from their ledger"), { source: "billing" });
   }
 
   let reconciled: number | null = null;

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { MarketingNav } from "./nav";
 import { MarketingFooter } from "./footer";
+import { primaryButtonClass, textLinkClass } from "./button-classes";
 import { BetaBanner } from "@/components/beta-banner";
 import { TRIAL_DAYS } from "@/lib/billing/plans";
 
@@ -25,13 +26,8 @@ export const headingClass =
 export const itemHeadingClass =
   "text-xl font-bold leading-tight tracking-[-0.01em] text-[var(--color-primary)] lg:text-[1.375rem]";
 
-/** Links inside running text. */
-export const textLinkClass =
-  "font-medium text-[var(--color-primary)] underline underline-offset-4 transition-opacity hover:opacity-75";
-
-/** The flat primary button, on a light background. */
-export const primaryButtonClass =
-  "flex min-h-14 items-center justify-center rounded-md bg-[var(--color-primary)] px-6 text-center text-lg font-bold text-white transition-colors hover:bg-[var(--color-primary-hover)]";
+// In a file without imports, so that the error pages can use them.
+export { primaryButtonClass, textLinkClass };
 
 /**
  * First stop of the Tab key on every page: jumps over banner and navigation

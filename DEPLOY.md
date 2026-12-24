@@ -78,14 +78,20 @@ SMTP_USER=noreply@platzeo.de
 SMTP_FROM=noreply@platzeo.de
 SMTP_PASS=<pass>
 CRON_SECRET=<secret>
+MONITOR_SECRET=<secret, for GET /api/health/jobs>
 STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET / STRIPE_PRICE_* / STRIPE_PORTAL_CONFIGURATION
 STRIPE_TAX_RATE_ID=<txr id printed by scripts/stripe-setup.mjs: the 19 % inclusive VAT rate>
 STRIPE_COUPON_FOUNDING_PARTNER=<optional, default platzeo_founding_partner>
 BILLING_ALERT_EMAIL=<address for failed webhook events and disputes>
 LOYALTY_SHORT_HASH_SECRET, APPLE_WALLET_*, GOOGLE_WALLET_*
+ERROR_REPORT_DSN=<DSN of the GlitchTip project platzeo-web; empty = no error reports>
 ```
 
 `.env`, `.env.local` and `.env.production` are git-ignored; `.env.example` documents the keys.
+
+### Error reports
+
+Errors of the server, the cron jobs, the queues, the Stripe webhook and the browsers go to GlitchTip (`https://errors.neode.sk`, project `platzeo-web`), see `lib/error-report`. `scrub.ts` there decides what a report may say: no names, addresses, tokens or request data. When a message comes out as `…`, add the missing technical word to `words.ts`. The number on an error page is the tag `reference` of the report. The commit is compiled into the build (`next.config.ts`).
 
 ### Cron
 
@@ -100,6 +106,8 @@ Installed on 2026-10-09. The scheduled work of the app runs from `/etc/cron.d/pl
 | 03:41 | `events?job=prune` | audit log, realtime events, push rows, webhook outbox and delivery log, rate-limit windows, used-up links, old sessions and tokens, guest retention |
 
 Every job can run as often as you like; every mail goes out once. The log is `/var/log/platzeo-cron.log`: a run whose counters are all zero writes nothing, a run that did something writes its answer, a failed call writes the error.
+
+Each job writes a heartbeat (`cron_heartbeats`, `lib/cron.ts`). `GET /api/health/jobs` with `MONITOR_SECRET` answers 503 when a job is late, a queue is stuck or grows, or the database is away, and names it in `problems`. Our monitoring asks it.
 
 The secret is accepted in the `Authorization` header only. A call with `?token=<secret>` gets 401; every cron route answers `{"error":"Unauthorized"}` to it. To call a job by hand: `sudo -u platzeo /usr/local/bin/platzeo-cron.sh "reminders"`.
 

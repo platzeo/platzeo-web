@@ -279,6 +279,8 @@ export async function runGuestRetention(
             .select({
               id: guests.id,
               restaurantId: guests.restaurantId,
+              firstName: guests.firstName,
+              lastName: guests.lastName,
               email: guests.email,
               accountId: guests.accountId,
             })

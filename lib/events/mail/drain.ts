@@ -49,6 +49,7 @@ import {
   type NoticeRestaurant,
 } from "@/lib/email/restaurant-notices";
 import { sendMail } from "@/lib/email/transport";
+import { reportError } from "@/lib/error-report";
 import { isDeletedGuestEmail, isPlaceholderEmail } from "@/lib/guest-placeholder";
 import { wantsMail, type RestaurantMailKind } from "./kinds";
 import { loadNotificationSettings, resolveRecipients } from "./settings";
@@ -368,10 +369,18 @@ async function finish(
     .where(eq(restaurantMailOutbox.id, row.id));
 }
 
+const gaveUp = (row: OutboxRow) =>
+  reportError(new Error("gave up a restaurant mail"), {
+    source: "mail",
+    mailKind: row.kind,
+    restaurantId: row.restaurantId,
+  });
+
 async function sendRow(row: OutboxRow, send: MailSender, now: Date, report: MailDrainReport) {
   if (now.getTime() - row.createdAt.getTime() > MAIL_MAX_AGE_MS) {
     report.expired += 1;
     await finish(row, { status: "expired", error: row.lastError }, now);
+    gaveUp(row);
     return;
   }
   const skip = async (reason: string) => {
@@ -424,6 +433,7 @@ async function sendRow(row: OutboxRow, send: MailSender, now: Date, report: Mail
   const error = "the mail server did not accept the mail";
   if (row.attempts >= MAIL_MAX_ATTEMPTS) {
     await finish(row, { status: "failed", error }, now);
+    gaveUp(row);
     return;
   }
   const minutes = BACKOFF_MINUTES[Math.min(row.attempts, BACKOFF_MINUTES.length) - 1] ?? 1;

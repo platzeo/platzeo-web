@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import type { NextConfig } from "next";
 
 // Content-Security-Policy shared by every response. Notes:
@@ -66,13 +67,33 @@ const embedHeaders = [
 // DENY` and cannot be iframed (that was a live production bug).
 const EMBED_PATH_EXCLUSION = "embed(?:/|$)|[^/]+/embed(?:/|$)";
 
+/**
+ * The commit this build is made from, for the error reports
+ * (lib/error-report). Read while building and compiled in: the server has
+ * the build and no repository.
+ */
+function commit(): string {
+  if (process.env.GITHUB_SHA) return process.env.GITHUB_SHA;
+  try {
+    return execFileSync("git", ["rev-parse", "HEAD"], { cwd: __dirname, stdio: ["ignore", "pipe", "ignore"] })
+      .toString()
+      .trim();
+  } catch {
+    return "";
+  }
+}
+
 const nextConfig: NextConfig = {
+  env: { PLATZEO_RELEASE: commit() },
   turbopack: {
     root: __dirname,
   },
   // No "X-Powered-By: Next.js" on every answer (M-042).
   poweredByHeader: false,
   experimental: {
+    // The server's code keeps its function names: an error report without
+    // them says "chunk 9536, line 1". Nobody downloads that code.
+    serverMinification: false,
     // The largest body Next buffers for proxy.ts and hands on to a route.
     // Same number as PROXY_BODY_LIMIT_BYTES in lib/body-limit.ts, above
     // which proxy.ts answers 413 (S2CJ-1); a unit test compares the two.

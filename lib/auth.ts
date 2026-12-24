@@ -11,6 +11,7 @@ import { loginAttemptLimit, rateLimitDb, rememberLoginAddress } from "@/lib/api-
 import { STAFF_LOGIN_SCOPE, requestLoginAddressConfirmation } from "@/lib/login-address";
 import { COOKIE_DOMAIN, COOKIE_SECURE } from "@/lib/cookie-scope";
 import { personName } from "@/lib/events/actor";
+import { reportError } from "@/lib/error-report";
 import { recordEvent } from "@/lib/events/record";
 import { consumeLoginCode, consumeLoginTicket, markEmailVerified } from "@/lib/sign-in-links";
 import { safeRedirectTarget } from "@/lib/safe-redirect";
@@ -406,6 +407,8 @@ export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
       }
       console.error(`[auth][error] ${error.name}: ${error.message}`);
       const cause = (error as { cause?: { err?: unknown } }).cause?.err;
+      // Without one it is a request that does not fit, such as a stale form.
+      if (cause instanceof Error) reportError(cause, { source: "login" });
       console.error(cause instanceof Error ? (cause.stack ?? cause.message) : (error.stack ?? ""));
     },
   },

@@ -1,5 +1,5 @@
+import { cronRefusal, runCronJob } from "@/lib/cron";
 import { runReminderJobs } from "@/lib/reminders";
-import { safeEqual } from "@/lib/security";
 
 /**
  * GET /api/cron/reminders
@@ -11,16 +11,7 @@ import { safeEqual } from "@/lib/security";
  * What it does, in which order and when a mail goes out: lib/reminders.ts.
  */
 export async function GET(request: Request) {
-  const secret = process.env.CRON_SECRET;
-  if (!secret) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  const authHeader = request.headers.get("authorization") ?? "";
-  const presented = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
-
-  if (!presented || !safeEqual(presented, secret)) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  return Response.json(await runReminderJobs());
+  const refusal = cronRefusal(request);
+  if (refusal) return refusal;
+  return Response.json(await runCronJob("reminders", () => runReminderJobs()));
 }

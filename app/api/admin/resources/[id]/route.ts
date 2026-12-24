@@ -12,6 +12,7 @@ import { hoursChanges } from "@/lib/events/hours";
 import { apiError, isUuid, readJson, validationError } from "@/lib/api-errors";
 import { dateStrInTz } from "@/lib/dates";
 import { activitySnapshot, keepWaitingActivityMails, queueActivityMail } from "@/lib/events/mail/guest-queue";
+import { deletedOf } from "@/lib/guests/deleted-bookings";
 import {
   bookingAuditLabel,
   comingBookingsOf,
@@ -309,10 +310,19 @@ export async function DELETE(
         snapshot: activitySnapshot(c.guest, resource.name, c.booking),
       });
     }
+    // All of them, past ones too: their entries in the log name guests.
+    const bookings = await tx
+      .select({ id: resourceBookings.id, guestId: resourceBookings.guestId })
+      .from(resourceBookings)
+      .where(eq(resourceBookings.resourceId, id));
     await tx.delete(resources).where(mine);
     await recordEvent(
       ctx,
-      { action: "resource.deleted", entity: { type: "resource", id: resource.id, label: resource.name } },
+      {
+        action: "resource.deleted",
+        entity: { type: "resource", id: resource.id, label: resource.name },
+        meta: deletedOf(bookings),
+      },
       tx,
     );
     return { deleted: true as const, coming };

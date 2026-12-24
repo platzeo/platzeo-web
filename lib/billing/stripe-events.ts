@@ -61,7 +61,7 @@ export const done = (effects: BillingEffect[] = [], note?: string): Handled => (
 export type EventOutcome =
   | { kind: "duplicate" }
   | { kind: "ok"; status: "processed" | "ignored" | "waiting"; effects: BillingEffect[] }
-  | { kind: "failed"; permanent: boolean; attempts: number; message: string };
+  | { kind: "failed"; permanent: boolean; attempts: number; message: string; error?: unknown };
 
 /**
  * Run `handler` for an event unless it already took effect, and record the
@@ -110,7 +110,7 @@ export async function runStripeEvent(
       return { kind: "duplicate" };
     }
 
-    const fail = async (message: string, permanent: boolean): Promise<EventOutcome> => {
+    const fail = async (message: string, permanent: boolean, error?: unknown): Promise<EventOutcome> => {
       await tx
         .update(stripeEvents)
         .set({
@@ -120,7 +120,7 @@ export async function runStripeEvent(
           payload: event as unknown as Record<string, unknown>,
         })
         .where(thisEvent);
-      return { kind: "failed", permanent, attempts: row.attempts, message };
+      return { kind: "failed", permanent, attempts: row.attempts, message, error };
     };
 
     let result: Handled;
@@ -128,7 +128,7 @@ export async function runStripeEvent(
       // Savepoint: a failing handler rolls back its own writes, the log row stays.
       result = await tx.transaction((sp) => handler(sp));
     } catch (err) {
-      return fail(errorMessage(err), err instanceof PermanentBillingError);
+      return fail(errorMessage(err), err instanceof PermanentBillingError, err);
     }
 
     if (result.waiting && row.waitingFor == null) {

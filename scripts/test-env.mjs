@@ -62,6 +62,10 @@ export const MAILPIT_SMTP_PORT = 1025;
 export const FAKE_ZAMMAD_PORT = 3291 + 10 * TEST_SLOT;
 export const FAKE_ZAMMAD_TOKEN = "test-only-zammad-token";
 
+// Error reports: tests/helpers/fake-glitchtip.ts listens here when a test
+// starts it; otherwise a report fails at once, which nobody notices.
+export const FAKE_GLITCHTIP_PORT = 3292 + 10 * TEST_SLOT;
+
 /** Every address the tests create ends in this domain, so the shared Mailpit
  *  inbox can be searched and cleared without touching other agents' mail. */
 export const TEST_MAIL_DOMAIN = TEST_SLOT ? `platzeo-test-${TEST_SLOT}.example` : "platzeo-test.example";
@@ -101,6 +105,7 @@ const FIXED_ENV = {
   SMTP_PASS: "test",
   SMTP_FROM: `noreply@${TEST_MAIL_DOMAIN}`,
   CRON_SECRET: "test-only-cron-secret",
+  MONITOR_SECRET: "test-only-monitor-secret",
   LOYALTY_SHORT_HASH_SECRET: "test-only-loyalty-secret",
   // No Stripe, Apple or Google calls: every credential is empty.
   STRIPE_SECRET_KEY: "",
@@ -167,6 +172,7 @@ const FIXED_ENV = {
   ZAMMAD_API_URL: `http://127.0.0.1:${FAKE_ZAMMAD_PORT}`,
   ZAMMAD_API_TOKEN: FAKE_ZAMMAD_TOKEN,
   ZAMMAD_GROUP: "",
+  ERROR_REPORT_DSN: `http://test-only-key@127.0.0.1:${FAKE_GLITCHTIP_PORT}/7`,
   RESTAURANT_TIMEZONE: "",
   // 25 seconds in production, too long to wait for in a test.
   STREAM_HEARTBEAT_MS: "1000",

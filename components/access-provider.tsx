@@ -1,6 +1,7 @@
 "use client";
 
-import { createContext, useContext, useMemo } from "react";
+import { createContext, useContext, useEffect, useMemo } from "react";
+import { describeVisitor } from "@/lib/error-report/client";
 import type { Permission } from "@/lib/permissions/catalogue";
 import type { AccessOverview } from "@/lib/permissions/overview";
 
@@ -40,6 +41,9 @@ export function AccessProvider({
       canAccount: (p) => above.has(p),
     };
   }, [overview]);
+  const restaurantId = overview.restaurant?.id ?? null;
+  const role = overview.role ?? overview.user.accountRole;
+  useEffect(() => describeVisitor({ restaurantId, role }), [restaurantId, role]);
   return <AccessContext.Provider value={value}>{children}</AccessContext.Provider>;
 }
 
