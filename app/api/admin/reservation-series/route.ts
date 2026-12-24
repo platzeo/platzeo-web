@@ -7,7 +7,7 @@ import { guestShown } from "@/lib/guests/shown";
 import { authorize, notFound } from "@/lib/permissions/authorize";
 import { GuestGoneError, guestEntry, type GuestEntry } from "@/lib/reservation-create";
 import { dispatchCreated } from "@/lib/reservation-webhooks";
-import { DuplicateSeriesError, createSeries } from "@/lib/series";
+import { DuplicateSeriesError, MayNotEnterError, NeverOpenError, createSeries } from "@/lib/series";
 import { SERIES_INTERVALS } from "@/lib/series/dates";
 
 /** The fields of POST /api/admin/reservations that make sense for many dates, and how it repeats. */
@@ -92,6 +92,11 @@ export async function POST(request: NextRequest) {
     );
   } catch (err) {
     if (err instanceof GuestGoneError) return notFound("Diesen Gast gibt es nicht mehr");
+    if (err instanceof NeverOpenError) {
+      const message = `An keinem dieser Tage ist das Restaurant um ${data.time} Uhr geöffnet.`;
+      return validationError({ time: message }, { error: message });
+    }
+    if (err instanceof MayNotEnterError) return apiError("RESTAURANT_ARCHIVED", { error: "Für dieses Restaurant können gerade keine Reservierungen angelegt werden." });
     if (err instanceof DuplicateSeriesError) return apiError("ALREADY_ENTERED");
     if (err instanceof BookingConflictError) return apiError("INVALID_TABLE");
     throw err;

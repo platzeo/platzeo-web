@@ -122,6 +122,8 @@ export type ReservationGuest = Pick<GuestRow, "id" | "firstName" | "lastName"> &
     /** Visits before today and the last of them (lib/guests/shown.ts); with `guests.read`. */
     visits?: number;
     lastVisit?: string | null;
+    /** Somebody else with this number who often did not come. */
+    sameNumberAs?: { name: string; noShowCount: number } | null;
   };
 
 /** A reservation with its guest and its (first) table, as the lists send it. */

@@ -198,6 +198,8 @@ export interface Guest {
   /** Before today. */
   visits?: number;
   lastVisit?: string | null;
+  /** Somebody else with this number who often did not come. */
+  sameNumberAs?: { name: string; noShowCount: number } | null;
 }
 
 export interface Reservation {

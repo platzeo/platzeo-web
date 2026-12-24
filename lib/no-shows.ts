@@ -1,10 +1,9 @@
 /**
  * Guests who did not come.
  *
- * `noShowRule`: what an online booking becomes when the guest stayed away
- * too often. The restaurant sets from how many no-shows on and what follows.
- * The guest is told nothing about it: a request looks like any request, and
- * a refusal asks to call.
+ * `asksFirst`: an online booking becomes a request when the guest stayed
+ * away too often and the restaurant wants to decide. The guest gets the
+ * answer of every request; why it is one only staff see (lib/guests/shown.ts).
  *
  * `markNoShows`: a reservation nobody touched becomes a no-show some minutes
  * after its time, where the restaurant switched that on. Part of the job that
@@ -14,52 +13,49 @@ import { and, eq, gte, isNotNull, ne, notExists, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { guests, reservationChangeRequests, reservations, restaurants } from "@/lib/db/schema";
 import { addDaysStr, dateStrInTz, zonedDateTime } from "@/lib/dates";
-import { bookingErrorResponse } from "@/lib/booking-errors";
 import { recordEvent } from "@/lib/events";
 import { phoneKey } from "@/lib/import/values";
 import { changeReservation, type Reservation } from "@/lib/reservation-change";
 import { dispatchReservationChange } from "@/lib/webhooks";
 
-type Rules = Pick<typeof restaurants.$inferSelect, "id" | "noShowAction" | "noShowWarnAfter">;
+type Rules = Pick<typeof restaurants.$inferSelect, "id" | "noShowAsksFirst" | "noShowWarnAfter">;
 
-/** For the person who books, asks for a group or waits for a table with this address or number. */
-export async function noShowRule(
-  restaurant: Rules,
-  person: { email: string; phone: string | null },
-): Promise<Rules["noShowAction"]> {
-  if (restaurant.noShowAction === "none") return "none";
-  const known = await db
-    .select({ email: guests.email, phone: guests.phone })
+/** Everybody of a restaurant with so many no-shows. */
+export const oftenAbsent = (restaurantId: string, warnAfter: number) =>
+  db
+    .select({
+      id: guests.id,
+      firstName: guests.firstName,
+      lastName: guests.lastName,
+      email: guests.email,
+      phone: guests.phone,
+      noShowCount: guests.noShowCount,
+    })
     .from(guests)
-    .where(and(eq(guests.restaurantId, restaurant.id), gte(guests.noShowCount, restaurant.noShowWarnAfter)));
+    .where(and(eq(guests.restaurantId, restaurantId), gte(guests.noShowCount, warnAfter)));
+
+/** Does the restaurant want to confirm a booking with this address or number by hand? */
+export async function asksFirst(restaurant: Rules, person: { email: string; phone: string | null }): Promise<boolean> {
+  if (!restaurant.noShowAsksFirst) return false;
   const email = person.email.trim().toLowerCase();
   const phone = phoneKey(person.phone);
-  const often = known.some((g) => g.email.toLowerCase() === email || (phone !== "" && phoneKey(g.phone) === phone));
-  return often ? restaurant.noShowAction : "none";
-}
-
-/** The answer to somebody the restaurant wants to speak to first. The reason is not in it. */
-export const callUs = (restaurant: { phone: string | null }, lang: string, headers?: Record<string, string>): Response =>
-  bookingErrorResponse(
-    "CALL_US",
-    409,
-    lang,
-    restaurant.phone?.trim() ? { phone: restaurant.phone.trim() } : undefined,
-    headers,
+  return (await oftenAbsent(restaurant.id, restaurant.noShowWarnAfter)).some(
+    (g) => g.email.toLowerCase() === email || (phone !== "" && phoneKey(g.phone) === phone),
   );
+}
 
 const visitAt = (r: Pick<Reservation, "date" | "time">) => zonedDateTime(r.date, r.time.slice(0, 5));
 
 /**
  * Still confirmed, its time is `minutes` past, and nobody changed anything
- * about it since the guest was due. The last rule also covers a no-show that
- * was taken back, a party that was sat down and got up again, and a guest who
- * called to say they are late.
+ * about it since the guest was due (they called to say they are late).
+ * `autoNoShowOff`: imported, sat down before, or a no-show a person took back.
  */
-export function isDueNoShow(r: Pick<Reservation, "status" | "date" | "time" | "updatedAt">, minutes: number, since: Date, now: Date) {
+function isDue(r: Pick<Reservation, "status" | "date" | "time" | "updatedAt" | "autoNoShowOff">, minutes: number, since: Date, now: Date) {
   const visit = visitAt(r);
   return (
     r.status === "confirmed" &&
+    !r.autoNoShowOff &&
     visit >= since &&
     r.updatedAt < visit &&
     now.getTime() >= visit.getTime() + minutes * 60_000
@@ -78,6 +74,7 @@ export async function markNoShows(now: Date = new Date()): Promise<{ marked: num
         // Nobody of a locked restaurant can seat a guest.
         ne(restaurants.status, "suspended"),
         eq(reservations.status, "confirmed"),
+        eq(reservations.autoNoShowOff, false),
         // The guest asked for another time and nobody has answered.
         notExists(
           db
@@ -93,7 +90,7 @@ export async function markNoShows(now: Date = new Date()): Promise<{ marked: num
 
   let marked = 0;
   for (const { reservation, minutes, since } of rows) {
-    const due = (r: Reservation) => isDueNoShow(r, minutes ?? 30, since ?? now, now);
+    const due = (r: Reservation) => isDue(r, minutes ?? 30, since ?? now, now);
     if (!due(reservation)) continue;
     try {
       const change = await changeReservation({

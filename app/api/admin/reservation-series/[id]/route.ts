@@ -7,12 +7,21 @@ import { isDateStr } from "@/lib/dates";
 import { db } from "@/lib/db";
 import { reservationSeries } from "@/lib/db/schema";
 import { authorize, notFound } from "@/lib/permissions/authorize";
+import { canSeeReservationDate } from "@/lib/permissions/day-plan";
 import { reservationStatusLabel } from "@/lib/reservation-status";
 import { dispatchCreated } from "@/lib/reservation-webhooks";
-import { changeFollowing } from "@/lib/series";
+import { changeFollowing } from "@/lib/series/following";
 import { dispatchReservationChange } from "@/lib/webhooks";
 
 const NOT_FOUND = "Serie nicht gefunden";
+
+/** Nothing was changed: one of the steps is not for this person. */
+const FORBIDDEN_TEXT = {
+  see: "Ihre Rolle zeigt nur den heutigen Tag. Die folgenden Termine kann nur jemand ändern, der alle Tage sieht. Es wurde nichts geändert.",
+  update: "Ihre Rolle darf Reservierungen nicht bearbeiten. Es wurde nichts geändert.",
+  cancel: "Dabei würden Termine storniert, und das darf Ihre Rolle nicht. Es wurde nichts geändert.",
+  create: "Dabei würden Termine neu angelegt, und das ist mit Ihrer Rolle oder Ihrem Tarif gerade nicht möglich. Es wurde nichts geändert.",
+};
 
 /** GET: how the reservation repeats. */
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -70,6 +79,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     reservationId: from,
     revision,
     by: ctx,
+    may: { see: (date) => canSeeReservationDate(ctx, date), can: (permission) => ctx.can(permission) },
     notifyGuest: notifyGuest !== false,
     cancel: status === "cancelled",
     patch,
@@ -78,6 +88,12 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     switch (result.reason) {
       case "stale":
         return apiError("RESERVATION_CHANGED", { changed: result.changed });
+      case "over":
+        return apiError("SERIES_DATE_OVER");
+      case "closed":
+        return apiError("SERIES_CLOSED");
+      case "forbidden":
+        return apiError("FORBIDDEN", { error: FORBIDDEN_TEXT[result.missing] });
       case "invalid_table":
         return apiError("INVALID_TABLE");
       case "table_taken":

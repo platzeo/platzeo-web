@@ -102,6 +102,9 @@ export async function cancelBookingsAhead(
   const restaurantId = restaurant.id;
 
   // ── Table reservations ──
+  // First: this waits for a job that is making dates right now, and what it
+  // made is then among the reservations read below.
+  await endAllSeries(tx, restaurantId);
   const candidates = await tx
     .select({ reservation: reservations, guest: guests })
     .from(reservations)
@@ -113,7 +116,6 @@ export async function cancelBookingsAhead(
         inArray(reservations.status, [...OPEN]),
       ),
     );
-  await endAllSeries(tx, restaurantId);
   // A reservation of today that has begun is a party at its table, or one
   // that did not come: neither is "ahead".
   const ahead = candidates.filter(

@@ -57,7 +57,7 @@ const PERMISSION_BY_FIELD: Record<keyof RestaurantUpdate, RestaurantPermission> 
   requireEmailVerification: "settings.booking_rules",
   tableWarningMinutes: "settings.booking_rules",
   noShowWarnAfter: "settings.booking_rules",
-  noShowAction: "settings.booking_rules",
+  noShowAsksFirst: "settings.booking_rules",
   autoNoShowMinutes: "settings.booking_rules",
 
   // Whose public holidays the opening hours offer

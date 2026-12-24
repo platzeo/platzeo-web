@@ -10,6 +10,7 @@ import { UserPlus, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { GuestFacts, GuestSigns, visitsLabel } from "@/components/admin/guest-facts";
 import { useAccess } from "@/components/access-provider";
+import { adminErrorMessage } from "@/lib/admin-errors";
 import { api, type FoundGuest } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -35,11 +36,15 @@ export function GuestField({
   const { can } = useAccess();
   const canSearch = can("guests.read");
   const listId = useId();
-  const [found, setFound] = useState<{ for: string; guests: FoundGuest[] }>({ for: "", guests: [] });
+  /** The answer to one text; `error`: it did not come. */
+  const [found, setFound] = useState<{ for: string; guests: FoundGuest[]; error?: string }>({ for: "", guests: [] });
+  const [attempt, setAttempt] = useState(0);
   const [closed, setClosed] = useState(false);
   const [marked, setMarked] = useState(0);
   const listRef = useRef<HTMLUListElement>(null);
   const query = text.trim();
+  const searches = canSearch && !picked && query.length >= 2;
+
   // Picking a guest puts another field in the place of this one, and taking
   // the guest back does it again: the focus goes with it.
   const refocus = useRef(false);
@@ -56,39 +61,47 @@ export function GuestField({
     setClosed(guest !== null);
   }
 
-  // Enter came before the answer: the best match is taken as soon as it is there.
-  const early = useRef(false);
+  // Enter came before the answer: it waits for the answer to this very text,
+  // as long as the field has the focus.
+  const waitsFor = useRef<string | null>(null);
   const pick = useRef<(guest: FoundGuest) => void>(() => {});
   useEffect(() => {
     pick.current = choose;
   });
 
   useEffect(() => {
-    early.current = false;
-    if (!canSearch || picked || query.length < 2) return;
+    waitsFor.current = null;
+    if (!searches) return;
     let cancelled = false;
     const timer = window.setTimeout(() => {
       api.admin
         .findGuests(query)
-        // Without an answer the guest is entered as a new one.
-        .catch(() => [] as FoundGuest[])
-        .then((guests) => {
+        .then(
+          (guests) => ({ for: query, guests, error: undefined }),
+          (err: unknown) => ({ for: query, guests: [], error: adminErrorMessage(err, "Die Gäste konnten nicht durchsucht werden.") }),
+        )
+        .then((answer) => {
           if (cancelled) return;
-          setFound({ for: query, guests });
+          setFound(answer);
           setMarked(0);
-          if (early.current && guests.length > 0) pick.current(guests[0]);
-          early.current = false;
+          const waited = waitsFor.current === query && document.activeElement === inputRef.current;
+          waitsFor.current = null;
+          if (waited && answer.guests.length > 0) pick.current(answer.guests[0]);
         });
     }, 120);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [canSearch, picked, query]);
+  }, [searches, query, attempt, inputRef]);
 
-  // The matches of the last answer stay until the next one is there.
-  const guests = query.length >= 2 ? found.guests : [];
-  const open = !picked && !closed && guests.length > 0;
+  // Only the answer to what stands in the field counts.
+  const answered = searches && found.for === query;
+  const guests = answered ? found.guests : [];
+  const searchError = answered ? found.error : undefined;
+  const open = !closed && guests.length > 0;
+  // While the next answer is on its way the form keeps its height.
+  const holdRows = searches && !answered && !closed && found.guests.length > 0 ? found.guests.length + 1 : 0;
   const optionId = (i: number) => `${listId}-${i}`;
   useEffect(() => {
     if (open) listRef.current?.children[marked]?.scrollIntoView({ block: "nearest" });
@@ -155,11 +168,14 @@ export function GuestField({
           setClosed(false);
           onText(e.target.value);
         }}
-        onBlur={() => setClosed(true)}
+        onBlur={() => {
+          waitsFor.current = null;
+          setClosed(true);
+        }}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && canSearch && !closed && query.length >= 2 && found.for !== query) {
+          if (e.key === "Enter" && searches && !answered && !closed) {
             e.preventDefault();
-            early.current = true;
+            waitsFor.current = query;
             return;
           }
           if (!open) return;
@@ -175,6 +191,24 @@ export function GuestField({
         }}
         className="min-h-11 text-base pointer-fine:text-sm"
       />
+      {holdRows > 0 && <div aria-hidden style={{ height: `${Math.min(holdRows * 48 + 4, 292)}px` }} />}
+      {searchError && (
+        <p role="alert" className="mt-1.5 flex flex-wrap items-center gap-x-3 text-sm text-[var(--color-error)]">
+          {searchError}
+          <button
+            type="button"
+            onClick={() => {
+              setFound({ for: "", guests: [] });
+              setAttempt((n) => n + 1);
+              setClosed(false);
+              inputRef.current?.focus();
+            }}
+            className="min-h-11 pointer-fine:min-h-0 font-medium underline underline-offset-2"
+          >
+            Erneut suchen
+          </button>
+        </p>
+      )}
       {open && (
         <ul
           ref={listRef}

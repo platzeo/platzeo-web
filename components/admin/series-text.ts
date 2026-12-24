@@ -18,11 +18,12 @@ export function repeatLabel(series: { intervalWeeks: number; until: string | nul
 export function outcomeText(outcome: SeriesOutcome): string {
   const days = (dates: string[]) => dates.map(germanDayMonth).join(", ");
   return [
-    outcome.closed.length ? `Geschlossen: ${days(outcome.closed)}` : "",
+    outcome.closed.length ? `Nicht geöffnet, entfällt: ${days(outcome.closed)}` : "",
     outcome.withoutTable.length ? `Ohne Tisch: ${days(outcome.withoutTable)}` : "",
     outcome.otherTable.length
       ? `Anderer Tisch: ${outcome.otherTable.map((o) => `${germanDayMonth(o.date)} (${o.table})`).join(", ")}`
       : "",
+    outcome.kept.length ? `Einzeln geändert, bleibt: ${days(outcome.kept)}` : "",
   ]
     .filter(Boolean)
     .join("\n");

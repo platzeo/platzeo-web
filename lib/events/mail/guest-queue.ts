@@ -103,9 +103,8 @@ export async function queueGuestMail(conn: DbOrTx, request: GuestMailRequest, ab
 /** What a mail about one date says about the series it belongs to. */
 export type SeriesNote =
   | { kind: "created"; intervalWeeks: number; until: string | null; closed: string[] }
-  /** The same happened to every later date. */
-  | { kind: "changed" }
-  | { kind: "cancelled" };
+  /** The same happened to every later date, but for those cancelled because the house is closed and those agreed on their own. */
+  | { kind: "changed" | "cancelled"; closed: string[]; kept: string[] };
 
 export type ReservationMailOptions = {
   series?: SeriesNote;

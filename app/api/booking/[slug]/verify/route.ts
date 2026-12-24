@@ -13,7 +13,7 @@ import { rateLimitDb } from "@/lib/api-rate-limit";
 import { dispatchWebhook } from "@/lib/webhooks";
 import { recordReservationVerified } from "@/lib/events";
 import { isRequestMode } from "@/lib/availability";
-import { noShowRule } from "@/lib/no-shows";
+import { asksFirst } from "@/lib/no-shows";
 import {
   bookingErrorResponse,
   requestedBookingLang,
@@ -226,7 +226,7 @@ async function verify(request: NextRequest, slug: string, token: string | null, 
   // Use the link and change the reservation in one step, each only if it is
   // still open: two requests with the same link, or a cancellation at the
   // same moment, cannot both win.
-  const asksFirst = (await noShowRule(restaurant, guest)) !== "none";
+  const byHand = await asksFirst(restaurant, guest);
   const outcome = await changeReservation({
     restaurantId: restaurant.id,
     id: reservation.id,
@@ -236,7 +236,7 @@ async function verify(request: NextRequest, slug: string, token: string | null, 
         ? null
         : {
             status:
-              asksFirst || isRequestMode(restaurant, current.partySize) || restaurant.confirmationMode === "request"
+              byHand || isRequestMode(restaurant, current.partySize) || restaurant.confirmationMode === "request"
                 ? "pending"
                 : "confirmed",
           },

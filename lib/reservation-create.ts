@@ -385,6 +385,7 @@ export async function createReservationIn(tx: Tx, by: EventBy, input: NewReserva
       notes: input.notes,
       source,
       seriesId: input.series?.id ?? null,
+      autoNoShowOff: status === "seated",
     })
     .returning();
 

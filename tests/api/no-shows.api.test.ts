@@ -5,10 +5,14 @@ import { addDaysStr, dateStrInTz, timeStrInTz, todayStr } from "@/lib/dates";
 import { login } from "../helpers/auth";
 import { db, resetDb, schema } from "../helpers/db";
 import { uniqueEmail } from "../helpers/env";
-import { CRON_SECRET, auditOf } from "../helpers/events";
+import "../helpers/billing";
+import { auditOf } from "../helpers/events";
 import { createOwnedRestaurant, createUser, type OwnedRestaurant } from "../helpers/fixtures";
 import { request, type CookieJar } from "../helpers/http";
 import { mailLink, toTestUrl, waitForMail } from "../helpers/mailpit";
+
+// The job in this process, on the database of the test server.
+const { markNoShows } = await import("@/lib/no-shows");
 
 type Guest = typeof schema.guests.$inferInsert;
 type Row = typeof schema.reservations.$inferInsert;
@@ -32,50 +36,40 @@ beforeAll(async () => {
   await resetDb();
 });
 
-describe("the rule for online bookings after no-shows", () => {
-  it.each([
-    ["none", 201, "confirmed"],
-    ["request", 201, "pending"],
-    ["block", 409, undefined],
-  ] as const)("%s", async (noShowAction, status, booking) => {
-    const home = await createOwnedRestaurant({ noShowAction, phone: "0611 4711", waitlistEnabled: true, groupRequestsEnabled: true });
-    const often = await addGuest(home, { noShowCount: 2 });
+describe("an online booking after no-shows", () => {
+  it("is a request where the restaurant wants that, answered like every other one", async () => {
+    const home = await createOwnedRestaurant({ noShowAsksFirst: true });
+    const off = await createOwnedRestaurant();
+    const often = await addGuest(home, { noShowCount: 2, phone: "0611 / 123 45" });
     const once = await addGuest(home, { noShowCount: 1 });
+    const answer = async (where: OwnedRestaurant, person: { email: string; phone?: string }, time: string) => {
+      const res = await book(where, person, time);
+      expect(res.status, res.body).toBe(201);
+      return res.json<Record<string, unknown>>();
+    };
+    expect((await answer(home, { email: once.email }, "12:00")).status).toBe("confirmed");
+    expect((await answer(off, { email: (await addGuest(off, { noShowCount: 5 })).email }, "12:00")).status).toBe("confirmed");
 
-    const res = await book(home, { email: often.email });
-    expect(res.status, res.body).toBe(status);
-    expect(res.json<{ status?: string }>().status).toBe(booking);
-    if (status === 409) {
-      expect(res.json()).toEqual({
-        error: "Bitte rufen Sie uns für diese Reservierung an: 0611 4711",
-        code: "CALL_US",
-        params: { phone: "0611 4711" },
-      });
+    const byAddress = await answer(home, { email: often.email }, "15:00");
+    const byNumber = await answer(home, { email: uniqueEmail("neu"), phone: "+49 611 12345" }, "18:00");
+    // The same answer as where every booking is a request: nothing hints at a reason.
+    const byHand = await answer(await createOwnedRestaurant({ confirmationMode: "request" }), { email: uniqueEmail("wer") }, "15:00");
+    for (const one of [byAddress, byNumber]) {
+      expect({ ...one, id: "", guest: "", time: "" }).toEqual({ ...byHand, id: "", guest: "", time: "" });
     }
-    // The waitlist and a request of a group: the same sentence, and a request stays one.
-    const person = { firstName: "Ida", lastName: "Kern", email: often.email, date: DATE };
-    const group = await request(`/api/booking/${home.restaurant.slug}/group-request`, {
-      json: { ...person, time: "19:00", partySize: 9 },
-    });
-    expect(group.status, group.body).toBe(status);
-    const wait = await request(`/api/booking/${home.restaurant.slug}/waitlist`, {
-      json: { ...person, timeFrom: "19:00", timeTo: "20:00", partySize: 2 },
-    });
-    if (status === 409) for (const answer of [group, wait]) expect(answer.json()).toEqual(res.json());
-    // There are tables, so nobody else has to wait.
-    else expect(wait.json<{ code: string }>().code).toBe("WAITLIST_TABLE_FREE");
 
-    // Below the threshold it is a booking like any other.
-    expect((await book(home, { email: once.email }, "12:00")).json<{ status: string }>().status).toBe("confirmed");
+    // Staff read that it may be somebody else with the same number.
+    const jar = await login(home.owner.email, home.owner.password);
+    const list = (await request(`/api/admin/reservations?date=${DATE}`, { jar })).json<{ id: string; guest: object }[]>();
+    expect(list.find((r) => r.id === byNumber.id)?.guest).toMatchObject({ sameNumberAs: { name: "Ida Kern", noShowCount: 2 } });
+    expect(list.find((r) => r.id === byAddress.id)?.guest).toMatchObject({ sameNumberAs: null, noShowCount: 2 });
   });
 
-  it("knows the guest by the number, and asks first after the address was confirmed too", async () => {
-    const home = await createOwnedRestaurant({ noShowAction: "request", requireEmailVerification: true });
-    await addGuest(home, { noShowCount: 3, phone: "0611 / 123 45" });
-    const email = uniqueEmail("neu");
-    const res = await book(home, { email, phone: "+49 611 12345" });
+  it("stays a request after the address was confirmed", async () => {
+    const home = await createOwnedRestaurant({ noShowAsksFirst: true, requireEmailVerification: true });
+    const { email } = await addGuest(home, { noShowCount: 3 });
+    const res = await book(home, { email });
     expect(res.status, res.body).toBe(201);
-
     const mail = await waitForMail({ to: email });
     const token = new URL(toTestUrl(mailLink(mail, "/verify?token="))).searchParams.get("token");
     const verified = await request(`/api/booking/${home.restaurant.slug}/verify`, { json: { token } });
@@ -108,10 +102,7 @@ describe("no-shows marked by themselves", () => {
       .returning();
     return row;
   }
-  const run = async () => {
-    const res = await request("/api/cron/events?job=push", { bearer: CRON_SECRET });
-    expect(res.status, res.body).toBe(200);
-  };
+  const run = () => markNoShows();
   const now = async (id: string) => (await db.select().from(schema.reservations).where(eq(schema.reservations.id, id)))[0];
   const patch = (jar: CookieJar, id: string, json: object) =>
     request(`/api/admin/reservations/${id}`, { method: "PATCH", jar, json });
@@ -151,31 +142,58 @@ describe("no-shows marked by themselves", () => {
     const [entry] = await auditOf(home.restaurant.id, "reservation.status");
     expect(entry).toMatchObject({ actorKind: "system", actorName: "Platzeo", entityId: due.id });
 
+  });
+
+  it("stays away from what a person settled and from what was imported", async () => {
+    const home = await createOwnedRestaurant({ autoNoShowMinutes: 30, autoNoShowSince: minutesAgo(400) });
     const jar = await login(home.owner.email, home.owner.password);
-    expect((await patch(jar, due.id, { status: "confirmed" })).status).toBe(200);
+    const settled = await reservation(home, 45);
+    const early = await reservation(home, -60);
+    const imported = await reservation(home, 45, { autoNoShowOff: true });
     await run();
-    expect((await now(due.id)).status).toBe("confirmed");
+    // Taken back and then moved: as fresh as any other, but for what the row remembers.
+    expect((await patch(jar, settled.id, { status: "confirmed" })).status).toBe(200);
+    // Sat down before the time and was set back.
+    expect((await patch(jar, early.id, { status: "seated" })).status).toBe(200);
+    expect((await patch(jar, early.id, { status: "confirmed" })).status).toBe(200);
+    const visit = minutesAgo(50);
+    for (const { id } of [settled, early]) {
+      await db
+        .update(schema.reservations)
+        .set({ date: dateStrInTz(visit), time: timeStrInTz(visit), updatedAt: minutesAgo(300) })
+        .where(eq(schema.reservations.id, id));
+    }
+    await run();
+    for (const { id } of [settled, early, imported]) expect((await now(id)).status).toBe("confirmed");
   });
 
   it("while people seat and move the same reservations", async () => {
     const home = await createOwnedRestaurant({ autoNoShowMinutes: 30, autoNoShowSince: minutesAgo(100) });
     const jar = await login(home.owner.email, home.owner.password);
-    const rows = await Promise.all(Array.from({ length: 9 }, () => reservation(home, 45)));
-    const [seated, noted, left] = [rows.slice(0, 3), rows.slice(3, 6), rows.slice(6)];
+    const rows = await Promise.all(Array.from({ length: 10 }, () => reservation(home, 45)));
+    const [seated, moved, left] = [rows.slice(0, 3), rows.slice(3, 8), rows.slice(8)];
+    const tomorrow = addDaysStr(todayStr(), 1);
+    const move = (r: (typeof rows)[number]) => patch(jar, r.id, { date: tomorrow, time: "20:00", revision: r.revision });
 
-    const answers = await Promise.all([
-      ...seated.map((r) => patch(jar, r.id, { status: "seated" })),
-      ...noted.map((r) => patch(jar, r.id, { partySize: 5 })),
+    // The first two are moved before the job, the others at the same moment.
+    for (const r of moved.slice(0, 2)) expect((await move(r)).status).toBe(200);
+    const [answers] = await Promise.all([
+      Promise.all(moved.slice(2).map(move)),
+      Promise.all(seated.map((r) => patch(jar, r.id, { status: "seated" }))),
       run(),
       run(),
     ]);
-    for (const res of answers.slice(0, 6)) expect(res!.status, res!.body).toBe(200);
     await run();
 
     for (const r of seated) expect((await now(r.id)).status).toBe("seated");
-    for (const r of noted) expect((await now(r.id)).partySize).toBe(5);
     for (const r of left) expect((await now(r.id)).status).toBe("no_show");
-    // Whoever was first: the guest's count says what the reservation says.
+    // Whoever was first: moved and confirmed, or a no-show nobody moved unseen.
+    const done = [200, 200, ...answers.map((a) => a.status)];
+    for (const [i, r] of moved.entries()) {
+      const after = await now(r.id);
+      expect([200, 409]).toContain(done[i]);
+      expect([after.status, after.date]).toEqual(done[i] === 200 ? ["confirmed", tomorrow] : ["no_show", r.date]);
+    }
     for (const r of rows) {
       const [guest] = await db.select().from(schema.guests).where(eq(schema.guests.id, r.guestId));
       expect(guest.noShowCount).toBe((await now(r.id)).status === "no_show" ? 1 : 0);
@@ -221,11 +239,17 @@ describe("who is coming", () => {
     const other = await createOwnedRestaurant();
     const jar = await login(home.owner.email, home.owner.password);
     const zoe = await addGuest(home, { firstName: "Zoë", lastName: "Müller", phone: "+49 611 1234567" });
+    const sean = await addGuest(home, { firstName: "Seán", lastName: "O’Connor-Groß", phone: "0151 9988776" });
     const foreign = await addGuest(other, { firstName: "Zoë", lastName: "Müller", phone: "0611 1234567" });
 
     for (const q of ["zoe mue", "0611 123", "+49611123", "müller 0611"]) {
       const res = await request(`/api/admin/guests?q=${encodeURIComponent(q)}`, { jar });
       expect(res.json<{ id: string }[]>().map((g) => g.id), q).toEqual([zoe.id]);
+    }
+
+    for (const q of ["oconnor", "sean gross", "0049 151 998"]) {
+      const res = await request(`/api/admin/guests?q=${encodeURIComponent(q)}`, { jar });
+      expect(res.json<{ id: string }[]>().map((g) => g.id), q).toEqual([sean.id]);
     }
 
     const create = (guestId: string) =>

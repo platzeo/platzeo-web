@@ -17,8 +17,6 @@ import { useUnsavedChanges } from "@/lib/use-unsaved-changes";
 import { ReadOnlyNote, SaveRow, readableError } from "./save-helpers";
 import { Switch } from "@/components/ui/switch";
 
-type NoShowAction = "none" | "request" | "block";
-
 interface RulesRestaurant {
   minAdvanceHours: number;
   maxAdvanceDays: number;
@@ -33,7 +31,7 @@ interface RulesRestaurant {
   requireEmailVerification: boolean;
   requestModeAbovePartySize: number | null;
   noShowWarnAfter: number;
-  noShowAction: NoShowAction;
+  noShowAsksFirst: boolean;
   autoNoShowMinutes: number | null;
   turnoverByPartySize?: Record<string, number> | null;
   guestChangeHours: number;
@@ -67,7 +65,7 @@ interface FormState {
   /** "17:00": nobody books online for the same day from then on; "" for no such time. */
   sameDayCutoff: string;
   requireEmailVerification: boolean;
-  noShowAction: NoShowAction;
+  noShowAsksFirst: boolean;
   autoNoShow: boolean;
   /** Requests instead of instant confirmation for large parties. */
   requestLarge: boolean;
@@ -101,7 +99,7 @@ function stateOf(r: RulesRestaurant): FormState {
     waitlistEnabled: r.waitlistEnabled,
     areaChoiceEnabled: r.areaChoiceEnabled,
     groupRequestsEnabled: r.groupRequestsEnabled,
-    noShowAction: r.noShowAction,
+    noShowAsksFirst: r.noShowAsksFirst,
     autoNoShow: r.autoNoShowMinutes != null,
     confirmationMode: r.confirmationMode,
     sameDayCutoff: r.sameDayCutoff ?? "",
@@ -138,7 +136,7 @@ function toPayload(s: FormState): { data: Record<string, unknown>; errors: Recor
     waitlistEnabled: s.waitlistEnabled,
     areaChoiceEnabled: s.areaChoiceEnabled,
     groupRequestsEnabled: s.groupRequestsEnabled,
-    noShowAction: s.noShowAction,
+    noShowAsksFirst: s.noShowAsksFirst,
   };
 
   for (const { key } of NUMBER_FIELDS) {
@@ -469,18 +467,14 @@ export function BookingRulesForm({
           </div>
         ))}
         <div className="space-y-4 py-3 border-t border-[var(--color-surface-container)]">
-          <div className="grid grid-cols-1 @md:grid-cols-2 gap-4">
-            {number("noShowWarnAfter")}
-            <Select
-              label="Online-Buchung danach"
-              value={form.noShowAction}
+          <div className="max-w-[14rem]">{number("noShowWarnAfter")}</div>
+          <div className="flex items-center justify-between gap-4">
+            <p className="text-sm font-medium text-[var(--color-on-surface)]">Online-Buchungen danach erst anfragen</p>
+            <Switch
+              checked={form.noShowAsksFirst}
               disabled={!canEdit}
-              onChange={(e) => patch({ noShowAction: e.target.value as NoShowAction })}
-              options={[
-                { value: "none", label: "Wie bei allen Gästen" },
-                { value: "request", label: "Nur als Anfrage" },
-                { value: "block", label: "Nur telefonisch" },
-              ]}
+              label="Online-Buchungen danach erst anfragen"
+              onChange={(on) => patch({ noShowAsksFirst: on })}
             />
           </div>
           <div className="flex items-center justify-between gap-4">

@@ -291,7 +291,7 @@ export const restaurantUpdateSchema = z.object({
   requireEmailVerification: z.boolean().optional(),
   tableWarningMinutes: boundedRule("tableWarningMinutes").optional(),
   noShowWarnAfter: boundedRule("noShowWarnAfter").optional(),
-  noShowAction: z.enum(["none", "request", "block"]).optional(),
+  noShowAsksFirst: z.boolean().optional(),
   autoNoShowMinutes: boundedRule("autoNoShowMinutes").nullable().optional(),
   floorPlanElements: z.array(
     z.union([

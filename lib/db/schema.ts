@@ -252,8 +252,8 @@ export const restaurants = pgTable(
     tableWarningMinutes: smallint("table_warning_minutes").notNull().default(30),
     /** From this many no-shows on staff see a warning at the guest (0086, lib/no-shows). */
     noShowWarnAfter: smallint("no_show_warn_after").notNull().default(2),
-    /** What an online booking of such a guest becomes. */
-    noShowAction: varchar("no_show_action", { length: 10 }).$type<"none" | "request" | "block">().notNull().default("none"),
+    /** An online booking of such a guest becomes a request. */
+    noShowAsksFirst: boolean("no_show_asks_first").notNull().default(false),
     /** So long after the booked time an untouched reservation becomes a no-show; NULL: never. */
     autoNoShowMinutes: smallint("auto_no_show_minutes"),
     /** When that was switched on: earlier visits are left alone. */
@@ -741,6 +741,10 @@ export const reservations = pgTable(
     fieldRevisions: jsonb("field_revisions").$type<Partial<Record<string, number>>>().notNull().default({}),
     /** The series this date belongs to (0086). */
     seriesId: uuid("series_id").references(() => reservationSeries.id, { onDelete: "set null" }),
+    /** Changed or cancelled on its own: "all that follow" leaves it alone (lib/series/following.ts). */
+    seriesException: boolean("series_exception").notNull().default(false),
+    /** The job that marks no-shows stays away (lib/no-shows.ts). */
+    autoNoShowOff: boolean("auto_no_show_off").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

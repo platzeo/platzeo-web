@@ -63,7 +63,7 @@ export const FIELD_LABELS: Record<string, string> = {
   maxPartySize: "Max. Gruppengröße",
   sameDayCutoff: "Buchungen für heute bis",
   noShowWarnAfter: "Warnung ab No-Shows",
-  noShowAction: "Online-Buchung nach No-Shows",
+  noShowAsksFirst: "Online-Buchung nach No-Shows erst anfragen",
   autoNoShowMinutes: "No-Show von selbst nach (Minuten)",
   vip: "VIP",
   allergies: "Allergien",

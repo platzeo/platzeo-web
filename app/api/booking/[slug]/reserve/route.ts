@@ -56,7 +56,7 @@ import {
 // Which reservations hold a table, and when a table is not free right now,
 // is one rule for the whole product: lib/table-state.ts.
 import { HOLDING_STATUSES, notFreeRightNow, rightNow } from "@/lib/table-state";
-import { callUs, noShowRule } from "@/lib/no-shows";
+import { asksFirst } from "@/lib/no-shows";
 import { loadBookingGate } from "@/lib/billing/gate";
 import { consumeReservationQuota, type ConsumeResult } from "@/lib/billing/quota";
 import { sendQuotaMailsInBackground } from "@/lib/billing/notify";
@@ -229,13 +229,12 @@ export async function POST(
   const needsVerification = restaurant.requireEmailVerification;
 
   // Somebody who stayed away too often, if the restaurant set a rule for it.
-  const rule = await noShowRule(restaurant, { email, phone });
-  const asksFirst = rule === "request";
+  const byHand = await asksFirst(restaurant, { email, phone });
 
   // If email verification is required, reservation stays pending until verified
   const status = needsVerification
     ? "pending"
-    : requestMode || asksFirst || restaurant.confirmationMode === "request"
+    : requestMode || byHand || restaurant.confirmationMode === "request"
       ? "pending"
       : "confirmed";
 
@@ -262,18 +261,12 @@ export async function POST(
     return bookingErrorResponse("NO_TABLES_AVAILABLE", 409, lang, undefined, CORS);
   }
 
-  const startedAt = Date.now();
   const slugLimit = await rateLimitExceeded(slugLimitKey, 60);
   if (slugLimit.exceeded) {
     return bookingErrorResponse("RATE_LIMITED", 429, lang, undefined, {
       ...CORS,
       "Retry-After": String(slugLimit.retryAfter),
     });
-  }
-
-  if (rule === "block") {
-    await notBefore(startedAt);
-    return callUs(restaurant, lang, CORS);
   }
 
   const dayStart = zonedMidnight(date);
@@ -291,6 +284,7 @@ export async function POST(
   // What a first booking of this kind would be told now. An exact repeat
   // gets the same answer, so a full slot does not tell who has a booking.
   let conflict: BookingConflictError | null = null;
+  const startedAt = Date.now();
 
   try {
     result = await db.transaction(async (tx) => {

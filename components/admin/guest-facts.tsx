@@ -11,7 +11,7 @@ import { useAdminStore } from "@/lib/store";
 import type { Guest } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-type Known = Partial<Pick<Guest, "vip" | "allergies" | "noShowCount" | "visits" | "lastVisit" | "notes">>;
+type Known = Partial<Pick<Guest, "vip" | "allergies" | "noShowCount" | "visits" | "lastVisit" | "notes" | "sameNumberAs">>;
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 export const visitsLabel = (n: number) => plural(n, "Besuch", "Besuche");
@@ -28,6 +28,16 @@ function signsOf(guest: Known | null | undefined, warnAfter: number): Sign[] {
     ...(guest.vip ? [{ key: "vip", icon: Star, text: "VIP" }] : []),
     ...(allergies ? [{ key: "allergies", icon: WheatOff, text: `Allergien: ${allergies}`, alert: true }] : []),
     ...(noShows >= warnAfter ? [{ key: "no-shows", icon: UserX, text: noShowsLabel(noShows), alert: true }] : []),
+    ...(guest.sameNumberAs
+      ? [
+          {
+            key: "same-number",
+            icon: UserX,
+            text: `Gleiche Nummer wie ${guest.sameNumberAs.name} (${noShowsLabel(guest.sameNumberAs.noShowCount)})`,
+            alert: true,
+          },
+        ]
+      : []),
   ];
 }
 

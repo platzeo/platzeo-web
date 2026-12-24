@@ -451,9 +451,9 @@ Die Reservierung wird als *Bestätigt* angelegt, im Feld *Status* können Sie st
 
 ## Stammtisch
 
-Mit *Wiederholen* unter *Mehr* legen Sie eine Reservierung jede Woche, alle 2 oder alle 4 Wochen an, bis zu einem Datum oder ohne Ende. Ohne Ende legt platzeo die Termine ein halbes Jahr voraus an und ergänzt sie jede Nacht. Tage, die Sie als geschlossen eingetragen haben, lässt platzeo aus. Ist an einem Termin kein Tisch frei, wird er ohne Tisch angelegt. Beides steht nach dem Speichern im Formular.
+Mit *Wiederholen* unter *Mehr* legen Sie eine Reservierung jede Woche, alle 2 oder alle 4 Wochen an, bis zu einem Datum oder ohne Ende. Ohne Ende legt platzeo die Termine ein halbes Jahr voraus an und ergänzt sie jede Nacht. Tage, an denen Sie zu dieser Uhrzeit nicht geöffnet haben, lässt platzeo aus. Ist an einem Termin kein Tisch frei, wird er ohne Tisch angelegt. Beides steht nach dem Speichern im Formular, bei später ergänzten Terminen sagt es Ihnen eine E-Mail.
 
-Der Gast erhält eine Bestätigung für alle Termine und vor jedem Termin die übliche Erinnerung. Beim Bearbeiten und Stornieren wählen Sie, ob nur dieser Termin gemeint ist oder dieser und alle folgenden.
+Der Gast erhält eine Bestätigung für alle Termine und vor jedem Termin die übliche Erinnerung. Beim Bearbeiten und Stornieren wählen Sie, ob nur dieser Termin gemeint ist oder dieser und alle folgenden. Termine, die Sie oder der Gast einzeln geändert haben, bleiben dabei, wie sie sind.
 
 ## Walk-in
 
@@ -536,11 +536,11 @@ Ist der Gast nicht erschienen, wählen Sie in den Details *No-Show markieren*. D
 
 ## No-Shows von selbst markieren
 
-Ist die reservierte Uhrzeit vorbei und der Gast noch nicht am Tisch, kennzeichnet das Dashboard die Reservierung als *Verspätet*. Unter **Einstellungen → Buchungseinstellungen** schalten Sie *No-Shows von selbst markieren* ein: platzeo setzt eine bestätigte Reservierung dann nach der eingestellten Zeit auf *No-Show*, wenn seit der gebuchten Uhrzeit niemand etwas an ihr geändert hat. Im Aktivitätsprotokoll steht dafür *Platzeo*, und *No-Show zurücknehmen* macht es rückgängig.
+Ist die reservierte Uhrzeit vorbei und der Gast noch nicht am Tisch, kennzeichnet das Dashboard die Reservierung als *Verspätet*. Unter **Einstellungen → Buchungseinstellungen** schalten Sie *No-Shows von selbst markieren* ein: platzeo setzt eine bestätigte Reservierung dann nach der eingestellten Zeit auf *No-Show*, wenn seit der gebuchten Uhrzeit niemand etwas an ihr geändert hat. Übernommene Reservierungen aus einem anderen System, Gäste, die schon einmal am Tisch saßen, und zurückgenommene No-Shows lässt es in Ruhe. Im Aktivitätsprotokoll steht dafür *Platzeo*, und *No-Show zurücknehmen* macht es rückgängig.
 
 ## Gäste, die öfter nicht kommen
 
-Ab zwei No-Shows zeigt platzeo sie am Gast an. Die Zahl ändern Sie in den Buchungseinstellungen unter *Warnen ab … No-Shows*. Daneben legen Sie fest, was mit einer Online-Buchung dieses Gastes geschieht: *Wie bei allen Gästen*, *Nur als Anfrage* oder *Nur telefonisch*. Der Gast erfährt den Grund nicht. Bei *Nur telefonisch* bittet ihn die Buchungsseite, Sie anzurufen.`,
+Ab zwei No-Shows zeigt platzeo sie am Gast an. Die Zahl ändern Sie in den Buchungseinstellungen unter *Warnen ab … No-Shows*. Mit *Online-Buchungen danach erst anfragen* wird eine Online-Buchung dieses Gastes zu einer Anfrage, die Sie bestätigen oder ablehnen. Der Gast bekommt dieselbe Antwort wie bei jeder Anfrage. Hat jemand anders dieselbe Telefonnummer, gilt das auch, und an der Reservierung steht *Gleiche Nummer wie …*: Es kann derselbe Gast mit einer anderen E-Mail-Adresse sein oder jemand aus der Familie.`,
       },
       {
         slug: "eigene-texte",
