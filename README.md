@@ -161,10 +161,13 @@ no `.env` file. Flags: `--only`, `--no-build`, `--stop`. Reports go to
 - **CI** (`.github/workflows/ci.yml`): on every push to master and every pull
   request: type check and unit tests in one job, ESLint with no warnings and
   the production build in another.
-- **Full suite** (`full-suite.yml`): nightly at 01:30 UTC and by hand. The API
-  tests and the browser tests (desktop, small screens) in parallel jobs. Skips
-  a night when master has not changed since the last green run; uploads the
-  reports when something fails.
+- **Full suite** (`full-suite.yml`): on every pull request that is no draft,
+  nightly at 01:30 UTC and by hand. The API tests and the browser tests in six
+  parallel jobs. Skips a night when master has not changed since the last green
+  run; uploads the reports when something fails.
+- **Chosen tests** (`tests.yml`): some files on a branch that is still being
+  built, `gh workflow run tests.yml --ref <branch> -f api="series no-shows"
+  -f browser="calendar"`.
 - **Deploy** (`deploy.yml`): by hand only, from master, type `deploy` to
   confirm. Builds in the runner, uploads into the slot that isn't live
   (3600 or 3601), installs production dependencies, runs the migrations, and
@@ -183,8 +186,6 @@ Repository settings the deploy needs: secrets `DEPLOY_SSH_KEY` and
 - [DEPLOY.md](DEPLOY.md): the server, deploys, migrations, seeding,
   production settings, cron jobs, domains
 - [DESIGN.md](DESIGN.md): the design system
-- [KONZEPT.md](KONZEPT.md): the product concept (German)
 - [tests/README.md](tests/README.md): the test suites
-- [TODO.md](TODO.md): known bugs and gaps by priority
 - `/dokumentation` and `/api-referenz` on the site: the docs restaurants and
   API users read

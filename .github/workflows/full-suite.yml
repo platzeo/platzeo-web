@@ -1,20 +1,24 @@
 name: Full suite
 
 # The suites that need a server, in jobs that run side by side: the API suite
-# in two halves, and the browser suite on a desktop and on the small screens. They run against
-# a production build with Postgres 18 and Mailpit from dev/docker-compose.yml.
-# Types, lint and unit tests ran in ci.yml on the same commit. Nightly, and by
-# hand from the Actions tab. The nightly run is skipped when master has not
-# changed since the last green run.
+# in three parts, the browser suite on a desktop in two and on the small
+# screens. They run against a production build with Postgres 18 and Mailpit from
+# dev/docker-compose.yml. Types, lint and unit tests run in ci.yml.
+#
+# On every pull request that is no draft, nightly, and by hand from the Actions
+# tab. The nightly run is skipped when master has not changed since the last
+# green run. For some files only: tests.yml.
 
 on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   schedule:
     - cron: "30 1 * * *" # 01:30 UTC
   workflow_dispatch:
 
 concurrency:
   group: full-suite-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -22,6 +26,7 @@ permissions:
 
 jobs:
   changed:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -55,11 +60,16 @@ jobs:
       matrix:
         include:
           - name: api 1
-            args: --only api --shard 1/2
+            args: --only api --shard 1/3
           - name: api 2
-            args: --only api --shard 2/2
-          - name: browser desktop
-            args: --only e2e --width desktop
+            args: --only api --shard 2/3
+          - name: api 3
+            args: --only api --shard 3/3
+          - name: browser desktop 1
+            args: --only e2e --width desktop --shard 1/2
+            browser: true
+          - name: browser desktop 2
+            args: --only e2e --width desktop --shard 2/2
             browser: true
           - name: browser small screens
             args: --only e2e --width tablet,phone

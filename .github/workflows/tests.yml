@@ -1,0 +1,71 @@
+name: Chosen tests
+
+# Some API or browser test files on a branch that is still being built, instead
+# of the full suite:
+#
+#   gh workflow run tests.yml --ref <branch> -f api="series no-shows" -f browser="calendar"
+#
+# Names without folder and ending. Both inputs may be used together.
+
+on:
+  workflow_dispatch:
+    inputs:
+      api:
+        description: 'API test files, like "series no-shows"'
+        type: string
+        default: ""
+      browser:
+        description: 'Browser test files, like "calendar booking"'
+        type: string
+        default: ""
+
+run-name: "Chosen tests: ${{ inputs.api }} ${{ inputs.browser }}"
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: ${{ matrix.suite }}
+    if: inputs.api != '' || inputs.browser != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [api, browser]
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      CI: "1"
+      FILES: ${{ matrix.suite == 'api' && inputs.api || inputs.browser }}
+    steps:
+      - if: env.FILES != ''
+        uses: actions/checkout@v4
+      - if: env.FILES != ''
+        uses: ./.github/actions/setup
+
+      - name: Start Postgres and Mailpit
+        if: env.FILES != ''
+        run: node scripts/local.mjs up
+
+      - name: Install the browser
+        if: env.FILES != '' && matrix.suite == 'browser'
+        run: npx playwright install --with-deps chromium
+
+      - name: Run the tests
+        if: env.FILES != ''
+        run: npm test -- --only ${{ matrix.suite == 'api' && 'api' || 'e2e' }} --files "$FILES"
+
+      - name: Keep the reports of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-output ${{ matrix.suite }}
+          include-hidden-files: true
+          path: |
+            tests/.output/**/*.json
+            tests/.output/server/*.log
+            tests/.output/e2e-results/**/*.png
+            tests/.output/e2e-results/**/error-context.md
+          retention-days: 7
+          if-no-files-found: ignore
