@@ -507,6 +507,7 @@ export async function objectToEmailChange(request: RequestRow, now: Date = new D
         .set({
           ...(revert ? { email: request.oldEmail } : {}),
           passwordHash: lockedHash,
+          hasPassword: false,
           sessionVersion: sql`${users.sessionVersion} + 1`,
           updatedAt: now,
         })

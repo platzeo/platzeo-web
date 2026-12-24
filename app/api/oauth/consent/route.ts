@@ -4,6 +4,7 @@ import { connectChoices, signedInPerson } from "@/lib/oauth/connect";
 import { consentPage, htmlResponse } from "@/lib/oauth/pages";
 import { refusalResponse } from "@/lib/oauth/refusal";
 import { problemResponse, readAuthorizationRequest } from "@/lib/oauth/request";
+import { signInPath } from "@/lib/permissions/identity";
 import { OAUTH_SCOPES } from "@/lib/permissions/oauth-scopes";
 import { appBaseUrl } from "@/lib/security";
 
@@ -24,8 +25,7 @@ export async function GET(request: NextRequest) {
     // X-Original-URI headers of the request.
     const currentUrl = new URL("/api/oauth/consent", oauthBaseUrl());
     currentUrl.search = request.nextUrl.search;
-    const loginUrl = new URL("/login", appBaseUrl());
-    loginUrl.searchParams.set("callbackUrl", currentUrl.toString());
+    const loginUrl = new URL(await signInPath(currentUrl.toString()), appBaseUrl());
     return Response.redirect(loginUrl.toString());
   }
 

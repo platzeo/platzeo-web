@@ -260,6 +260,7 @@ export async function POST(request: NextRequest) {
               lastName: ownerLastName.data || "",
               email: ownerEmail,
               passwordHash: placeholderHash,
+              hasPassword: false,
               // The owner of a restaurant that comes with its own new
               // organisation owns that organisation, like after a signup
               // (decision B18). Added to an existing organisation, the

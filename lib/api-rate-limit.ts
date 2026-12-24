@@ -284,6 +284,15 @@ export async function loginAttemptLimit(
   return open ? { state: "go" } : { state: "confirm" };
 }
 
+/** Starts every count whose key begins with `prefix` again. A failure is logged: the counts then run out by themselves. */
+export async function clearRateLimits(prefix: string): Promise<void> {
+  try {
+    await db.delete(rateLimits).where(sql`starts_with(${rateLimits.key}, ${prefix})`);
+  } catch (err) {
+    console.error("[rate-limit] could not clear counts:", err);
+  }
+}
+
 /** Deletes windows that ended more than an hour ago. Returns the row count. */
 export async function pruneRateLimits(now: Date = new Date()): Promise<number> {
   const cutoff = new Date(now.getTime() - 60 * 60 * 1000);

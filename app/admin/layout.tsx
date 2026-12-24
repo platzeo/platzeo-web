@@ -18,6 +18,7 @@ import { PageGate } from "@/components/page-gate";
 import { SessionProvider } from "@/components/session-provider";
 import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
+import { signInPath } from "@/lib/permissions/identity";
 import { loadAccessOverview } from "@/lib/permissions/overview";
 import { eq } from "drizzle-orm";
 
@@ -25,7 +26,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   // Who is signed in, which restaurant is active and what they may do there.
   // The same resolution every API route uses (lib/permissions).
   const overview = await loadAccessOverview();
-  if (!overview) redirect("/login");
+  if (!overview) redirect(await signInPath());
 
   // No usable restaurant: nothing chosen, access lost, locked by the
   // platform, or archived and the person holds nothing that still works

@@ -6,8 +6,9 @@ import {
   restaurants,
   userRestaurants,
   passwordResetTokens,
+  userTwoFactor,
 } from "@/lib/db/schema";
-import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import { roleLabel } from "@/lib/permissions/roles";
 import { PLATFORM_LEVEL_ROLES, canManageUser } from "@/lib/account";
@@ -40,6 +41,7 @@ export async function GET() {
       lastLoginAt: users.lastLoginAt,
       createdAt: users.createdAt,
       restaurantCount: sql<number>`(select count(*)::int from ${userRestaurants} where ${userRestaurants.userId} = ${users.id})`,
+      twoFactor: isNotNull(userTwoFactor.enabledAt).mapWith(Boolean),
       invitePending: sql<boolean>`exists(
         select 1 from ${passwordResetTokens}
         where ${passwordResetTokens.userId} = ${users.id}
@@ -50,6 +52,7 @@ export async function GET() {
     })
     .from(users)
     .leftJoin(organisations, eq(users.orgId, organisations.id))
+    .leftJoin(userTwoFactor, eq(userTwoFactor.userId, users.id))
     .where(
       scope.orgId !== null
         ? and(eq(users.orgId, scope.orgId), notInArray(users.role, PLATFORM_LEVEL_ROLES))

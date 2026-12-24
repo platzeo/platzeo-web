@@ -12,6 +12,7 @@ import { createHash, randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { db, schema } from "./db";
 import { uniqueEmail, uniqueSlug } from "./env";
+import { giveTwoFactor } from "./two-factor";
 
 export type Restaurant = typeof schema.restaurants.$inferSelect;
 export type User = typeof schema.users.$inferSelect;
@@ -121,6 +122,8 @@ export interface CreateUserOptions {
   firstName?: string;
   lastName?: string;
   orgId?: string;
+  /** A two-factor login; `login()` and the browser helpers enter its code. Default: platform admins only. */
+  twoFactor?: boolean;
 }
 
 /** A staff account that can log in. Role defaults to `restaurant_owner`. */
@@ -146,6 +149,8 @@ export async function createUser(options: CreateUserOptions = {}): Promise<TestU
       .insert(schema.userRestaurants)
       .values({ userId: user.id, restaurantId: options.restaurantId, role });
   }
+  // A platform admin without it reaches only the setup page.
+  if (options.twoFactor ?? role === "platform_admin") await giveTwoFactor(user.id);
   return { user, email, password };
 }
 

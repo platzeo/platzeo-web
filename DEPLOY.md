@@ -69,6 +69,7 @@ Stored at `/opt/platzeo/shared/.env` on the server (each slot links to it) – h
 DATABASE_URL=postgresql://platzeo:<pass>@localhost:5432/platzeo
 PORT=3600
 AUTH_SECRET=<secret>
+TWO_FACTOR_KEY=<32 random bytes, base64: encrypts the two-factor secrets; never change it>
 AUTH_URL=https://www.platzeo.de
 SMTP_HOST=mail.rath.li
 SMTP_PORT=587

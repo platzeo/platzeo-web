@@ -155,6 +155,7 @@ export const FIELD_LABELS: Record<string, string> = {
   addonLoyaltyEndedAt: "Treueprogramm-Zusatz endet am",
   billingExempt: "Kostenlos freigeschaltet",
   foundingPartner: "Gründungspartner",
+  requireTwoFactor: "Zwei-Faktor-Anmeldung für alle Pflicht",
   foundingPartnerDiscount: "Gründungspartner-Rabatt",
   trialEndsAt: "Ende der Testphase",
   packCredits: "Paketguthaben",

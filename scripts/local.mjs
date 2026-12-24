@@ -28,6 +28,7 @@ import { spawnSync, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { LOCAL_TWO_FACTOR_KEY } from "./local-keys.mjs";
 
 const WEB_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
 const COMPOSE_FILE = join(WEB_DIR, "dev", "docker-compose.yml");
@@ -133,7 +134,7 @@ function seed(db, seedArgs = []) {
   // The seed describes itself (every login, key and stable id) in LOGINS.md
   // next to the other full-pass notes, when that folder exists.
   const notesDir = join(WEB_DIR, "..", ".full-pass");
-  const env = { DATABASE_URL: hostUrl(db), ALLOW_SEED: "1" };
+  const env = { DATABASE_URL: hostUrl(db), ALLOW_SEED: "1", TWO_FACTOR_KEY: LOCAL_TWO_FACTOR_KEY };
   if (existsSync(notesDir)) env.SEED_LOGINS_FILE = join(notesDir, "LOGINS.md");
   run("npx", ["tsx", "lib/db/seed.ts", ...seedArgs], { env });
 }
@@ -187,7 +188,7 @@ switch (task) {
   case "check-world":
     // The database is only asked which roles exist; everything else goes over HTTP.
     run(process.execPath, [join(WEB_DIR, "node_modules", "tsx", "dist", "cli.mjs"), "scripts/check-world.ts", ...taskArgs], {
-      env: { DATABASE_URL: hostUrl(database) },
+      env: { DATABASE_URL: hostUrl(database), TWO_FACTOR_KEY: LOCAL_TWO_FACTOR_KEY },
     });
     break;
   case "dev": {
@@ -198,7 +199,7 @@ switch (task) {
       stdio: "inherit",
       cwd: WEB_DIR,
       shell: true,
-      env: { ...process.env, DATABASE_URL: hostUrl("platzeo_local") },
+      env: { ...process.env, DATABASE_URL: hostUrl("platzeo_local"), TWO_FACTOR_KEY: LOCAL_TWO_FACTOR_KEY },
     });
     child.on("exit", (code) => process.exit(code ?? 0));
     break;

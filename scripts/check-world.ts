@@ -20,6 +20,8 @@ import { emptyManifest, emptyRows, type Ctx, type Manifest } from "../lib/db/see
 import { databaseUserRoles } from "../lib/db/seed/db-facts";
 import { checkLocalDatabaseUrl } from "../lib/db/seed/guard";
 import { createClock } from "../lib/db/seed/util";
+import { TWO_FACTOR_SECRET } from "../lib/db/seed/world";
+import { TOTP_PERIOD_S, fromBase32, totpCode, totpStep } from "../lib/two-factor/totp";
 
 interface Res {
   status: number;
@@ -150,6 +152,27 @@ async function staffLogin(email: string, password: string) {
     body: form,
   });
   jar.take(loginRes);
+
+  // The platform admin has a second step. A code works once, so a run right
+  // after another one waits for the next code.
+  let step = String(loginRes.headers.location ?? "").includes("code=second_step") ? loginRes : null;
+  for (let tries = 0; step && tries < 2; tries++) {
+    if (tries > 0) {
+      const next = (totpStep() + 1) * TOTP_PERIOD_S * 1000;
+      await new Promise((resolve) => setTimeout(resolve, next - Date.now()));
+    }
+    const codeForm = new URLSearchParams({
+      csrfToken,
+      code: totpCode(fromBase32(TWO_FACTOR_SECRET), totpStep()),
+      callbackUrl: `${BASE.origin}/admin/dashboard`,
+    }).toString();
+    step = await request("POST", "/api/auth/callback/two-factor", {
+      headers: { ...jar.header(), "content-type": "application/x-www-form-urlencoded", "content-length": String(Buffer.byteLength(codeForm)) },
+      body: codeForm,
+    });
+    jar.take(step);
+    if (!String(step.headers.location ?? "").includes("second_step_used")) step = null;
+  }
 
   const sessionRes = await request("GET", "/api/auth/session", { headers: jar.header() });
   const session = json<{ user?: { id: string; email: string; role: string; restaurantId: string | null } }>(sessionRes);

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 /** Visible keyboard focus for every control on the access screens. */
@@ -196,8 +197,11 @@ export function CopyButton({ value, label = "Kopieren" }: { value: string; label
   }, [copied]);
   return (
     <>
-      <button
+      <Button
         type="button"
+        size="sm"
+        variant="secondary"
+        className={FOCUS}
         onClick={async () => {
           try {
             await navigator.clipboard.writeText(value);
@@ -207,13 +211,9 @@ export function CopyButton({ value, label = "Kopieren" }: { value: string; label
             setFailed(true);
           }
         }}
-        className={cn(
-          "inline-flex h-8 items-center rounded-[6px] bg-[var(--color-surface-container-high)] px-3 text-sm font-medium text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-highest)] cursor-pointer",
-          FOCUS,
-        )}
       >
         {copied ? "Kopiert" : label}
-      </button>
+      </Button>
       <span role="status" className="sr-only">
         {copied ? "In die Zwischenablage kopiert" : ""}
       </span>

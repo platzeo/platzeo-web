@@ -110,7 +110,7 @@ but the local and test databases on port 54329.
 `.env.example` lists them. By purpose:
 
 - database: `DATABASE_URL`
-- auth: `AUTH_SECRET`, `AUTH_URL`, `AUTH_TRUST_HOST`, `AUTH_COOKIE_DOMAIN`,
+- auth: `AUTH_SECRET`, `TWO_FACTOR_KEY` (`openssl rand -base64 32`), `AUTH_URL`, `AUTH_TRUST_HOST`, `AUTH_COOKIE_DOMAIN`,
   `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`
 - URLs: `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_DEMO_SLUG`,
   `NEXT_PUBLIC_DEMO_NAME`, `OAUTH_PUBLIC_URL`, `MCP_PUBLIC_URL`

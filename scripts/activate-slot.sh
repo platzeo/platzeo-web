@@ -35,6 +35,18 @@ if [ "$NEW" = "$OLD" ]; then
   exit 1
 fi
 
+# Without this key nobody signs in with a code of the authenticator app and
+# platform admins reach nothing but a page that says so. Same rule as
+# twoFactorKey() in lib/two-factor/key.ts: 32 bytes, as base64 or hex. The
+# value is never printed.
+KEY=$(grep -m1 '^TWO_FACTOR_KEY=' "$BASE/shared/.env" | cut -d= -f2- | tr -d '"'"'"'\r ' || true)
+if ! [[ "$KEY" =~ ^[0-9a-fA-F]{64}$ ]] &&
+  [ "$(printf '%s' "$KEY" | tr -- '-_' '+/' | base64 -d 2>/dev/null | wc -c || true)" -ne 32 ]; then
+  echo "TWO_FACTOR_KEY is missing in $BASE/shared/.env or is not 32 bytes long (openssl rand -base64 32); ${OLD:-the old slot} stays live" >&2
+  exit 1
+fi
+unset KEY
+
 echo "  Starting platzeo@$NEW ..."
 systemctl restart "platzeo@$NEW"
 

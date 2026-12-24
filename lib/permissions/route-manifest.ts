@@ -313,6 +313,7 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
 
   ...p("GET", `${P}/my-organisation`, "org.read"),
   ...p("POST", `${P}/my-organisation/restaurants`, "org.restaurants.create"),
+  ...p(["GET", "PUT"], `${P}/my-organisation/two-factor`, "org.users.manage"),
   ...p("GET", `${P}/organisations`, ["platform.organisations.read", "org.read"]),
   ...p("POST", `${P}/organisations`, "platform.organisations.manage"),
   ...p(["PUT", "DELETE"], `${P}/organisations/[id]`, "platform.organisations.manage"),
@@ -337,6 +338,11 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
   ...other("POST", `${P}/settings/email-change`, "self"),
   ...other("DELETE", `${P}/settings/email-change`, "self"),
   ...other("POST", `${P}/settings/password`, "self"),
+  ...other("GET", `${P}/settings/two-factor`, "self"),
+  ...other("POST", `${P}/settings/two-factor`, "self"),
+  ...other("PUT", `${P}/settings/two-factor`, "self"),
+  ...other("DELETE", `${P}/settings/two-factor`, "self"),
+  ...other("POST", `${P}/settings/two-factor/backup-codes`, "self"),
 
   ...p("GET", `${P}/users`, PLATFORM_OR_ORG.usersRead),
   ...p("POST", `${P}/users/invite`, PLATFORM_OR_ORG.usersManage),
@@ -346,6 +352,7 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
   ...p("PUT", `${P}/users/[id]/password`, PLATFORM_OR_ORG.setPassword),
   ...p("POST", `${P}/users/[id]/resend-invite`, PLATFORM_OR_ORG.usersManage),
   ...p("POST", `${P}/users/[id]/reset-password`, PLATFORM_OR_ORG.usersManage),
+  ...p("POST", `${P}/users/[id]/reset-two-factor`, "platform.users.manage"),
   ...p("GET", `${P}/users/[id]/restaurants`, PLATFORM_OR_ORG.usersRead),
   ...p("POST", `${P}/users/[id]/restaurants`, PLATFORM_OR_ORG.memberships),
   ...p(["PATCH", "DELETE"], `${P}/users/[id]/restaurants/[restaurantId]`, PLATFORM_OR_ORG.memberships),

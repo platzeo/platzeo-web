@@ -11,8 +11,17 @@ import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { apiKeys, oauthClients, oauthGrants, oauthTokens, staffDevices, users } from "@/lib/db/schema";
 import { hashToken } from "@/lib/security";
+import {
+  REQUESTED_PATH_HEADER,
+  organisationRequiresSql,
+  twoFactorOnSql,
+  twoFactorRequirement,
+  type TwoFactorRequirement,
+} from "@/lib/two-factor/requirement";
 import { sanitizePermissions, type Permission } from "./catalogue";
 
+/** The page that sets up the two-factor login before anything else opens. */
+export const TWO_FACTOR_SETUP_PATH = "/login/two-factor";
 export const STAFF_TOKEN_PREFIX = "plz_staff_";
 export const OAUTH_TOKEN_PREFIX = "plz_at_";
 export const STAFF_APP_CLIENT_ID = "staff-app";
@@ -96,16 +105,64 @@ function bearerToken(headerValue: string | null): string | null {
   return match ? match[1].trim() : null;
 }
 
-/** Browser session. Re-reads the account so role changes apply at once. */
-export async function sessionIdentity(): Promise<Identity | null> {
+export type SessionCheck =
+  | { state: "none" }
+  /**
+   * Signed in, but the account must have a two-factor login and has none
+   * yet. Such a session reaches the setup and nothing else.
+   */
+  | { state: "setup"; user: AccountUser; requiredBy: Exclude<TwoFactorRequirement, null> }
+  | { state: "ok"; user: AccountUser };
+
+/**
+ * The browser session of this request. Re-reads the account, so a changed
+ * role, a new password and a changed second step apply at once.
+ */
+export async function checkSession(): Promise<SessionCheck> {
   const session = await auth();
   const id = session?.user?.id;
-  if (!id) return null;
-  const row = await loadAccount(id);
-  if (!row) return null;
+  if (!id) return { state: "none" };
+  const [row] = await db
+    .select({ ...accountColumns, twoFactor: twoFactorOnSql(id), organisationRequires: organisationRequiresSql(id) })
+    .from(users)
+    .where(eq(users.id, id))
+    .limit(1);
+  if (!row) return { state: "none" };
   // A password change or reset bumps the version: older sessions end.
-  if ((session.user.sessionVersion ?? 0) !== row.sessionVersion) return null;
-  return { kind: "session", user: toAccountUser(row) };
+  if ((session.user.sessionVersion ?? 0) !== row.sessionVersion) return { state: "none" };
+  if (row.twoFactor) {
+    return session.user.secondStep === true ? { state: "ok", user: toAccountUser(row) } : { state: "none" };
+  }
+  const requiredBy = twoFactorRequirement(row);
+  return requiredBy ? { state: "setup", user: toAccountUser(row), requiredBy } : { state: "ok", user: toAccountUser(row) };
+}
+
+/** Browser session of a person who may work. Null while the two-factor setup is due. */
+export async function sessionIdentity(): Promise<Identity | null> {
+  const session = await checkSession();
+  return session.state === "ok" ? { kind: "session", user: session.user } : null;
+}
+
+/**
+ * Whether this request comes from a browser session that has to set up the
+ * two-factor login first. A request with a token of its own is never judged
+ * by its cookies.
+ */
+export async function twoFactorSetupDue(): Promise<boolean> {
+  const h = await headers();
+  if (bearerToken(h.get("authorization")) || h.get("x-api-key")) return false;
+  return (await checkSession()).state === "setup";
+}
+
+/**
+ * Where a page sends somebody it has no identity for: the setup when that is
+ * due, else the login. The page they wanted is the target; both pages check
+ * it before they follow it (lib/safe-redirect.ts).
+ */
+export async function signInPath(callbackUrl?: string): Promise<string> {
+  const path = (await twoFactorSetupDue()) ? TWO_FACTOR_SETUP_PATH : "/login";
+  const target = callbackUrl ?? (await headers()).get(REQUESTED_PATH_HEADER);
+  return target ? `${path}?callbackUrl=${encodeURIComponent(target)}` : path;
 }
 
 /**

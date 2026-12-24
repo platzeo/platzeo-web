@@ -1,4 +1,6 @@
 import { hashToken } from "../../security";
+import { encryptSecret, twoFactorKey } from "../../two-factor/key";
+import { fromBase32 } from "../../two-factor/totp";
 import * as s from "../schema";
 import type { Ctx, Plan, RestaurantStatus, Role } from "./context";
 import { fixedToken, uid } from "./util";
@@ -10,6 +12,8 @@ import { fixedToken, uid } from "./util";
 
 export const STAFF_PASSWORD = "platzeo-local-staff";
 export const GUEST_PASSWORD = "platzeo-local-guest";
+/** Key of the platform admin's authenticator app, as one types it into the app. */
+export const TWO_FACTOR_SECRET = "PLATZEOLOCALTESTWORLDADMINSECRET";
 
 export const APP_URL = "http://localhost:3000";
 
@@ -787,6 +791,20 @@ export function seedUsers(ctx: Ctx) {
       createdAt,
       updatedAt: createdAt,
     });
+    // Platform admins must have a two-factor login. One fixed secret for the
+    // local world, so anybody can add it to an authenticator app.
+    if (u.role === "platform_admin") {
+      const key = twoFactorKey();
+      if (key) {
+        rows.userTwoFactor.push({
+          userId: userId(u.key),
+          secret: encryptSecret(fromBase32(TWO_FACTOR_SECRET), userId(u.key), key),
+          enabledAt: createdAt,
+          createdAt,
+          updatedAt: createdAt,
+        });
+      }
+    }
     u.memberships.forEach((m, j) => {
       rows.userRestaurants.push({
         userId: userId(u.key),

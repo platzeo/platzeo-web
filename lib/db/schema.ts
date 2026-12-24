@@ -170,6 +170,8 @@ export const organisations = pgTable(
     addonLoyaltyEndedAt: timestamp("addon_loyalty_ended_at", { withTimezone: true }),
     /** Running balance of `credit_ledger`; only ever changed with a ledger row. */
     packCredits: integer("pack_credits").notNull().default(0),
+    /** Everybody in the organisation needs a two-factor login (lib/two-factor). */
+    requireTwoFactor: boolean("require_two_factor").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -646,6 +648,10 @@ export const users = pgTable(
     lastName: varchar("last_name", { length: 100 }).notNull(),
     email: varchar("email", { length: 255 }).notNull(),
     passwordHash: text("password_hash").notNull(),
+    // False while nobody knows a password of the account: a signup through
+    // Google, an activation link that was not used yet. Then the hash is a
+    // random one and the account's own changes do not ask for it.
+    hasPassword: boolean("has_password").notNull().default(true),
     role: userRoleEnum("role").notNull().default("host"),
     // Bumped on every password change or reset; a browser session issued
     // with an older value is rejected (lib/permissions/identity.ts).
@@ -670,6 +676,36 @@ export const usersRelations = relations(users, ({ one, many }) => ({
   }),
   userRestaurants: many(userRestaurants),
 }));
+
+// ─── Two-factor login (lib/two-factor) ──────────────────────────────
+
+export const userTwoFactor = pgTable("user_two_factor", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  /** The TOTP secret, encrypted under TWO_FACTOR_KEY (lib/two-factor/key.ts). */
+  secret: text("secret").notNull(),
+  /** Null while the setup waits for its first code: no second step yet. */
+  enabledAt: timestamp("enabled_at", { withTimezone: true }),
+  /** 30-second step of the last accepted code: each code works once. */
+  lastStep: integer("last_step"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const twoFactorBackupCodes = pgTable(
+  "two_factor_backup_codes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    codeHash: varchar("code_hash", { length: 64 }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("two_factor_backup_codes_user_hash_idx").on(t.userId, t.codeHash)],
+);
 
 // ─── Custom roles (per restaurant) ──────────────────────────────────
 // A named set of restaurant-scope permission keys from
@@ -747,8 +783,9 @@ export const passwordResetTokens = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     token: varchar("token", { length: 255 }).notNull(),
     // "invite" (72h, account activation), "reset" (1h, forgot password),
-    // "verify" (72h, confirm the address), "code" (10 min, login code) or
-    // "login" (2 min, one sign-in right after a password was set)
+    // "verify" (72h, confirm the address), "code" (10 min, login code),
+    // "login" (2 min, one sign-in right after a password was set) or
+    // "two_factor" (10 min, a login that waits for its second step)
     purpose: varchar("purpose", { length: 20 }).notNull().default("reset"),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     usedAt: timestamp("used_at", { withTimezone: true }),

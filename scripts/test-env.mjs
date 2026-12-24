@@ -8,6 +8,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { LOCAL_TWO_FACTOR_KEY } from "./local-keys.mjs";
 
 // The web/ folder. Found from the working directory, not from this file's
 // own location: Playwright loads this module through a CommonJS transform
@@ -83,6 +84,7 @@ export function tenantOrigin(slug) {
 const FIXED_ENV = {
   DATABASE_URL: TEST_DATABASE_URL,
   AUTH_SECRET: "test-only-auth-secret-0123456789abcdef0123456789abcdef",
+  TWO_FACTOR_KEY: LOCAL_TWO_FACTOR_KEY,
   AUTH_URL: TEST_ORIGIN,
   AUTH_TRUST_HOST: "true",
   // Host-only, non-Secure login cookies: this production build runs on

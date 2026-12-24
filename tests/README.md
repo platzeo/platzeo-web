@@ -243,7 +243,8 @@ of failed tests are in `tests/.output/`.
   tables, instant confirmation. Returns `{ restaurant, tables, shifts }`.
 - `createOwnedRestaurant(overrides)`: the same plus `owner`.
 - `createUser({ role, restaurantId, … })`, `createPlatformAdmin()`: accounts
-  that can log in; return `{ user, email, password }`.
+  that can log in; return `{ user, email, password }`. Platform admins get a
+  two-factor login, others with `twoFactor: true`.
 - `createApiKey(userId, restaurantId)`: a `plz_live_…` key.
 - `createStaffToken(userId, { deviceForRestaurantId, ttlMs, revoked })`: a
   `plz_staff_…` staff app token.
@@ -261,11 +262,15 @@ of failed tests are in `tests/.output/`.
   stays out of the way. Pass `ip` to test the limiter.
 
 `tests/helpers/auth.ts`
-- `login(email, password)`: the real next-auth credentials flow; returns a
-  cookie jar, cached per account. Throws when the login fails.
+- `login(email, password)`: the real next-auth credentials flow, with the
+  code when the account has a two-factor login; returns a cookie jar, cached per account. Throws when the login fails.
 - `tryLogin(email, password)`: the same without throwing.
 - `sessionOf(jar)`, `forgetLogins()`
 - `staffRequest(token, path, options)`, `apiKeyRequest(key, path, options)`
+
+`tests/helpers/two-factor.ts`
+- `giveTwoFactor(userId)`: switches the two-factor login on, as the setup
+  leaves it. `freshCode(email)`: a code the server accepts right now.
 
 `tests/helpers/mailpit.ts`
 - `waitForMail({ to, subject?, timeoutMs? })`: newest matching mail with

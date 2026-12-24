@@ -1,6 +1,7 @@
 import { type NextRequest } from "next/server";
 import { signedInPerson } from "@/lib/oauth/connect";
 import { htmlResponse, noticePage } from "@/lib/oauth/pages";
+import { signInPath } from "@/lib/permissions/identity";
 import { isValidCodeChallenge } from "@/lib/oauth-clients";
 import { issueCode, loadPerson, signingKey, ssoClient, SSO_SCOPES } from "@/lib/sso/oidc";
 import { appBaseUrl } from "@/lib/security";
@@ -55,8 +56,7 @@ export async function GET(request: NextRequest) {
   const signedIn = await signedInPerson();
   if (!signedIn) {
     const back = `/api/sso/authorize?${q.toString()}`;
-    const login = new URL("/login", appBaseUrl());
-    login.searchParams.set("callbackUrl", back);
+    const login = new URL(await signInPath(back), appBaseUrl());
     return new Response(null, { status: 302, headers: { Location: login.toString(), ...NO_STORE } });
   }
 

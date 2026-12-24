@@ -9,13 +9,8 @@ import { GoogleButton, OrDivider } from "@/components/marketing/google-button";
 import { TRIAL_DAYS } from "@/lib/billing/plans";
 import { loginSchema, zodFieldErrors } from "@/lib/validations";
 import { isAboveRestaurantRole } from "@/lib/permissions/roles";
-import { safeRedirectTarget } from "@/lib/safe-redirect";
-
-// Where to go after login. Only our own site: see lib/safe-redirect.ts for
-// why this parses the value instead of looking at the raw string.
-function safeClientCallback(raw: string | null): string | null {
-  return safeRedirectTarget(raw, window.location.origin, { allowSiblingHosts: true });
-}
+import { safeClientCallback, signInWaitText } from "@/lib/sign-in-client";
+import { SecondStep } from "./second-step";
 
 /** What the login page says about `?error=` (Auth.js and our own codes). */
 function pageError(code: string | null): string {
@@ -23,16 +18,6 @@ function pageError(code: string | null): string {
   if (code === "GoogleUnverified") return "Google hat die E-Mail-Adresse dieses Kontos nicht bestätigt.";
   if (code === "CredentialsSignin") return "";
   return "Die Anmeldung hat nicht geklappt. Bitte versuchen Sie es erneut.";
-}
-
-/** The sentence for a refused sign-in, from the code lib/auth.ts sets. */
-function refusal(code: string | undefined, wrong: string): string {
-  const wait = /^rate_limited_(\d+)$/.exec(code ?? "");
-  if (!wait) return wrong;
-  const minutes = Number(wait[1]);
-  return minutes <= 1
-    ? "Zu viele Anmeldeversuche. Bitte versuchen Sie es in einer Minute erneut."
-    : `Zu viele Anmeldeversuche. Bitte versuchen Sie es in ${minutes} Minuten erneut.`;
 }
 
 export function LoginForm({ google }: { google: boolean }) {
@@ -43,6 +28,12 @@ export function LoginForm({ google }: { google: boolean }) {
   const [email, setEmail] = useState(() => searchParams.get("email") ?? "");
   const [password, setPassword] = useState("");
   const [mode, setMode] = useState<"password" | "code">("password");
+  // The first step is done and the account has a two-factor login. Kept in
+  // the address: a phone that drops the tab while the person looks the code
+  // up in the app reloads this page, and Back leads to the form again. The
+  // challenge itself is in a cookie. Google, a new password and an
+  // activation link lead here with the same ?step=code.
+  const secondStep = searchParams.get("step") === "code";
   const [codeSent, setCodeSent] = useState(false);
   const [code, setCode] = useState("");
   const [error, setError] = useState(() => pageError(searchParams.get("error")));
@@ -53,7 +44,7 @@ export function LoginForm({ google }: { google: boolean }) {
   // True while the form signs in: the submit handler leads on from there, and
   // the effect below must not start a second navigation that aborts the
   // first (AO2-11).
-  const submitting = useRef(false);
+  const submitting = useRef(secondStep);
 
   // If already authenticated and there's a callbackUrl, redirect immediately
   useEffect(() => {
@@ -102,6 +93,30 @@ export function LoginForm({ google }: { google: boolean }) {
     router.push(isAboveRestaurantRole(fresh?.user?.role) ? "/platform" : "/admin/dashboard");
   }
 
+  function askSecondStep() {
+    setPassword("");
+    setCode("");
+    setLoading(false);
+    window.history.pushState(null, "", loginAddress(true));
+  }
+
+  /** This page with the target of the link, with or without the second step. */
+  function loginAddress(withStep: boolean): string {
+    const query = new URLSearchParams();
+    if (withStep) query.set("step", "code");
+    const target = searchParams.get("callbackUrl");
+    if (target) query.set("callbackUrl", target);
+    return `/login${query.size > 0 ? `?${query}` : ""}`;
+  }
+
+  /** From the second step to the form of the first. */
+  function startAgain(message = "") {
+    submitting.current = false;
+    switchMode("password");
+    setError(message);
+    window.history.replaceState(null, "", loginAddress(false));
+  }
+
   async function handlePassword(e: React.FormEvent) {
     e.preventDefault();
     setError("");
@@ -122,6 +137,11 @@ export function LoginForm({ google }: { google: boolean }) {
       redirect: false,
     });
 
+    if (result?.code === "second_step") {
+      askSecondStep();
+      return;
+    }
+
     if (result?.code === "confirm_by_mail") {
       // The account's login ceiling is reached and this network is new for
       // the account (lib/api-rate-limit.ts, loginAttemptLimit). The server
@@ -136,7 +156,7 @@ export function LoginForm({ google }: { google: boolean }) {
     if (result?.error) {
       // Refused by the rate limit (lib/auth.ts), whatever the password was:
       // say so, or the person keeps retyping a password that is right.
-      setError(refusal(result.code, "Ungültige E-Mail oder Passwort."));
+      setError(signInWaitText(result.code) ?? "Ungültige E-Mail oder Passwort.");
       setLoading(false);
       submitting.current = false;
       return;
@@ -190,8 +210,12 @@ export function LoginForm({ google }: { google: boolean }) {
     setLoading(true);
     submitting.current = true;
     const result = await signIn("email-code", { email, code: digits, redirect: false });
+    if (result?.code === "second_step") {
+      askSecondStep();
+      return;
+    }
     if (result?.error) {
-      setError(refusal(result.code, "Der Code stimmt nicht oder ist abgelaufen."));
+      setError(signInWaitText(result.code) ?? "Der Code stimmt nicht oder ist abgelaufen.");
       setLoading(false);
       submitting.current = false;
       return;
@@ -208,7 +232,18 @@ export function LoginForm({ google }: { google: boolean }) {
     setCode("");
   }
 
-  const callback = searchParams.get("callbackUrl");
+  if (secondStep) {
+    return (
+      <AuthShell title="Anmeldung bestätigen">
+        <SecondStep
+          onDone={leadOn}
+          onExpired={() => startAgain("Die Anmeldung hat zu lange gedauert. Bitte melden Sie sich noch einmal an.")}
+          onRestart={() => startAgain()}
+        />
+      </AuthShell>
+    );
+  }
+
   const emailField = (
     <AuthField
       label="E-Mail"
@@ -229,7 +264,7 @@ export function LoginForm({ google }: { google: boolean }) {
     <AuthShell title="Anmelden">
       {google && (
         <>
-          <GoogleButton callbackUrl={callback && callback.startsWith("/") ? callback : "/login"} />
+          <GoogleButton target={searchParams.get("callbackUrl")} />
           <OrDivider />
         </>
       )}

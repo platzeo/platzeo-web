@@ -13,7 +13,11 @@ import { COOKIE_DOMAIN, COOKIE_SECURE } from "@/lib/cookie-scope";
 import { personName } from "@/lib/events/actor";
 import { recordEvent } from "@/lib/events/record";
 import { consumeLoginCode, consumeLoginTicket, markEmailVerified } from "@/lib/sign-in-links";
+import { safeRedirectTarget } from "@/lib/safe-redirect";
 import { googleSignInEnabled, rememberGoogleIdentity } from "@/lib/google-signup";
+import { closeChallenge, issueChallenge, openChallenge } from "@/lib/two-factor/challenge";
+import { twoFactorOnSql } from "@/lib/two-factor/requirement";
+import { TWO_FACTOR_SCOPE, checkTwoFactorCode, hasTwoFactor, twoFactorAttempt } from "@/lib/two-factor/store";
 // Type-only import so "next-auth/jwt" is part of the program and the JWT
 // augmentation below is applied (augmentations alone do not load a module).
 import type {} from "next-auth/jwt";
@@ -28,6 +32,8 @@ declare module "next-auth" {
       lastName: string;
       restaurantId: string | null;
       sessionVersion: number;
+      /** The person gave the second step of the two-factor login. */
+      secondStep: boolean;
     };
   }
 
@@ -39,6 +45,7 @@ declare module "next-auth" {
     lastName: string;
     restaurantId: string | null;
     sessionVersion: number;
+    secondStep: boolean;
   }
 }
 
@@ -50,6 +57,8 @@ declare module "next-auth/jwt" {
     lastName: string;
     restaurantId: string | null;
     sessionVersion?: number;
+    /** Set when this session went through the second step of the login. */
+    secondStep?: boolean;
     /** Id of this one session; a logout revokes it (table revoked_sessions). */
     sid?: string;
     freshUntil?: number;
@@ -69,7 +78,11 @@ const SESSION_MAX_AGE_S = 30 * 24 * 60 * 60;
  *  - `restaurantId` is the oldest membership, kept for old clients. The active
  *    restaurant and the permissions in it are resolved per request in
  *    lib/permissions (authorize()), never from this token.
- *  - `sessionVersion` ties the session to the password it was created with.
+ *  - `sessionVersion` ties the session to the password and the second step
+ *    it was created with.
+ *  - `secondStep` says that the person gave a code. An account with a
+ *    two-factor login accepts no session without it, whichever way the
+ *    session came about.
  */
 /**
  * Proof that a session-version update comes from this server. A browser can
@@ -77,24 +90,33 @@ const SESSION_MAX_AGE_S = 30 * 24 * 60 * 60;
  * payload is ignored, so a session that was ended by a password change
  * cannot bring itself back.
  */
-function sessionVersionProof(userId: string, version: number): string | null {
+function sessionVersionProof(userId: string, version: number, secondStep: boolean): string | null {
   const secret = process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET;
   if (!secret) return null;
-  return createHmac("sha256", secret).update(`session-version:${userId}:${version}`).digest("hex");
+  return createHmac("sha256", secret).update(`session-version:${userId}:${version}:${secondStep}`).digest("hex");
 }
 
-function provenSessionVersion(userId: string, payload: unknown): number | null {
+function provenSessionVersion(
+  userId: string,
+  payload: unknown,
+): { sessionVersion: number; secondStep: boolean } | null {
   if (!payload || typeof payload !== "object") return null;
-  const { sessionVersion, sessionVersionProof: proof } = payload as {
+  const {
+    sessionVersion,
+    sessionVersionProof: proof,
+    secondStep: claimed,
+  } = payload as {
     sessionVersion?: unknown;
     sessionVersionProof?: unknown;
+    secondStep?: unknown;
   };
+  const secondStep = claimed === true;
   if (typeof sessionVersion !== "number" || typeof proof !== "string") return null;
-  const expected = sessionVersionProof(userId, sessionVersion);
+  const expected = sessionVersionProof(userId, sessionVersion, secondStep);
   if (!expected) return null;
   const a = Buffer.from(proof);
   const b = Buffer.from(expected);
-  return a.length === b.length && timingSafeEqual(a, b) ? sessionVersion : null;
+  return a.length === b.length && timingSafeEqual(a, b) ? { sessionVersion, secondStep } : null;
 }
 
 type SessionState = {
@@ -102,6 +124,8 @@ type SessionState = {
   firstName: string;
   lastName: string;
   sessionVersion: number;
+  /** The account has a two-factor login. */
+  twoFactor: boolean;
   revoked: boolean;
 };
 
@@ -121,6 +145,7 @@ async function sessionState(userId: string, sid: string): Promise<SessionState |
     const [row] = await db
       .select({
         ...account,
+        twoFactor: twoFactorOnSql(userId),
         revoked: sql<boolean>`exists (select 1 from ${revokedSessions} where ${revokedSessions.sid} = ${sid})`,
       })
       .from(users)
@@ -130,11 +155,11 @@ async function sessionState(userId: string, sid: string): Promise<SessionState |
   } catch (err) {
     console.error("[auth] session check failed:", err);
   }
-  // Without the table (the build runs before migration 0053) the account is
-  // still checked, so a password change keeps ending sessions.
+  // Without the tables (the build runs before migrations 0053 and 0076) the
+  // account is still checked, so a password change keeps ending sessions.
   try {
     const [row] = await db.select(account).from(users).where(eq(users.id, userId)).limit(1);
-    return row ? { ...row, revoked: false } : null;
+    return row ? { ...row, twoFactor: false, revoked: false } : null;
   } catch {
     return "unknown";
   }
@@ -223,14 +248,78 @@ class ConfirmLoginByMail extends CredentialsSignin {
   }
 }
 
+/**
+ * Thrown by `authorize` when the first step was right and the account has a
+ * two-factor login. The browser holds a challenge now (lib/two-factor/
+ * challenge.ts) and no session; the login page asks for the code.
+ */
+class SecondStepNeeded extends CredentialsSignin {
+  constructor() {
+    super();
+    this.code = "second_step";
+  }
+}
+
+/**
+ * The second step was refused. `expired`: there is no open challenge, the
+ * person starts again. The others are about the code (`CodeCheck` in
+ * lib/two-factor/store.ts).
+ */
+class SecondStepRefused extends CredentialsSignin {
+  constructor(reason: "expired" | "wrong" | "used" | "unavailable") {
+    super();
+    this.code = `second_step_${reason}`;
+  }
+}
+
 type AccountRow = typeof users.$inferSelect;
+
+/**
+ * What every sign-in goes through after its first step (password, ticket,
+ * login code): with a two-factor login the person gets a challenge instead
+ * of a session. Google does the same in the `signIn` callback, because only
+ * that one can send the browser somewhere else.
+ */
+async function firstStepDone(user: AccountRow, ip: string) {
+  if (await hasTwoFactor(user.id)) {
+    await issueChallenge(user.id);
+    throw new SecondStepNeeded();
+  }
+  // From here on this address is known for the account for 90 days.
+  await rememberLoginAddress(STAFF_LOGIN_SCOPE, user.email, ip);
+  return signedInAs(user, null);
+}
+
+/**
+ * At most five entries per account and hour, so an attack cannot flood the
+ * audit log. Counted in the database like every other limit, so a restart or
+ * a second server process does not start the count again.
+ */
+async function recordFailedLogin(user: AccountRow, what: string): Promise<void> {
+  try {
+    if (!(await rateLimitDb(`audit-login-failed:${user.id}`, 5, 3_600_000)).ok) return;
+    await recordEvent(
+      { unknown: true },
+      {
+        action: "auth.login_failed",
+        restaurantId: null,
+        organisationId: user.orgId,
+        entity: { type: "user", id: user.id, label: personName(user) },
+        summary: `Anmeldung fehlgeschlagen: ${what}`,
+      },
+    );
+  } catch (err) {
+    console.error("[auth] could not record a failed sign-in:", err);
+  }
+}
 
 /**
  * Everything a successful sign-in does, whichever way it came (password,
  * ticket, login code, Google): note the time, write the audit entry and
- * build what the session carries.
+ * build what the session carries. `secondStep` names what the second step
+ * was, null for an account without one.
  */
-async function signedInAs(user: AccountRow) {
+async function signedInAs(user: AccountRow, secondStep: "app" | "backup" | null) {
   // Best-effort: record the login so admins can see account activity.
   db.update(users)
     .set({ lastLoginAt: new Date() })
@@ -251,6 +340,7 @@ async function signedInAs(user: AccountRow) {
       restaurantId: null,
       organisationId: user.orgId,
       entity: { type: "user", id: user.id, label: personName(user) },
+      ...(secondStep === "backup" ? { meta: { backupCode: true } } : {}),
     },
   );
 
@@ -262,12 +352,29 @@ async function signedInAs(user: AccountRow) {
     lastName: user.lastName,
     restaurantId: await defaultRestaurantId(user.id),
     sessionVersion: user.sessionVersion,
+    secondStep: secondStep !== null,
   };
 }
 
 async function accountByEmail(email: string): Promise<AccountRow | null> {
   const [user] = await db.select().from(users).where(eq(users.email, email)).limit(1);
   return user ?? null;
+}
+
+/** Where the login page asks for the code after "Mit Google fortfahren". */
+function secondStepPath(target: string | null): string {
+  return `/login?step=code${target ? `&callbackUrl=${encodeURIComponent(target)}` : ""}`;
+}
+
+/** The address the running sign-in was started for, from the library's own cookie. */
+async function requestedTarget(): Promise<string | null> {
+  const { cookies } = await import("next/headers");
+  const store = await cookies();
+  for (const name of ["__Secure-authjs.callback-url", "authjs.callback-url"]) {
+    const value = store.get(name)?.value;
+    if (value) return value;
+  }
+  return null;
 }
 
 async function accountById(id: string): Promise<AccountRow | null> {
@@ -385,27 +492,10 @@ export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
 
         const passwordMatch = await bcrypt.compare(password, user.passwordHash);
         if (!passwordMatch) {
-          // A wrong password for an existing account goes to the audit log, at
-          // most five entries per account and hour so an attack cannot flood
-          // it. Not awaited: a known and an unknown address answer equally
-          // fast. Neither the password nor the address typed is stored.
-          // Counted in the database like every other limit, so a restart or
-          // a second server process does not start the count again.
-          void rateLimitDb(`audit-login-failed:${user.id}`, 5, 3_600_000)
-            .then((limit) => {
-              if (!limit.ok) return;
-              return recordEvent(
-                { unknown: true },
-                {
-                  action: "auth.login_failed",
-                  restaurantId: null,
-                  organisationId: user.orgId,
-                  entity: { type: "user", id: user.id, label: personName(user) },
-                  summary: "Anmeldung fehlgeschlagen: falsches Passwort",
-                },
-              );
-            })
-            .catch((err) => console.error("[auth] could not record a failed sign-in:", err));
+          // A wrong password for an existing account goes to the audit log.
+          // Not awaited: a known and an unknown address answer equally fast.
+          // Neither the password nor the address typed is stored.
+          void recordFailedLogin(user, "falsches Passwort");
           if (heldUp) throw new ConfirmLoginByMail();
           return null;
         }
@@ -420,9 +510,12 @@ export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
           );
           throw new ConfirmLoginByMail();
         }
-        // From here on this address is known for the account for 90 days.
-        await rememberLoginAddress(STAFF_LOGIN_SCOPE, email, ip);
-        return signedInAs(user);
+        // The password signs in, so there is one: corrects an account that
+        // was marked as having none (migration 0076).
+        if (!user.hasPassword) {
+          await db.update(users).set({ hasPassword: true }).where(eq(users.id, user.id));
+        }
+        return firstStepDone(user, ip);
       },
     }),
     // One sign-in right after the person set a password on a page that
@@ -442,9 +535,7 @@ export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
         }
         const userId = await consumeLoginTicket(ticket);
         const user = userId ? await accountById(userId) : null;
-        if (!user) return null;
-        await rememberLoginAddress(STAFF_LOGIN_SCOPE, user.email, ip);
-        return signedInAs(user);
+        return user ? firstStepDone(user, ip) : null;
       },
     }),
     // "Code per E-Mail": six digits from POST /api/auth/login-code. Five
@@ -467,11 +558,44 @@ export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
         if (!rl.ok) throw new TooManyLoginAttempts(rl.retryAfter);
         const user = await accountByEmail(email);
         if (!user || !(await consumeLoginCode(user.id, code))) return null;
-        // The code came to the mailbox: the address is confirmed, and this
-        // network is known for the account from now on.
+        // The code came to the mailbox: the address is confirmed.
         await markEmailVerified(user.id);
-        await rememberLoginAddress(STAFF_LOGIN_SCOPE, email, ip);
-        return signedInAs(user);
+        return firstStepDone(user, ip);
+      },
+    }),
+    // The second step: a code from the authenticator app or a backup code,
+    // for the account the challenge in this browser belongs to. Nothing in
+    // the request names the account.
+    Credentials({
+      id: "two-factor",
+      name: "two-factor",
+      credentials: { code: { type: "text" } },
+      async authorize(credentials, request) {
+        const code = typeof credentials?.code === "string" ? credentials.code.slice(0, 64) : "";
+        const challenge = await openChallenge();
+        const user = challenge ? await accountById(challenge.userId) : null;
+        // Without a second step (switched off or reset meanwhile) a code
+        // proves nothing: start again.
+        if (!challenge || !user || !(await hasTwoFactor(user.id))) throw new SecondStepRefused("expired");
+        const ip = request ? clientIp(request) : "unknown";
+        const limit = await twoFactorAttempt(user.id, ip);
+        if (!limit.ok) throw new TooManyLoginAttempts(limit.retryAfter);
+        const check = await checkTwoFactorCode(user.id, code);
+        if (!check.ok) {
+          void recordFailedLogin(user, "falscher Code");
+          throw new SecondStepRefused(check.reason);
+        }
+        if (!(await closeChallenge(challenge))) throw new SecondStepRefused("expired");
+        await rememberLoginAddress(STAFF_LOGIN_SCOPE, user.email, ip);
+        await rememberLoginAddress(TWO_FACTOR_SCOPE, user.id, ip);
+        if (check.via === "backup") {
+          const { left } = check;
+          // Loaded when needed: proxy.ts bundles this file and sends no mail.
+          void import("@/lib/email/two-factor")
+            .then((mail) => mail.sendTwoFactorMail(user, { kind: "backup_code_used", left }))
+            .catch((err) => console.error("[auth] could not send the backup code notice:", err));
+        }
+        return signedInAs(user, check.via);
       },
     }),
     // Only an account that exists signs in with Google, matched by the
@@ -479,6 +603,13 @@ export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
     ...(googleSignInEnabled() ? [Google] : []),
   ],
   callbacks: {
+    // The library follows only its own host. Connecting an application comes
+    // from the OAuth host and goes back there, so the rule is the one of the
+    // login page (lib/safe-redirect.ts).
+    async redirect({ url, baseUrl }) {
+      const target = safeRedirectTarget(url, baseUrl, { allowSiblingHosts: true });
+      return target ? new URL(target, baseUrl).toString() : baseUrl;
+    },
     async signIn({ account, profile }) {
       if (account?.provider !== "google") return true;
       const email = typeof profile?.email === "string" ? profile.email.trim().toLowerCase() : "";
@@ -493,14 +624,20 @@ export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
         return "/signup?google=1";
       }
       await markEmailVerified(user.id);
+      if (await hasTwoFactor(user.id)) {
+        await issueChallenge(user.id);
+        return secondStepPath(await requestedTarget());
+      }
       return true;
     },
     async jwt({ token, user, account, trigger, session }) {
       if (user && account?.provider === "google") {
         // `user` is Google's idea of the person; the session is our account.
         const own = user.email ? await accountByEmail(user.email.toLowerCase()) : null;
-        if (!own) return null;
-        user = await signedInAs(own);
+        // The callback above sent an account with a two-factor login to its
+        // second step. Should one arrive here all the same, no session.
+        if (!own || (await hasTwoFactor(own.id))) return null;
+        user = await signedInAs(own, null);
       }
       if (user) {
         // Sign-in.
@@ -510,6 +647,7 @@ export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
         token.lastName = user.lastName;
         token.restaurantId = user.restaurantId;
         token.sessionVersion = user.sessionVersion;
+        token.secondStep = user.secondStep === true;
         token.sid = randomUUID();
         token.freshUntil = Date.now() + JWT_FRESHNESS_MS;
         return token;
@@ -518,10 +656,14 @@ export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
       // A cookie with nobody behind it. Returning null deletes it.
       if (!token.id) return null;
 
-      // The signed-in person just changed their own password: this session
-      // moves on to the new version, all the others are left behind.
+      // The signed-in person just changed their own password or second step:
+      // this session moves on to the new version, all the others are left
+      // behind.
       const proven = trigger === "update" ? provenSessionVersion(token.id, session) : null;
-      if (proven !== null) token.sessionVersion = proven;
+      if (proven !== null) {
+        token.sessionVersion = proven.sessionVersion;
+        if (proven.secondStep) token.secondStep = true;
+      }
 
       // Sessions from before logouts were recorded carry no id yet. They get
       // one the first time a page request passes proxy.ts, which stores the
@@ -539,7 +681,8 @@ export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
       if (
         state === null ||
         state.revoked ||
-        state.sessionVersion !== (token.sessionVersion ?? 0)
+        state.sessionVersion !== (token.sessionVersion ?? 0) ||
+        (state.twoFactor && token.secondStep !== true)
       ) {
         return null;
       }
@@ -560,6 +703,7 @@ export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
       session.user.lastName = token.lastName;
       session.user.restaurantId = token.restaurantId;
       session.user.sessionVersion = token.sessionVersion ?? 0;
+      session.user.secondStep = token.secondStep === true;
       return session;
     },
   },
@@ -597,15 +741,21 @@ export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
 });
 
 /**
- * After a person changed their OWN password: move the session of this request
- * on to the new version, so they stay signed in here while every other
- * session of the account ends. Call it from the route that made the change.
+ * After a person changed their OWN password or second step: move the session
+ * of this request on to the new version, so they stay signed in here while
+ * every other session of the account ends. Call it from the route that made
+ * the change. `secondStep`: the change itself was confirmed with a code of
+ * the app, so the session counts as having gone through the second step.
  */
-export async function keepCurrentSession(userId: string, sessionVersion: number): Promise<void> {
-  const proof = sessionVersionProof(userId, sessionVersion);
+export async function keepCurrentSession(
+  userId: string,
+  sessionVersion: number,
+  { secondStep = false }: { secondStep?: boolean } = {},
+): Promise<void> {
+  const proof = sessionVersionProof(userId, sessionVersion, secondStep);
   if (!proof) return;
   try {
-    await unstable_update({ sessionVersion, sessionVersionProof: proof } as never);
+    await unstable_update({ sessionVersion, secondStep, sessionVersionProof: proof } as never);
   } catch (err) {
     // Not fatal: the person signs in again with the new password.
     console.error("[auth] could not carry the session over a password change:", err);

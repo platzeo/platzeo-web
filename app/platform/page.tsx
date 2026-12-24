@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { landingPath } from "@/lib/organisation/landing";
 import { isSoleRestaurantOwner } from "@/lib/organisation/ownership";
+import { signInPath } from "@/lib/permissions/identity";
 import { loadAccessOverview } from "@/lib/permissions/overview";
 
 /**
@@ -12,6 +13,6 @@ import { loadAccessOverview } from "@/lib/permissions/overview";
  */
 export default async function PlatformRoot() {
   const overview = await loadAccessOverview();
-  if (!overview) redirect("/login");
+  if (!overview) redirect(await signInPath());
   redirect(landingPath(overview, await isSoleRestaurantOwner(overview)));
 }

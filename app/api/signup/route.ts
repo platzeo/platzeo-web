@@ -199,6 +199,7 @@ export async function POST(request: NextRequest) {
           lastName: data.lastName,
           email: data.email,
           passwordHash,
+          hasPassword: !!data.password,
           emailVerifiedAt: viaGoogle ? new Date() : null,
           // Whoever signs up owns the organisation (decision B18): the
           // account role lets them add the restaurants their plan includes.

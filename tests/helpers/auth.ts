@@ -4,6 +4,7 @@
  */
 import { TEST_ORIGIN } from "./env";
 import { CookieJar, request, type RequestOptions, type TestResponse } from "./http";
+import { freshCode } from "./two-factor";
 
 export interface SessionUser {
   id: string;
@@ -34,21 +35,31 @@ export interface LoginResult {
 /**
  * Run the credentials flow the login page uses (CSRF token, then POST to the
  * callback) and report what happened. Does not throw on wrong credentials.
+ * An account with a two-factor login gets its code entered too; for the
+ * first step alone use `tryProviderLogin("credentials", …)`.
  */
 export async function tryLogin(email: string, password: string): Promise<LoginResult> {
-  return tryProviderLogin("credentials", { email, password });
+  const first = await tryProviderLogin("credentials", { email, password });
+  if (signInCode(first) !== "second_step") return first;
+  return tryProviderLogin("two-factor", { code: await freshCode(email) }, undefined, first.jar);
+}
+
+/** The code of a refused sign-in ("second_step", "rate_limited_3"), or null. */
+export function signInCode(result: Pick<LoginResult, "location">): string | null {
+  return result.location ? new URL(result.location, TEST_ORIGIN).searchParams.get("code") : null;
 }
 
 /**
  * The same flow for another sign-in provider of lib/auth.ts: "ticket"
- * (`{ ticket }`) or "email-code" (`{ email, code }`).
+ * (`{ ticket }`), "email-code" (`{ email, code }`) or "two-factor"
+ * (`{ code }`, with the jar of the first step).
  */
 export async function tryProviderLogin(
-  provider: "credentials" | "ticket" | "email-code",
+  provider: "credentials" | "ticket" | "email-code" | "two-factor",
   fields: Record<string, string>,
   ip?: string,
+  jar: CookieJar = new CookieJar(),
 ): Promise<LoginResult> {
-  const jar = new CookieJar();
   const csrf = await request("/api/auth/csrf", { jar });
   const { csrfToken } = csrf.json<{ csrfToken: string }>();
   const res = await request(`/api/auth/callback/${provider}`, {

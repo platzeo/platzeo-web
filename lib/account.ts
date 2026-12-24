@@ -9,6 +9,7 @@ import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { sendPasswordResetEmail, sendUserInviteEmail } from "@/lib/email";
 import { appBaseUrl, generateSecureToken, hashToken } from "@/lib/security";
 import { revokeAccountTokens } from "@/lib/permissions/team";
+import { forgetTwoFactorAttempts, removeTwoFactor } from "@/lib/two-factor/store";
 import { isUuid } from "@/lib/api-errors";
 import {
   BUILT_IN_ROLES,
@@ -58,6 +59,7 @@ export async function setAccountPassword(userId: string, passwordHash: string): 
       .update(users)
       .set({
         passwordHash,
+        hasPassword: true,
         sessionVersion: sql`${users.sessionVersion} + 1`,
         updatedAt: new Date(),
       })
@@ -67,7 +69,20 @@ export async function setAccountPassword(userId: string, passwordHash: string): 
     return row?.sessionVersion ?? 0;
   });
   await burnUserTokens(userId);
+  await forgetTwoFactorAttempts(userId, "after_password");
   return version;
+}
+
+/**
+ * Takes the second step of a login off an account whose person lost phone
+ * and backup codes. Ends everything that is signed in, like a new password:
+ * browsers, paired staff devices (the lost phone may be one) and connected
+ * apps. False when the account has no second step.
+ */
+export async function resetTwoFactor(userId: string): Promise<boolean> {
+  if ((await removeTwoFactor(userId, (tx) => revokeAccountTokens(tx, userId))) === null) return false;
+  await forgetTwoFactorAttempts(userId, "all");
+  return true;
 }
 
 /** Marks every unused token of `userId` (optionally only one purpose) as used. */

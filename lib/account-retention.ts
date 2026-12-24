@@ -5,8 +5,9 @@
  * (GET /api/cron/events?job=prune) calls this.
  *
  * What goes, 30 days after it stopped being of any use:
- *  - password-reset and activation links that were used, and reset links that
- *    ran out. An activation link that was never used stays: it is how the
+ *  - password-reset and activation links that were used, and reset links,
+ *    login codes and logins without their second step that ran out. An
+ *    activation link that was never used stays: it is how the
  *    team page knows that an account still waits for its password;
  *  - changes of a login address that were confirmed, cancelled, undone or
  *    ran out (the 30 days leave room for the objection link's 7);
@@ -30,7 +31,7 @@
  * the row. A row without a refresh token (a device session) is over when
  * its date has passed.
  */
-import { and, eq, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   emailChangeRequests,
@@ -66,7 +67,10 @@ export async function pruneAccountTokens(now: Date = new Date()): Promise<Accoun
     .where(
       or(
         and(isNotNull(passwordResetTokens.usedAt), lt(passwordResetTokens.usedAt, cutoff)),
-        and(eq(passwordResetTokens.purpose, "reset"), lt(passwordResetTokens.expiresAt, cutoff)),
+        and(
+          inArray(passwordResetTokens.purpose, ["reset", "code", "login", "two_factor"]),
+          lt(passwordResetTokens.expiresAt, cutoff),
+        ),
       ),
     )
     .returning({ id: passwordResetTokens.id });

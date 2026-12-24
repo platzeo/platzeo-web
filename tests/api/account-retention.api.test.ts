@@ -37,6 +37,7 @@ describe("the nightly prune job and account tokens", () => {
         { userId, token: hash(), purpose: "invite", expiresAt: ago(60) }, // 3 never used activation: stays
         { userId, token: hash(), purpose: "reset", expiresAt: ago(2) }, // 4 ran out the day before yesterday: stays
         { userId, token: hash(), purpose: "reset", expiresAt: ago(10), usedAt: ago(10) }, // 5 used ten days ago: stays
+        { userId, token: hash(), purpose: "two_factor", expiresAt: ago(35) }, // 6 login that never got its second step: goes
       ])
       .returning({ id: schema.passwordResetTokens.id });
 
@@ -62,12 +63,12 @@ describe("the nightly prune job and account tokens", () => {
     const cron = await request("/api/cron/events?job=prune", { headers: { authorization: `Bearer ${CRON_SECRET}` } });
     expect(cron.status, cron.body).toBe(200);
     const report = cron.json<{ accountTokens: Record<string, number> | null }>();
-    expect(report.accountTokens).toMatchObject({ passwordLinks: 3, emailChanges: 1, teamInvitations: 2 });
+    expect(report.accountTokens).toMatchObject({ passwordLinks: 4, emailChanges: 1, teamInvitations: 2 });
 
     const linkIds = new Set(
       (await db.select({ id: schema.passwordResetTokens.id }).from(schema.passwordResetTokens).where(inArray(schema.passwordResetTokens.id, links.map((l) => l.id)))).map((r) => r.id),
     );
-    expect(links.map((l) => linkIds.has(l.id))).toEqual([false, false, false, true, true, true]);
+    expect(links.map((l) => linkIds.has(l.id))).toEqual([false, false, false, true, true, true, false]);
 
     const changeIds = new Set(
       (await db.select({ id: schema.emailChangeRequests.id }).from(schema.emailChangeRequests).where(inArray(schema.emailChangeRequests.id, changes.map((c) => c.id)))).map((r) => r.id),

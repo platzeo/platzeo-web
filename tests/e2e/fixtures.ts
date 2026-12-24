@@ -17,9 +17,12 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { test as base, expect, type BrowserContext, type Page, type Route } from "@playwright/test";
+import { eq } from "drizzle-orm";
 import { login } from "../helpers/auth";
+import { db, schema } from "../helpers/db";
 import { TEST_HOST, TEST_ORIGIN } from "../helpers/env";
 import { randomIp } from "../helpers/http";
+import { freshCode } from "../helpers/two-factor";
 
 export { expect };
 export type { Page };
@@ -276,4 +279,12 @@ export async function loginThroughForm(page: Page, email: string, password: stri
   await page.getByLabel("E-Mail").fill(email);
   await page.getByLabel("Passwort").fill(password);
   await page.getByRole("button", { name: /anmelden/i }).click();
+  const [account] = await db
+    .select({ enabledAt: schema.userTwoFactor.enabledAt })
+    .from(schema.userTwoFactor)
+    .innerJoin(schema.users, eq(schema.users.id, schema.userTwoFactor.userId))
+    .where(eq(schema.users.email, email.toLowerCase()));
+  if (!account?.enabledAt) return;
+  // A complete code is sent at once.
+  await page.getByLabel("Code aus Ihrer Authenticator-App").fill(await freshCode(email.toLowerCase()));
 }

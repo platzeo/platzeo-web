@@ -14,6 +14,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useOptionalAccess } from "@/components/access-provider";
 import { useRoleContext } from "@/components/admin/access/role-context";
 import type { AccessOverview } from "@/lib/permissions/overview";
+import { TwoFactorSection } from "./two-factor-section";
 
 export const ROLE_LABELS: Record<string, string> = {
   platform_admin: "Platform Admin",
@@ -441,6 +442,8 @@ export function AccountSettings() {
           </div>
         </form>
       </section>
+
+      <TwoFactorSection />
     </div>
   );
 }

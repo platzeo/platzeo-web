@@ -4,11 +4,12 @@ import { PlatformMobileBar } from "@/components/platform/mobile-bar";
 import { AccessProvider } from "@/components/access-provider";
 import { PageGate } from "@/components/page-gate";
 import { SessionProvider } from "@/components/session-provider";
+import { signInPath } from "@/lib/permissions/identity";
 import { loadAccessOverview } from "@/lib/permissions/overview";
 
 export default async function PlatformLayout({ children }: { children: React.ReactNode }) {
   const overview = await loadAccessOverview();
-  if (!overview) redirect("/login");
+  if (!overview) redirect(await signInPath());
   // The platform area is for accounts that hold something above the
   // restaurant: platform staff and organisation owners.
   if (overview.accountPermissions.length === 0) redirect("/admin/dashboard");

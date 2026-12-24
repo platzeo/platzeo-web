@@ -7,6 +7,7 @@ import { oauthAuthorizationCodes } from "@/lib/db/schema";
 import { oauthBaseUrl } from "@/lib/oauth-clients";
 import { connectChoices, signedInPerson } from "@/lib/oauth/connect";
 import { htmlResponse, noticePage } from "@/lib/oauth/pages";
+import { signInPath } from "@/lib/permissions/identity";
 import { refusalResponse } from "@/lib/oauth/refusal";
 import {
   codeCallback,
@@ -59,8 +60,7 @@ export async function GET(request: NextRequest) {
     // Build the callback URL from the configured bases - never trust Host.
     const back = new URL("/api/oauth/authorize", oauthBaseUrl());
     for (const [k, v] of searchParams.entries()) back.searchParams.set(k, v);
-    const loginUrl = new URL("/login", appBaseUrl());
-    loginUrl.searchParams.set("callbackUrl", back.toString());
+    const loginUrl = new URL(await signInPath(back.toString()), appBaseUrl());
     return Response.redirect(loginUrl.toString());
   }
 

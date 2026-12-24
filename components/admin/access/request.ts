@@ -2,6 +2,7 @@
 
 import { useCallback, useRef, useState } from "react";
 import { NETWORK_ERROR_MESSAGE, accessErrorMessage } from "@/lib/permissions/describe";
+import { followSetupDemand } from "@/lib/two-factor/client";
 
 /** A refused request of the team, role, device or API-key routes. */
 export class AccessRequestError extends Error {
@@ -23,7 +24,7 @@ export class AccessRequestError extends Error {
  */
 export async function accessRequest<T>(
   path: string,
-  init: { method?: "GET" | "POST" | "PATCH" | "DELETE"; json?: unknown } = {},
+  init: { method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE"; json?: unknown } = {},
 ): Promise<T> {
   let res: Response;
   try {
@@ -46,6 +47,7 @@ export async function accessRequest<T>(
     window.location.assign(`/login?callbackUrl=${encodeURIComponent(back)}`);
   }
   const data = body && typeof body === "object" ? (body as Record<string, unknown>) : {};
+  followSetupDemand(data.code);
   throw new AccessRequestError(
     accessErrorMessage(res.status, body),
     res.status,

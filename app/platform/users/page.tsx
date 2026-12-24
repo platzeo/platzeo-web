@@ -29,6 +29,7 @@ import {
   roleValue,
 } from "@/components/platform/membership-roles";
 import { Cell, Row, Rows } from "@/components/platform/rows";
+import { TwoFactorRule } from "@/components/organisation/two-factor-rule";
 
 type Membership = {
   restaurantId: string;
@@ -51,6 +52,7 @@ type User = {
   lastLoginAt: string | null;
   createdAt: string;
   invitePending: boolean;
+  twoFactor: boolean;
   manageable: boolean;
 };
 
@@ -151,6 +153,8 @@ export default function UsersPage() {
   const [removing, setRemoving] = useState<string | null>(null);
   const [pwMode, setPwMode] = useState(false);
   const [pw, setPw] = useState({ newPassword: "", confirm: "" });
+  // The reason for a reset of the second step; null while nobody asked for one.
+  const [resetReason, setResetReason] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [pendingEmail, setPendingEmail] = useState<PendingEmail | null>(null);
   // The account the dialog shows: an answer for another one is dropped.
@@ -233,6 +237,7 @@ export default function UsersPage() {
     setRemoving(null);
     setPwMode(false);
     setPw({ newPassword: "", confirm: "" });
+    setResetReason(null);
     setConfirmDelete(false);
     setPendingEmail(null);
     openId.current = user.id;
@@ -411,6 +416,28 @@ export default function UsersPage() {
         return "Das Passwort ist gesetzt. Die Person wurde überall abgemeldet; offene Links zum Zurücksetzen und Aktivieren gelten nicht mehr.";
       },
       "Das Passwort konnte nicht gesetzt werden.",
+    );
+  }
+
+  async function resetTwoFactor(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selected || resetReason === null) return;
+    if (!resetReason.trim()) {
+      setDetailError("Bitte geben Sie einen Grund an.");
+      return;
+    }
+    await act(
+      "two-factor",
+      async () => {
+        const done = await platformRequest<{ mailed: boolean }>(`/api/platform/users/${selected.id}/reset-two-factor`, {
+          json: { reason: resetReason.trim() },
+        });
+        setResetReason(null);
+        return `Die Zwei-Faktor-Anmeldung ist zurückgesetzt. Die Person wurde überall abgemeldet${
+          done.mailed ? " und per E-Mail informiert" : ", die E-Mail an sie konnte aber nicht gesendet werden"
+        }.`;
+      },
+      "Die Zwei-Faktor-Anmeldung konnte nicht zurückgesetzt werden.",
     );
   }
 
@@ -621,6 +648,8 @@ export default function UsersPage() {
               </nav>
             )}
           </section>
+
+          {!platformWide && canAccount("org.users.manage") && <TwoFactorRule />}
 
           {invitations.length > 0 && (
             <section aria-labelledby={`${ids}-invitations`} className="space-y-4">
@@ -1217,6 +1246,57 @@ export default function UsersPage() {
                       </Button>
                     )}
                   </div>
+                )}
+              </section>
+            )}
+
+            {/* Second step of the login: only the platform takes it off somebody else's account. */}
+            {canManageSelected && platformWide && !isSelf && selected.twoFactor && (
+              <section aria-labelledby={`${ids}-two-factor`} className="space-y-3" data-testid="two-factor-reset">
+                <h3 id={`${ids}-two-factor`} className="font-medium text-[var(--color-on-surface)]">
+                  Zwei-Faktor-Anmeldung
+                </h3>
+                {resetReason === null ? (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="max-sm:h-11"
+                    disabled={busy !== null}
+                    onClick={() => setResetReason("")}
+                  >
+                    Zurücksetzen
+                  </Button>
+                ) : (
+                  <form onSubmit={resetTwoFactor} className="space-y-4">
+                    <p className="leading-relaxed text-[var(--color-on-surface)]">
+                      Für Personen, die Handy und Ersatzcodes verloren haben. Prüfen Sie vorher, dass die Bitte wirklich
+                      von {personLabel(selected)} kommt. Zum Anmelden reicht danach das Passwort. Alle Browser, Geräte
+                      der Staff App und verbundenen Anwendungen der Person werden abgemeldet.
+                    </p>
+                    <Input
+                      label="Grund (steht im Änderungsprotokoll)"
+                      value={resetReason}
+                      onChange={(e) => setResetReason(e.target.value)}
+                      maxLength={500}
+                      autoFocus
+                    />
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="max-sm:h-11"
+                        disabled={busy !== null}
+                        onClick={() => setResetReason(null)}
+                      >
+                        Abbrechen
+                      </Button>
+                      <Button type="submit" size="sm" variant="destructive" disabled={busy !== null} className="max-sm:h-11">
+                        {busy === "two-factor" && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                        Zurücksetzen
+                      </Button>
+                    </div>
+                  </form>
                 )}
               </section>
             )}

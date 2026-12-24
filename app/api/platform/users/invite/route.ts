@@ -211,6 +211,7 @@ export async function POST(request: NextRequest) {
           lastName: data.lastName,
           email: data.email,
           passwordHash: placeholderHash,
+          hasPassword: false,
           role: accountLevel,
           orgId,
         })

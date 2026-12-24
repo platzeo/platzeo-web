@@ -25,6 +25,7 @@ export const API_ERRORS = {
   // ── Sent by the permission layer and the tenant gate ──────────────
   UNAUTHENTICATED: { status: 401, error: "Nicht angemeldet" },
   FORBIDDEN: { status: 403, error: "Dafür fehlt Ihnen die Berechtigung." },
+  TWO_FACTOR_SETUP_REQUIRED: { status: 403, error: "Bitte richten Sie zuerst die Zwei-Faktor-Anmeldung ein." },
   NO_RESTAURANT: { status: 403, error: "Kein Restaurant ausgewählt" },
   RESTAURANT_ARCHIVED: { status: 403, error: "Dieses Restaurant ist archiviert und kann nicht bearbeitet werden." },
   NOT_FOUND: { status: 404, error: "Nicht gefunden" },
@@ -83,6 +84,13 @@ export const API_ERRORS = {
   // ── The own account (app/api/platform/settings) ───────────────────
   PASSWORD_REQUIRED: { status: 400, error: "Bitte geben Sie Ihr aktuelles Passwort ein, um die E-Mail-Adresse zu ändern." },
   PASSWORD_WRONG: { status: 400, error: "Aktuelles Passwort ist falsch" },
+  TWO_FACTOR_UNAVAILABLE: { status: 503, error: "Die Zwei-Faktor-Anmeldung lässt sich im Moment nicht einrichten. Bitte schreiben Sie an support@platzeo.de." },
+  TWO_FACTOR_ALREADY_ON: { status: 409, error: "Die Zwei-Faktor-Anmeldung ist für dieses Konto schon eingeschaltet." },
+  TWO_FACTOR_NOT_ON: { status: 409, error: "Die Zwei-Faktor-Anmeldung ist für dieses Konto nicht eingeschaltet." },
+  TWO_FACTOR_NOT_STARTED: { status: 409, error: "Die Einrichtung ist nicht mehr offen. Bitte beginnen Sie noch einmal." },
+  TWO_FACTOR_REQUIRED: { status: 409, error: "Für Ihr Konto ist die Zwei-Faktor-Anmeldung Pflicht. Sie lässt sich nicht ausschalten." },
+  TWO_FACTOR_CODE_WRONG: { status: 400, error: "Der Code stimmt nicht. Bitte prüfen Sie auch, ob die Uhr Ihres Handys richtig geht." },
+  TWO_FACTOR_CODE_USED: { status: 400, error: "Dieser Code wurde schon verwendet. Bitte warten Sie auf den nächsten." },
   EMAIL_CHANGE_PENDING: { status: 409, error: "Für dieses Konto wartet bereits eine neue Anmelde-Adresse auf ihre Bestätigung. Nehmen Sie diese Änderung zuerst zurück (im eigenen Konto mit „Änderung abbrechen“, bei einem anderen Konto mit „Änderung zurückziehen“), bevor Sie eine andere Adresse eintragen." },
 
   // ── Settings, uploads, restaurant ─────────────────────────────────

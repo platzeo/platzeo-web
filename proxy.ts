@@ -5,6 +5,8 @@ import { safeRedirectTarget } from "@/lib/safe-redirect";
 import { hasIllFormedText } from "@/lib/api-errors";
 import { allowedMethods, answeredByRoute } from "@/lib/route-allow";
 import { PROXY_BODY_LIMIT_BYTES } from "@/lib/body-limit";
+import { REQUESTED_PATH_HEADER } from "@/lib/two-factor/requirement";
+import { SECOND_STEP_COOKIE } from "@/lib/two-factor/challenge";
 
 // Hostnames that serve the main app (admin/platform/login)
 const ROOT_HOSTNAMES = new Set([
@@ -75,6 +77,17 @@ const MY_PUBLIC_PREFIXES = [
   "/my/reset-password",
 ];
 
+/**
+ * Tells the layouts which page was asked for. They do not get to know it
+ * from Next, and one that sends the person to the two-factor setup first
+ * hands it on as the target (`signInPath` in lib/permissions/identity.ts).
+ */
+function withRequestedPath(req: NextRequest): NextResponse {
+  const headers = new Headers(req.headers);
+  headers.set(REQUESTED_PATH_HEADER, `${req.nextUrl.pathname}${req.nextUrl.search}`);
+  return NextResponse.next({ request: { headers } });
+}
+
 // Auth-wrapped handler - only used for main domain requests
 const mainDomainMiddleware = auth((req) => {
   const { pathname } = req.nextUrl;
@@ -124,7 +137,7 @@ const mainDomainMiddleware = auth((req) => {
     // database. The role in the session token is up to five minutes old: a
     // person who had just become an owner was sent to the admin by it, and
     // one who no longer was got as far as the layout anyway (ORG-016).
-    return NextResponse.next();
+    return withRequestedPath(req);
   }
 
   if (pathname.startsWith("/admin")) {
@@ -143,7 +156,7 @@ const mainDomainMiddleware = auth((req) => {
       }
       return NextResponse.redirect(login);
     }
-    return NextResponse.next();
+    return withRequestedPath(req);
   }
 
   if (pathname.startsWith("/my")) {
@@ -161,7 +174,11 @@ const mainDomainMiddleware = auth((req) => {
     return NextResponse.next();
   }
 
-  if (pathname === "/login" && isLoggedIn) {
+  // Somebody in the middle of signing in gets their code step, also in a
+  // browser where another person is still signed in: whoever just set a new
+  // password there must not end up in that person's account.
+  const codeDue = req.nextUrl.searchParams.get("step") === "code" && req.cookies.has(SECOND_STEP_COOKIE);
+  if (pathname === "/login" && isLoggedIn && !codeDue) {
     // A login link with a target, opened by somebody who is signed in
     // already, leads to the target (V2A-205). Only into the two areas a
     // staff account has; everything else gets the start page as before.

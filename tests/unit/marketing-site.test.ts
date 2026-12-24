@@ -79,7 +79,6 @@ describe("the storage periods on the privacy page", () => {
 // found on the site and in the help articles without anything behind them.
 const NOT_BUILT: [RegExp, string][] = [
   [/\bSMS\b/, "SMS notifications"],
-  [/Zwei-Faktor|\b2FA\b|TOTP/i, "two-factor login"],
   [/Custom[- ]Domain|eigene[rn]? Domain/i, "custom domains"],
   [/Reserve with Google/i, "Reserve with Google"],
   [/Coming Soon|bald verfügbar|demnächst verfügbar/i, "something that is not there yet"],

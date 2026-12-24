@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { SettingsShell } from "@/components/admin/settings-nav";
 import { useAccess } from "@/components/access-provider";
 import { cn } from "@/lib/utils";
+import { TwoFactorRule } from "@/components/organisation/two-factor-rule";
 import { accessRequest, useAccessAction } from "./request";
 import {
   RolePicker,
@@ -93,7 +94,7 @@ type Open =
   | null;
 
 export function TeamPage() {
-  const { can, overview } = useAccess();
+  const { can, canAccount, overview } = useAccess();
   const mayManage = can("staff.manage");
   const restaurantName = overview.restaurant?.name ?? "diesem Restaurant";
 
@@ -263,6 +264,12 @@ export function TeamPage() {
                   ))}
                 </ul>
               </section>
+            )}
+
+            {canAccount("org.users.manage") && (
+              <div className="mt-12">
+                <TwoFactorRule />
+              </div>
             )}
           </>
         )}

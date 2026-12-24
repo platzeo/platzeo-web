@@ -1,5 +1,5 @@
 import type { Manifest } from "./context";
-import { APP_URL, GUEST_PASSWORD, ORGS, STAFF_PASSWORD } from "./world";
+import { APP_URL, GUEST_PASSWORD, ORGS, STAFF_PASSWORD, TWO_FACTOR_SECRET } from "./world";
 
 /** Renders LOGINS.md from the manifest the seed collected. */
 
@@ -60,6 +60,7 @@ export function renderLogins(
   out.push("## Passwords");
   out.push("");
   out.push(`- Every staff user: \`${STAFF_PASSWORD}\``);
+  out.push(`- Second step of the platform admin: add the key \`${TWO_FACTOR_SECRET}\` to an authenticator app`);
   out.push(`- Every guest account with a password: \`${GUEST_PASSWORD}\``);
   out.push(`- Staff login page: ${APP_URL}/login. Guest login page: ${APP_URL}/my/login`);
   out.push("");

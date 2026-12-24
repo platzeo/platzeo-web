@@ -361,6 +361,18 @@ export type OwnAccount = Pick<
   pendingEmail: { newEmail: string; requestedAt: string; expiresAt: string } | null;
 };
 
+/** The two-factor login of the own account: GET /api/platform/settings/two-factor. */
+export type OwnTwoFactor = {
+  /** false: the server has no TWO_FACTOR_KEY, nobody can set it up. */
+  available: boolean;
+  enabledAt: string | null;
+  backupCodesLeft: number;
+  requiredBy: "platform" | "organisation" | null;
+  /** false: the account signed up with Google and has no password. */
+  hasPassword: boolean;
+  email: string;
+};
+
 /** Answer of PUT /api/platform/settings. */
 export type UpdatedAccount = OwnAccount & {
   /** A link went to the new address; the login changes when it is opened. */

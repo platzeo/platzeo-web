@@ -26,10 +26,16 @@
  *  - `authorize("self")`: any signed-in person acting on their own account.
  *    Devices are refused.
  *
+ * A browser session whose account must set up the two-factor login first
+ * (lib/permissions/identity.ts) gets 403 TWO_FACTOR_SETUP_REQUIRED from all
+ * three. Only the routes of the setup itself let it in, with
+ * `authorize("self", { duringTwoFactorSetup: true })`.
+ *
  * Routes must not compare role names. If a route needs a finer decision than
  * one permission, it asks `ctx.can()`.
  */
 import { checkRateLimit } from "@/lib/api-rate-limit";
+import { apiError } from "@/lib/api-errors";
 import { mcpCaller } from "@/lib/mcp/context";
 import {
   PERMISSIONS,
@@ -46,7 +52,14 @@ import {
   type RestaurantAccess,
   type RestaurantSummary,
 } from "./access";
-import { resolveIdentity, type AccountUser, type ActorKind, type Identity } from "./identity";
+import {
+  checkSession,
+  resolveIdentity,
+  twoFactorSetupDue,
+  type AccountUser,
+  type ActorKind,
+  type Identity,
+} from "./identity";
 import { readSelection } from "./selection";
 import { tenantGate } from "./tenant";
 
@@ -111,6 +124,11 @@ type AbovePermission = OrganisationPermission | PlatformPermission;
 
 export function unauthenticated(): Response {
   return Response.json({ error: "Nicht angemeldet", code: "UNAUTHENTICATED" }, { status: 401 });
+}
+
+/** The answer to a person or device without an identity: sign in, or finish the two-factor setup. */
+async function noIdentity(): Promise<Response> {
+  return (await twoFactorSetupDue()) ? apiError("TWO_FACTOR_SETUP_REQUIRED") : unauthenticated();
 }
 
 export function forbidden(permission?: Permission | readonly Permission[]): Response {
@@ -204,7 +222,7 @@ async function authorizeRestaurant(
   // In a tool call of the MCP server the token checked there is the caller,
   // whatever else the request carries.
   const identity = mcpCaller() ?? (await resolveIdentity(api ? MACHINES : PEOPLE));
-  if (!identity) return unauthenticated();
+  if (!identity) return api ? unauthenticated() : noIdentity();
 
   if (api) {
     const limited = await apiRateLimit(identity);
@@ -267,7 +285,7 @@ async function authorizeAbove(
   // Nothing above the restaurant is open to an OAuth token.
   if (mcpCaller()) return forbidden(wanted.length === 1 ? wanted[0] : wanted);
   const identity = await resolveIdentity(PEOPLE);
-  if (!identity) return unauthenticated();
+  if (!identity) return noIdentity();
   // Nothing above the restaurant is ever open to a device (R8).
   if (identity.kind !== "session") return forbidden(wanted.length === 1 ? wanted[0] : wanted);
 
@@ -287,10 +305,14 @@ async function authorizeAbove(
   };
 }
 
-async function authorizeSelf(): Promise<AccountContext | Response> {
+async function authorizeSelf(duringTwoFactorSetup: boolean): Promise<AccountContext | Response> {
   if (mcpCaller()) return forbidden();
-  const identity = await resolveIdentity(PEOPLE);
-  if (!identity) return unauthenticated();
+  let identity = await resolveIdentity(PEOPLE);
+  if (!identity && duringTwoFactorSetup && (await twoFactorSetupDue())) {
+    const session = await checkSession();
+    if (session.state !== "none") identity = { kind: "session", user: session.user };
+  }
+  if (!identity) return noIdentity();
   // Account changes are never open to a device (R8).
   if (identity.kind !== "session") return forbidden();
   const permissions: ReadonlySet<Permission> = accountPermissions(identity.user);
@@ -304,7 +326,10 @@ async function authorizeSelf(): Promise<AccountContext | Response> {
 
 // ── The helper ────────────────────────────────────────────────────
 
-export function authorize(permission: "self"): Promise<AccountContext | Response>;
+export function authorize(
+  permission: "self",
+  options?: { duringTwoFactorSetup?: boolean },
+): Promise<AccountContext | Response>;
 export function authorize(
   permission: OneOrMany<RestaurantPermission>,
   options: { api: true },
@@ -318,9 +343,9 @@ export function authorize(
 ): Promise<PlatformContext | Response>;
 export async function authorize(
   permission: "self" | OneOrMany<Permission>,
-  options: { api?: boolean } = {},
+  options: { api?: boolean; duringTwoFactorSetup?: boolean } = {},
 ): Promise<RestaurantContext | ApiContext | PlatformContext | AccountContext | Response> {
-  if (permission === "self") return authorizeSelf();
+  if (permission === "self") return authorizeSelf(options.duringTwoFactorSetup === true);
 
   const wanted = asList(permission);
   if (wanted.length === 0) return forbidden();

@@ -236,6 +236,10 @@ export const ACTIONS = {
   "account.email_change.confirmed": a("access", "Anmelde-Adresse geändert"),
   "account.email_change.cancelled": a("access", "Änderung der Anmelde-Adresse abgebrochen"),
   "account.email_change.objected": a("access", "Änderung der Anmelde-Adresse abgelehnt, Konto gesichert"),
+  "account.two_factor.enabled": a("access", "Zwei-Faktor-Anmeldung eingeschaltet"),
+  "account.two_factor.disabled": a("access", "Zwei-Faktor-Anmeldung ausgeschaltet"),
+  "account.two_factor.backup_codes_renewed": a("access", "Neue Ersatzcodes für die Anmeldung erstellt"),
+  "organisation.two_factor_rule.changed": a("access", "Zwei-Faktor-Pflicht der Organisation geändert"),
   "access.entered": a("access", "Restaurant geöffnet"),
   "access.left": a("access", "Restaurant verlassen"),
 
@@ -257,6 +261,7 @@ export const ACTIONS = {
   "platform.user.updated": a("platform", "Nutzer geändert"),
   "platform.user.deleted": a("platform", "Nutzer gelöscht"),
   "platform.user.password_set": a("platform", "Passwort eines Nutzers gesetzt"),
+  "platform.user.two_factor_reset": a("platform", "Zwei-Faktor-Anmeldung eines Nutzers zurückgesetzt"),
   "platform.user.reset_sent": a("platform", "Link zum Zurücksetzen gesendet"),
   "platform.user.invite_resent": a("platform", "Einladung erneut gesendet"),
   "platform.membership.added": a("platform", "Nutzer einem Restaurant zugeordnet", "team"),

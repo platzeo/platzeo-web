@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { AddRestaurant } from "@/components/platform/overview/add-restaurant";
 import { mayAddRestaurant } from "@/lib/organisation/landing";
+import { signInPath } from "@/lib/permissions/identity";
 import { loadAccessOverview } from "@/lib/permissions/overview";
 
 /**
@@ -10,7 +11,7 @@ import { loadAccessOverview } from "@/lib/permissions/overview";
  */
 export default async function AddRestaurantPage() {
   const access = await loadAccessOverview();
-  if (!access) redirect("/login");
+  if (!access) redirect(await signInPath());
   if (!mayAddRestaurant(access)) {
     redirect(access.accountPermissions.includes("platform.restaurants.create") ? "/platform/restaurants/new" : "/platform/overview");
   }

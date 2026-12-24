@@ -1,5 +1,6 @@
 import type { NotificationSettings } from "@/lib/events/mail/kinds";
 import { notifyIfSetupWrite } from "@/lib/organisation/setup-events";
+import { followSetupDemand } from "@/lib/two-factor/client";
 import type {
   AdminReservation,
   AdminRestaurant,
@@ -21,6 +22,7 @@ import type {
   LoyaltyResponse,
   OrganisationListItem,
   OwnAccount,
+  OwnTwoFactor,
   PublicReservation,
   ReservationWithGuest,
   ResourceBookingListItem,
@@ -90,6 +92,7 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
   });
   if (!res.ok) {
     const body = await parseErrorBody(res);
+    followSetupDemand(body.code);
     throw new ApiError(res.status, body.error || res.statusText, body);
   }
   const data = (await res.json()) as T;
@@ -449,6 +452,30 @@ export const api = {
       request<{ success: true }>("/api/platform/settings/password", {
         method: "POST",
         body: JSON.stringify({ currentPassword, newPassword }),
+      }),
+    twoFactor: () => request<OwnTwoFactor>("/api/platform/settings/two-factor"),
+    beginTwoFactor: (data: { currentPassword: string } | { mailCode: string }) =>
+      request<{ key: string; uri: string }>("/api/platform/settings/two-factor", {
+        method: "POST",
+        body: JSON.stringify(data),
+      }),
+    // The code of "Code per E-Mail" on the login page.
+    sendLoginCode: (email: string) =>
+      request<{ ok: true }>("/api/auth/login-code", { method: "POST", body: JSON.stringify({ email }) }),
+    confirmTwoFactor: (code: string) =>
+      request<{ backupCodes: string[] }>("/api/platform/settings/two-factor", {
+        method: "PUT",
+        body: JSON.stringify({ code }),
+      }),
+    removeTwoFactor: (data: { code: string; currentPassword?: string }) =>
+      request<{ success: true }>("/api/platform/settings/two-factor", {
+        method: "DELETE",
+        body: JSON.stringify(data),
+      }),
+    renewBackupCodes: (data: { code: string; currentPassword?: string }) =>
+      request<{ backupCodes: string[] }>("/api/platform/settings/two-factor/backup-codes", {
+        method: "POST",
+        body: JSON.stringify(data),
       }),
   },
   platform: {

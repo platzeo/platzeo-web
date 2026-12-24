@@ -166,8 +166,9 @@ function InvitePageInner() {
       setLoginHref(href);
       setSuccess(true);
       // Straight in with the ticket; only if that fails, the login form.
-      if (await signInWithTicket(data.ticket)) {
-        goToStartPage();
+      const next = await signInWithTicket(data.ticket);
+      if (next) {
+        goToStartPage(next);
         return;
       }
       setTimeout(() => {

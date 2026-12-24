@@ -338,8 +338,9 @@ export function SignupForm({ planId, google }: { planId: PlanId | null; google: 
 
       done.current = true;
       writeDraft(null);
-      if (await signInWithTicket(data.ticket)) {
-        goToStartPage();
+      const next = await signInWithTicket(data.ticket);
+      if (next) {
+        goToStartPage(next);
         return;
       }
       // The account exists; only the automatic sign-in failed.
@@ -397,7 +398,7 @@ export function SignupForm({ planId, google }: { planId: PlanId | null; google: 
 
           {google && !identity && (
             <>
-              <GoogleButton callbackUrl="/login" />
+              <GoogleButton />
               <OrDivider />
             </>
           )}

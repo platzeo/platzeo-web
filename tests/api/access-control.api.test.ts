@@ -105,10 +105,12 @@ describe("with a restaurant account", () => {
     expect(res.json<{ slug: string }>().slug).toBe(home.restaurant.slug);
   });
 
-  // The one platform route every staff account may read: its own profile.
+  // What every staff account may read below /api/platform: its own profile
+  // and its own two-factor login.
   const OWN_ACCOUNT = "GET /api/platform/settings";
+  const OWN_TWO_FACTOR = "GET /api/platform/settings/two-factor";
 
-  it.for(platformCalls.filter((c) => c.method === "GET" && c.label !== OWN_ACCOUNT))(
+  it.for(platformCalls.filter((c) => c.method === "GET" && c.label !== OWN_ACCOUNT && c.label !== OWN_TWO_FACTOR))(
     "$label answers 403 to a restaurant owner",
     async ({ label, path }, ctx) => {
       const res = await request(path, { jar: ownerJar });

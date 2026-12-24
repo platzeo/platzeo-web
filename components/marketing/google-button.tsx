@@ -2,13 +2,16 @@
 
 import { useState } from "react";
 import { signIn } from "next-auth/react";
+import { safeClientCallback } from "@/lib/sign-in-client";
 
 /**
  * "Mit Google fortfahren". Shown only when the server has a Google client
  * (lib/google-signup.ts). A known address signs in; an unknown one comes
- * back to /signup with name and address filled in.
+ * back to /signup with name and address filled in. `target` is where to go
+ * afterwards as the address of the page names it, judged like after every
+ * other way to sign in; without a usable one /login picks the start page.
  */
-export function GoogleButton({ callbackUrl = "/login" }: { callbackUrl?: string }) {
+export function GoogleButton({ target = null }: { target?: string | null }) {
   const [busy, setBusy] = useState(false);
   return (
     <button
@@ -16,7 +19,7 @@ export function GoogleButton({ callbackUrl = "/login" }: { callbackUrl?: string 
       disabled={busy}
       onClick={() => {
         setBusy(true);
-        void signIn("google", { callbackUrl });
+        void signIn("google", { callbackUrl: safeClientCallback(target) ?? "/login" });
       }}
       className="flex min-h-12 w-full cursor-pointer items-center justify-center gap-3 rounded-md border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-lowest)] px-5 text-base font-medium text-[var(--color-on-surface)] transition-colors hover:bg-[var(--color-surface-container-low)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)] disabled:cursor-not-allowed disabled:opacity-50"
     >

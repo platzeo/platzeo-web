@@ -3,6 +3,7 @@
  * billing page. No server imports: client components use this file.
  */
 import { formatEur } from "@/lib/billing/plans";
+import { followSetupDemand } from "@/lib/two-factor/client";
 import type { GateClosedReason } from "@/lib/billing/gate";
 import type { ChurnKind, NextDateKind, PlatformOrganisation } from "@/lib/platform/overview";
 
@@ -214,6 +215,7 @@ export async function platformRequest<T>(
   }
   const body: unknown = await res.json().catch(() => null);
   if (res.ok) return body as T;
+  if (body && typeof body === "object") followSetupDemand((body as { code?: unknown }).code);
   const message =
     body && typeof body === "object" && typeof (body as { error?: unknown }).error === "string"
       ? (body as { error: string }).error
