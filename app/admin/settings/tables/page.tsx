@@ -3,10 +3,11 @@
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Plus, Pencil, Armchair, Trash2, ChevronLeft, LayoutGrid, Map } from "lucide-react";
+import { CopyPlus, Plus, Pencil, Armchair, Trash2, ChevronLeft, LayoutGrid, Map } from "lucide-react";
 import { AdminHeader } from "@/components/admin/header";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
+import { SeveralTablesModal } from "@/components/admin/several-tables-modal";
 import { TableModal } from "@/components/admin/table-modal";
 import { AreaManagement } from "@/components/admin/area-management";
 import { TagManagement } from "@/components/admin/tag-management";
@@ -50,6 +51,7 @@ function TableEditor() {
     tags.map((t) => [t.id, t.name]),
   );
 
+  const [several, setSeveral] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>("floorplan");
   const [selectedArea, setSelectedArea] = useState<string>("all");
 
@@ -110,6 +112,18 @@ function TableEditor() {
                 <span className="hidden sm:inline">Liste</span>
               </button>
             </div>
+            {canManage && (
+              <Button
+                size="sm"
+                variant="secondary"
+                aria-label="Mehrere Tische anlegen"
+                className="h-9 sm:pointer-fine:h-8 pointer-coarse:h-11 pointer-coarse:min-w-11 whitespace-nowrap"
+                onClick={() => setSeveral(true)}
+              >
+                <CopyPlus className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Mehrere</span>
+              </Button>
+            )}
             {canManage && (
               <Button size="sm" variant="primary" className="h-9 sm:pointer-fine:h-8 pointer-coarse:h-11 whitespace-nowrap" onClick={() => openTableForm()}>
                 <Plus className="w-3.5 h-3.5" />
@@ -280,6 +294,7 @@ function TableEditor() {
       </main>
       )}
 
+      {several && <SeveralTablesModal onClose={() => setSeveral(false)} />}
       <TableModal
         open={modal.type === "table-form"}
         onClose={closeModal}
