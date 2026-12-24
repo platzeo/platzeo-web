@@ -319,6 +319,7 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
   ...p("GET", `${A}/connections/channels`, "webhooks.read"),
   ...p("POST", `${A}/connections/channels`, "webhooks.manage"),
   ...p(["PATCH", "DELETE"], `${A}/connections/channels/[id]`, "webhooks.manage"),
+  ...p(["POST", "PUT", "DELETE"], `${A}/connections/services/[kind]`, "webhooks.manage"),
   ...p("GET", `${A}/connected-apps`, "integrations.oauth.authorize"),
   ...p("DELETE", `${A}/connected-apps/[id]`, "integrations.oauth.authorize"),
 
