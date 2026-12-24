@@ -286,10 +286,16 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
   ...p("GET", `${A}/webhooks/[id]`, "webhooks.read"),
   ...p(["PATCH", "DELETE"], `${A}/webhooks/[id]`, "webhooks.manage"),
   ...p("GET", `${A}/webhooks/[id]/deliveries`, "webhooks.read"),
+  ...p("POST", `${A}/webhooks/[id]/deliveries/[deliveryId]/resend`, "webhooks.manage"),
   ...p("POST", `${A}/webhooks/[id]/rotate-secret`, "webhooks.manage"),
   ...p("POST", `${A}/webhooks/[id]/test`, "webhooks.manage"),
   ...p("GET", `${A}/webhooks/events`, "webhooks.read"),
   // OAuth grants of the restaurant ("Verbundene Anwendungen").
+  ...p("GET", `${A}/connections`, ["reservations.read", "webhooks.read", "apikeys.read", "integrations.oauth.authorize", "settings.booking_page"]),
+  ...p(["GET", "PUT", "POST", "DELETE"], `${A}/connections/calendar`, "reservations.read"),
+  ...p("GET", `${A}/connections/channels`, "webhooks.read"),
+  ...p("POST", `${A}/connections/channels`, "webhooks.manage"),
+  ...p(["PATCH", "DELETE"], `${A}/connections/channels/[id]`, "webhooks.manage"),
   ...p("GET", `${A}/connected-apps`, "integrations.oauth.authorize"),
   ...p("DELETE", `${A}/connected-apps/[id]`, "integrations.oauth.authorize"),
 
@@ -385,6 +391,16 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
   ...other("POST", `${B}/webhook`, "public"),
 
   // ── /api/v1 (API keys and OAuth tokens) ─────────────────────────
+  ...p("GET", `${V}/reservations`, "api.reservations.read").map((e) => ({ ...e, api: true })),
+  ...p("POST", `${V}/reservations`, "api.reservations.write").map((e) => ({ ...e, api: true })),
+  ...p("GET", `${V}/reservations/[id]`, "api.reservations.read").map((e) => ({ ...e, api: true })),
+  ...p("PATCH", `${V}/reservations/[id]`, "api.reservations.write").map((e) => ({ ...e, api: true })),
+  ...p("POST", `${V}/reservations/[id]/cancel`, "api.reservations.write").map((e) => ({ ...e, api: true })),
+  ...p("GET", `${V}/guests`, "api.guests.read").map((e) => ({ ...e, api: true })),
+  ...p("GET", `${V}/guests/[id]`, "api.guests.read").map((e) => ({ ...e, api: true })),
+  ...p(["GET", "POST"], `${V}/webhooks`, "api.webhooks.manage").map((e) => ({ ...e, api: true })),
+  ...p("DELETE", `${V}/webhooks/[id]`, "api.webhooks.manage").map((e) => ({ ...e, api: true })),
+  ...other("GET", `${V}/openapi.json`, "public"),
   ...p("GET", `${V}/restaurants`, "api.restaurants.read").map((e) => ({ ...e, api: true })),
   ...p("GET", `${V}/restaurant/[slug]/info`, "api.restaurants.read").map((e) => ({ ...e, api: true })),
   ...p("GET", `${V}/restaurant/[slug]/availability`, "api.availability.read").map((e) => ({

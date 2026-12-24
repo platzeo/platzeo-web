@@ -20,6 +20,7 @@ import {
   seatUsage,
   slugTaken,
 } from "../_lib/shared";
+import { dispatchSignup } from "@/lib/webhooks";
 
 export async function GET(
   _request: NextRequest,
@@ -205,6 +206,7 @@ export async function DELETE(
     return apiError("EVENT_HAS_SIGNUPS", { signups: result.refused.signups, persons: result.refused.persons });
   }
   const { deleted, guests, guestsNotified, gone } = result;
+  for (const guest of guests) dispatchSignup(ctx.restaurantId, deleted, guest, { ...guest, status: "cancelled" });
   const persons = guests.reduce((sum, g) => sum + g.partySize, 0);
 
   await recordEvent(ctx, {

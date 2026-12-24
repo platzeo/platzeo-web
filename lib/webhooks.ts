@@ -4,20 +4,28 @@ import http from "http";
 import https from "https";
 import { isIP } from "net";
 import { db } from "@/lib/db";
-import { guests, tables, webhooks, webhookDeliveries, webhookOutbox } from "@/lib/db/schema";
-import { and, eq, inArray, lt, ne, sql } from "drizzle-orm";
+import { apiKeys, guests, tables, webhooks, webhookDeliveries, webhookOutbox } from "@/lib/db/schema";
+import { and, desc, eq, getTableColumns, inArray, lt, lte, ne, or, sql } from "drizzle-orm";
+import { openAddress } from "@/lib/integrations/channel-address";
+import { isChannelKind } from "@/lib/integrations/channels";
+import { sampleTeamMessage, teamMessageBody, telegramChatOf } from "@/lib/integrations/team-messages";
+import { telegramBot, telegramSendUrl } from "@/lib/integrations/telegram";
 import { isAddressAllowed, isPublicHttpUrl } from "@/lib/security";
 import {
+  STATUS_EVENTS,
   WEBHOOK_PAYLOAD_VERSION,
   orderWebhookEvents,
+  permissionForEvent,
   reservationTableIds,
   sampleWebhookData,
   testEventFor,
   webhookData,
   webhookEnvelope,
+  withoutGuestDetails,
   type QueuedWebhookEvent,
   type WebhookData,
   type WebhookEvent,
+  type WebhookGuest,
 } from "@/lib/webhook-payloads";
 
 // The event names, their labels and the payload of every event are in
@@ -279,6 +287,12 @@ const BATCH = 10;
 /** A drain stops claiming after this time; the next one goes on. */
 const DRAIN_BUDGET_MS = 45_000;
 
+/**
+ * Has the API key ended that set the webhook up (lib/api-v1-webhooks.ts)?
+ * Goes with a left join on `api_keys`.
+ */
+export const webhookKeyEnded = sql<boolean>`(${webhooks.apiKeyId} IS NOT NULL AND (${apiKeys.revokedAt} IS NOT NULL OR coalesce(${apiKeys.expiresAt} <= now(), false)))`;
+
 function allowedAttempts(hook: WebhookRow): number {
   if (!hook.retryEnabled) return 1;
   return Math.min(WEBHOOK_MAX_ATTEMPTS, Math.max(1, hook.maxRetries + 1));
@@ -327,7 +341,15 @@ async function sendSigned(
   const timestamp = Math.floor(Date.now() / 1000);
   const signature = signPayload(hook.secret, timestamp, request.body);
 
-  const headers: Record<string, string> = {
+  // A team channel gets the message as the service wants it, without our
+  // headers; the address of the Telegram bot holds its token and is never stored.
+  const channel = hook.kind !== "webhook";
+  const bot = hook.kind === "telegram" ? telegramBot() : null;
+  const url = bot ? telegramSendUrl(bot) : channel ? openAddress(hook.url, hook.id) : hook.url;
+
+  const headers: Record<string, string> = channel
+    ? { "Content-Type": "application/json", "User-Agent": "platzeo/1.0" }
+    : {
     "Content-Type": hook.contentType || "application/json",
     "User-Agent": "platzeo-Webhooks/1.0",
     "X-platzeo-Event": request.event,
@@ -351,14 +373,16 @@ async function sendSigned(
   // created can point somewhere else by now, and signed requests must never
   // reach internal networks or cloud metadata.
   try {
-    const res = await safeRequest(hook.url, {
+    if (!url) throw new Error("channel_address_unreadable");
+    const res = await safeRequest(url, {
       method: hook.method || "POST",
       headers,
       body: request.body,
       timeoutMs: hook.timeoutMs || 10000,
     });
     statusCode = res.status;
-    responseText = res.text.slice(0, 2000);
+    // What a chat service answers describes the chat, with names of people.
+    responseText = channel ? null : res.text.slice(0, 2000);
     success = res.status >= 200 && res.status < 300;
     if (!success) errorMsg = `HTTP ${res.status}`;
   } catch (err: unknown) {
@@ -407,6 +431,8 @@ async function attemptDelivery(
   delivery: Delivery,
   now: Date,
   queued = true,
+  /** Sent again by hand: the event has been counted with its first outcome. */
+  again?: { arrivedBefore: boolean },
 ): Promise<Outcome> {
   const result = await sendSigned(hook, {
     deliveryId: delivery.id,
@@ -420,6 +446,9 @@ async function attemptDelivery(
   let logged = result.errorMsg;
   if (result.success) {
     outcome = "delivered";
+  } else if (again) {
+    outcome = "failed";
+    logged = `${result.errorMsg}; sent again by hand`;
   } else if (!queued) {
     outcome = "failed";
     logged = `${result.errorMsg}; no retry (the delivery could not be queued)`;
@@ -457,8 +486,16 @@ async function attemptDelivery(
         // The counters count events, not attempts: one for the outcome a
         // delivery ends with. An attempt that will be repeated counts
         // nothing yet; a test never counts (deliverTest).
-        successCount: outcome === "delivered" ? sql`${webhooks.successCount} + 1` : webhooks.successCount,
-        failureCount: outcome === "failed" ? sql`${webhooks.failureCount} + 1` : webhooks.failureCount,
+        // Sent again by hand and arrived after all: failed becomes delivered.
+        successCount:
+          outcome === "delivered" && !again?.arrivedBefore ? sql`${webhooks.successCount} + 1` : webhooks.successCount,
+        failureCount: again
+          ? outcome === "delivered" && !again.arrivedBefore
+            ? sql`greatest(${webhooks.failureCount} - 1, 0)`
+            : webhooks.failureCount
+          : outcome === "failed"
+            ? sql`${webhooks.failureCount} + 1`
+            : webhooks.failureCount,
         updatedAt: new Date(),
       })
       .where(eq(webhooks.id, hook.id));
@@ -549,6 +586,67 @@ export function dispatchWebhook(opts: DispatchOptions): void {
   batch.push({ event: opts.event, data: opts.data });
 }
 
+/**
+ * The events of a changed reservation: the one of its new status, or
+ * `reservation.updated` for everything else (`orderWebhookEvents` drops the
+ * second when there is a first).
+ */
+export function dispatchReservationChange(
+  before: { status: string },
+  after: { restaurantId: string; status: string } & Record<string, unknown>,
+): void {
+  const { restaurantId } = after;
+  dispatchWebhook({ restaurantId, event: "reservation.updated", data: { reservation: after } });
+  const event = before.status === after.status ? undefined : STATUS_EVENTS[after.status];
+  if (event) dispatchWebhook({ restaurantId, event, data: { reservation: after } });
+}
+
+type BookedRow = { status: string; partySize: number; notes?: string | null };
+
+/** What happened to a sign-up or an activity booking, or null when nothing a receiver sees. */
+function bookedEvent(before: BookedRow | null, after: BookedRow): "created" | "updated" | "cancelled" | null {
+  if (!before) return "created";
+  if (after.status === "cancelled" && before.status !== "cancelled") return "cancelled";
+  const same =
+    before.status === after.status && before.partySize === after.partySize && (before.notes ?? "") === (after.notes ?? "");
+  return same ? null : "updated";
+}
+
+/**
+ * The event of a sign-up for a restaurant event. `before` is null for a new
+ * one; a deleted one is handed over as cancelled.
+ */
+export function dispatchSignup(
+  restaurantId: string,
+  event: Record<string, unknown>,
+  before: BookedRow | null,
+  after: BookedRow & Record<string, unknown>,
+  by: "guest" | "restaurant" = "restaurant",
+): void {
+  const what = bookedEvent(before, after);
+  if (!what) return;
+  const source = by === "guest" ? "guest_self_service" : "restaurant";
+  dispatchWebhook({ restaurantId, event: `event_signup.${what}`, data: { signup: after, event, source } });
+}
+
+/** The same for a booking of an activity. */
+export function dispatchActivityBooking(
+  restaurantId: string,
+  of: { resource: Record<string, unknown> | null | undefined; guest: Record<string, unknown> | null | undefined },
+  before: BookedRow | null,
+  after: BookedRow & Record<string, unknown>,
+  by: "guest" | "restaurant" = "restaurant",
+): void {
+  const what = bookedEvent(before, after);
+  if (!what) return;
+  const source = by === "guest" ? "guest_self_service" : "restaurant";
+  dispatchWebhook({
+    restaurantId,
+    event: `resource_booking.${what}`,
+    data: { booking: after, resource: of.resource, guest: of.guest, source },
+  });
+}
+
 /** Events dispatched in the current tick, by restaurant. */
 const pendingBatches = new Map<string, QueuedWebhookEvent[]>();
 
@@ -600,11 +698,20 @@ async function runDispatch(restaurantId: string, batch: readonly QueuedWebhookEv
   if (events.length === 0) return;
 
   const hooks = await db
-    .select()
+    .select({ ...getTableColumns(webhooks), keyScopes: apiKeys.scopes })
     .from(webhooks)
-    .where(and(eq(webhooks.restaurantId, restaurantId), eq(webhooks.active, true)));
+    .leftJoin(apiKeys, eq(apiKeys.id, webhooks.apiKeyId))
+    .where(and(eq(webhooks.restaurantId, restaurantId), eq(webhooks.active, true), eq(webhooks.kind, "webhook"), sql`NOT ${webhookKeyEnded}`));
   const listening = hooks
-    .map((hook) => ({ hook, events: events.filter(({ event }) => (hook.events ?? []).includes(event)) }))
+    .map(({ keyScopes, ...hook }) => {
+      // The webhook of an API key says no more than the key may read.
+      const may = (permission: string) => hook.apiKeyId === null || (keyScopes ?? []).includes(permission);
+      return {
+        hook,
+        details: may("api.guests.read"),
+        events: events.filter(({ event }) => (hook.events ?? []).includes(event) && may(permissionForEvent(event))),
+      };
+    })
     .filter((entry) => entry.events.length > 0);
   if (listening.length === 0) return;
 
@@ -612,7 +719,7 @@ async function runDispatch(restaurantId: string, batch: readonly QueuedWebhookEv
   const now = new Date();
 
   await Promise.all(
-    listening.map(async ({ hook, events: mine }) => {
+    listening.map(async ({ hook, details, events: mine }) => {
       // Every delivery of this webhook is written first, already claimed (one
       // attempt, a lease that covers the requests in front of it), so nobody
       // else takes a row while its turn has not come.
@@ -620,16 +727,15 @@ async function runDispatch(restaurantId: string, batch: readonly QueuedWebhookEv
         const reservation = data.reservation as Row | undefined;
         const guestId = reservation && typeof reservation.guestId === "string" ? reservation.guestId : null;
         const id = randomUUID();
-        const body = buildBody(
-          hook,
-          id,
-          event,
-          webhookData(event, data, {
-            guest: guestId ? (lookups.guests.get(guestId) ?? null) : null,
-            tableNames: lookups.tableNames,
-          }),
-          now,
-        );
+        const full = webhookData(event, data, {
+          guest: guestId ? (lookups.guests.get(guestId) ?? null) : null,
+          tableNames: lookups.tableNames,
+        });
+        const seen =
+          details || !("reservation" in full)
+            ? full
+            : { ...full, ...withoutGuestDetails({ reservation: full.reservation, guest: full.guest as WebhookGuest | null }) };
+        const body = buildBody(hook, id, event, seen, now);
         const lease = new Date(now.getTime() + LEASE_SECONDS * 1000 + index * (hook.timeoutMs || 10000));
         return { id, event, body, lease };
       });
@@ -661,6 +767,91 @@ async function runDispatch(restaurantId: string, batch: readonly QueuedWebhookEv
   );
 }
 
+// ─── Send again ──────────────────────────────────────────────────────
+
+/**
+ * Sends a delivery of the log once more, now, and waits for the answer. The
+ * same id and the same body, so a receiver that did get it the first time
+ * can tell. While retries are still due this takes the place of the next
+ * one; otherwise it is a single attempt that starts no new retries.
+ *
+ * "unsendable": the log has no whole body (it keeps the first 8000
+ * characters), or it was a test, which has a button of its own. "running":
+ * an attempt is under way right now; its outcome is in the log in a moment.
+ */
+export async function resendDelivery(
+  hook: WebhookRow,
+  logged: typeof webhookDeliveries.$inferSelect,
+): Promise<
+  | { success: boolean; statusCode: number | null; error: string | null; durationMs: number }
+  | "unsendable"
+  | "running"
+> {
+  if (logged.test || !logged.deliveryId || !logged.requestBody) return "unsendable";
+  try {
+    JSON.parse(logged.requestBody);
+  } catch {
+    return "unsendable";
+  }
+  const id = logged.deliveryId;
+  const now = new Date();
+
+  // An attempt is counted when it starts and is in the log when it is over.
+  // One that is not there yet runs until its lease ends.
+  const [waiting] = await db
+    .update(webhookOutbox)
+    .set({
+      attempts: sql`${webhookOutbox.attempts} + 1`,
+      nextAttemptAt: new Date(now.getTime() + LEASE_SECONDS * 1000),
+    })
+    .where(
+      and(
+        eq(webhookOutbox.id, id),
+        eq(webhookOutbox.status, "pending"),
+        or(
+          lte(webhookOutbox.nextAttemptAt, now),
+          sql`EXISTS (
+            SELECT 1 FROM webhook_deliveries AS logged
+            WHERE logged.delivery_id = ${webhookOutbox.id} AND logged.attempt = ${webhookOutbox.attempts}
+          )`,
+        ),
+      ),
+    )
+    .returning();
+  if (!waiting) {
+    const [row] = await db.select({ status: webhookOutbox.status }).from(webhookOutbox).where(eq(webhookOutbox.id, id)).limit(1);
+    if (row?.status === "pending") return "running";
+  }
+  const [log] = await db
+    .select({
+      attempts: sql<number>`max(${webhookDeliveries.attempt})::int`,
+      arrived: sql<boolean>`bool_or(${webhookDeliveries.success})`,
+    })
+    .from(webhookDeliveries)
+    .where(eq(webhookDeliveries.deliveryId, id));
+
+  if (waiting) {
+    await attemptDelivery(hook, { id, event: waiting.event, body: waiting.body ?? logged.requestBody, attempts: waiting.attempts }, now);
+    // The next message about the same reservation may have waited for this one.
+    scheduleWebhookDrain(0);
+  } else {
+    await attemptDelivery(
+      hook,
+      { id, event: logged.event, body: logged.requestBody, attempts: log.attempts + 1 },
+      now,
+      false,
+      { arrivedBefore: log.arrived },
+    );
+  }
+  const [latest] = await db
+    .select()
+    .from(webhookDeliveries)
+    .where(eq(webhookDeliveries.deliveryId, id))
+    .orderBy(desc(webhookDeliveries.createdAt))
+    .limit(1);
+  return { success: latest.success, statusCode: latest.statusCode, error: latest.error, durationMs: latest.durationMs ?? 0 };
+}
+
 // ─── Drain ───────────────────────────────────────────────────────────
 
 export type WebhookDrainReport = {
@@ -671,18 +862,34 @@ export type WebhookDrainReport = {
   cancelled: number;
 };
 
+/** One webhook takes more than this many places of a batch only when they would stay empty. */
+const PLACES_PER_WEBHOOK = 2;
+
+/** No earlier row about the same subject is still open. Goes with `webhook_outbox AS o`. */
+const itsTurn = sql`(o.subject IS NULL OR NOT EXISTS (
+  SELECT 1 FROM webhook_outbox AS earlier
+  WHERE earlier.webhook_id = o.webhook_id AND earlier.subject = o.subject AND earlier.status = 'pending'
+    AND (earlier.created_at, earlier.id) < (o.created_at, o.id)
+))`;
+
 async function claim(now: Date): Promise<string[]> {
+  const at = sql`${now.toISOString()}::timestamptz`;
   const result = await db.execute(sql`
-    UPDATE webhook_outbox
-    SET attempts = attempts + 1,
-        next_attempt_at = ${now.toISOString()}::timestamptz + make_interval(secs => ${LEASE_SECONDS})
-    WHERE id IN (
-      SELECT id FROM webhook_outbox
-      WHERE status = 'pending' AND next_attempt_at <= ${now.toISOString()}::timestamptz
-      ORDER BY next_attempt_at
+    WITH due AS (
+      SELECT o.id, row_number() OVER (PARTITION BY o.webhook_id ORDER BY o.next_attempt_at, o.created_at) AS place
+      FROM webhook_outbox AS o
+      WHERE o.status = 'pending' AND o.next_attempt_at <= ${at} AND ${itsTurn}
+    ), taken AS (
+      SELECT o.id
+      FROM webhook_outbox AS o JOIN due ON due.id = o.id
+      WHERE o.status = 'pending' AND o.next_attempt_at <= ${at}
+      ORDER BY due.place > ${PLACES_PER_WEBHOOK}, o.next_attempt_at
       LIMIT ${BATCH}
-      FOR UPDATE SKIP LOCKED
+      FOR UPDATE OF o SKIP LOCKED
     )
+    UPDATE webhook_outbox
+    SET attempts = attempts + 1, next_attempt_at = ${at} + make_interval(secs => ${LEASE_SECONDS})
+    WHERE id IN (SELECT id FROM taken)
     RETURNING id
   `);
   return (result as unknown as { id: string }[]).map((r) => r.id);
@@ -703,15 +910,16 @@ export async function drainWebhookOutbox(options: { now?: Date } = {}): Promise<
       report.rows += ids.length;
 
       const claimed = await db
-        .select({ row: webhookOutbox, hook: webhooks })
+        .select({ row: webhookOutbox, hook: webhooks, keyEnded: webhookKeyEnded })
         .from(webhookOutbox)
         .innerJoin(webhooks, eq(webhooks.id, webhookOutbox.webhookId))
+        .leftJoin(apiKeys, eq(apiKeys.id, webhooks.apiKeyId))
         .where(inArray(webhookOutbox.id, ids));
 
       // In parallel: a batch then takes as long as its slowest request, well
       // inside the lease.
       await Promise.all(
-        claimed.map(async ({ row, hook }) => {
+        claimed.map(async ({ row, hook, keyEnded }) => {
           const delivery: Delivery = {
             id: row.id,
             event: row.event,
@@ -721,6 +929,9 @@ export async function drainWebhookOutbox(options: { now?: Date } = {}): Promise<
           try {
             if (!hook.active) {
               await endUnsent(hook, delivery, "cancelled", "the webhook is switched off");
+              report.cancelled += 1;
+            } else if (keyEnded) {
+              await endUnsent(hook, delivery, "cancelled", "the API key of this webhook has ended");
               report.cancelled += 1;
             } else if (now.getTime() - row.createdAt.getTime() > WEBHOOK_MAX_AGE_MS) {
               await endUnsent(hook, delivery, "failed", "gave up, the event is older than 48 hours");
@@ -735,7 +946,9 @@ export async function drainWebhookOutbox(options: { now?: Date } = {}): Promise<
         }),
       );
 
-      if (ids.length < BATCH || Date.now() - started > DRAIN_BUDGET_MS) break;
+      // Until nothing is due: what has just been sent may have been in the
+      // way of the next message about the same reservation.
+      if (Date.now() - started > DRAIN_BUDGET_MS) break;
     }
   } catch (err) {
     console.error("[webhooks] drain failed:", err);
@@ -751,7 +964,7 @@ const globalForWebhooks = globalThis as unknown as {
   __platzeoWebhookDrain?: { timer: ReturnType<typeof setTimeout> | null; due: number };
 };
 
-function scheduleWebhookDrain(delayMs: number): void {
+export function scheduleWebhookDrain(delayMs: number): void {
   // Inside a test runner the tests call the drain themselves.
   if (process.env.VITEST) return;
   const state = (globalForWebhooks.__platzeoWebhookDrain ??= { timer: null, due: Infinity });
@@ -766,11 +979,11 @@ function scheduleWebhookDrain(delayMs: number): void {
       .then(async () => {
         // Other deliveries may be waiting for a later time.
         const [next] = await db
-          .select({
-            at: sql<string | null>`floor(extract(epoch FROM min(${webhookOutbox.nextAttemptAt})) * 1000)`,
-          })
-          .from(webhookOutbox)
-          .where(eq(webhookOutbox.status, "pending"));
+          .execute<{ at: string | null }>(sql`
+            SELECT floor(extract(epoch FROM min(o.next_attempt_at)) * 1000) AS at
+            FROM webhook_outbox AS o
+            WHERE o.status = 'pending' AND ${itsTurn}
+          `);
         if (next?.at) scheduleWebhookDrain(Number(next.at) - Date.now());
       })
       .catch((err) => console.error("[webhooks] scheduled drain failed:", err));
@@ -830,11 +1043,14 @@ export async function deliverTest(
   responseBody: string | null;
   error: string | null;
   durationMs: number;
-  event: WebhookEvent;
+  event: string;
 }> {
-  const event = named ?? testEventFor(hook.events ?? []);
+  const channel = isChannelKind(hook.kind) ? hook.kind : null;
+  const event = channel ? `team.${hook.events[0]}` : (named ?? testEventFor(hook.events ?? []));
   const deliveryId = randomUUID();
-  const body = buildBody(hook, deliveryId, event, sampleWebhookData(event), new Date(), true);
+  const body = channel
+    ? teamMessageBody(channel, sampleTeamMessage(hook), telegramChatOf(hook.url))
+    : buildBody(hook, deliveryId, event as WebhookEvent, sampleWebhookData(event as WebhookEvent), new Date(), true);
   const result = await sendSigned(hook, { deliveryId, event, body, attempt: 1, test: true });
 
   try {

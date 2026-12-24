@@ -116,6 +116,7 @@ const TARGET_REASONS: Record<string, string> = {
   credentials_in_url: "Die Adresse enthält Benutzername oder Passwort. Zugangsdaten gehören in einen eigenen Header.",
   invalid_url: "Die Adresse ist keine gültige Webadresse.",
   invalid_host: "Die Adresse ist keine gültige Webadresse.",
+  channel_address_unreadable: "Die gespeicherte Adresse ist nicht mehr lesbar. Bitte trennen Sie den Kanal und verbinden Sie ihn neu.",
   blocked: "An diese Adresse wird nichts gesendet.",
 };
 
@@ -135,12 +136,14 @@ const NETWORK_REASONS: [RegExp, string][] = [
 const FOLLOW_UPS: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^gave up after (\d+) attempts?$/, (m) => (m[1] === "1" ? "Nach einem Versuch aufgegeben." : `Nach ${m[1]} Versuchen aufgegeben.`)],
   [/^no retry \(retries are switched off\)$/, () => "Kein weiterer Versuch: Wiederholungen sind für diesen Webhook ausgeschaltet."],
+  [/^sent again by hand$/, () => "Von Hand noch einmal gesendet."],
   [/^no retry \(the delivery could not be queued\)$/, () => "Kein weiterer Versuch: Die Zustellung konnte nicht vorgemerkt werden."],
 ];
 
 /** Why a delivery was ended without a request (after "not sent: "). */
 const UNSENT_REASONS: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^the webhook is switched off$/, () => "Der Webhook war ausgeschaltet, als die Zustellung an der Reihe war."],
+  [/^the API key of this webhook has ended$/, () => "Der API-Schlüssel, mit dem der Webhook angelegt wurde, gilt nicht mehr."],
   [/^gave up, the event is older than (\d+) hours$/, (m) => `Das Ereignis war älter als ${m[1]} Stunden. So alte Ereignisse werden nicht mehr gesendet.`],
 ];
 

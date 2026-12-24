@@ -1,0 +1,30 @@
+{
+  "name": "n8n-nodes-platzeo",
+  "version": "0.1.0",
+  "description": "n8n nodes for platzeo, the reservation system for restaurants",
+  "license": "MIT",
+  "homepage": "https://www.platzeo.de/api-referenz",
+  "keywords": ["n8n-community-node-package", "restaurant", "reservation", "booking", "platzeo"],
+  "author": { "name": "platzeo", "email": "support@platzeo.de" },
+  "repository": { "type": "git", "url": "https://github.com/platzeo/n8n-nodes-platzeo.git" },
+  "scripts": {
+    "build": "n8n-node build",
+    "dev": "n8n-node dev",
+    "lint": "n8n-node lint",
+    "release": "n8n-node release"
+  },
+  "files": ["dist"],
+  "n8n": {
+    "n8nNodesApiVersion": 1,
+    "strict": true,
+    "credentials": ["dist/credentials/PlatzeoApi.credentials.js"],
+    "nodes": ["dist/nodes/Platzeo/Platzeo.node.js", "dist/nodes/PlatzeoTrigger/PlatzeoTrigger.node.js"]
+  },
+  "devDependencies": {
+    "@n8n/node-cli": "1.7.4",
+    "eslint": "9.29.0",
+    "prettier": "3.6.2",
+    "typescript": "5.9.2"
+  },
+  "peerDependencies": { "n8n-workflow": "*" }
+}

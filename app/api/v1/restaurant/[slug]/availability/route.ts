@@ -32,13 +32,13 @@ import {
   v1UnknownParameter,
   v1WholeNumber,
 } from "@/lib/api-v1";
+import { V1_MAX_TIMES } from "@/lib/api-v1-schemas";
 import { loadBookingGate } from "@/lib/billing/gate";
 import { authorize } from "@/lib/permissions/authorize";
 import { HOLDING_STATUSES, notFreeRightNow, rightNow } from "@/lib/table-state";
 
 /** How far ahead the next free slots are looked for. */
 const DAYS_AHEAD = 7;
-const MAX_COUNT = 10;
 const DEFAULT_COUNT = 3;
 const DEFAULT_PARTY_SIZE = 2;
 
@@ -93,7 +93,7 @@ export async function GET(
   const searchParams = request.nextUrl.searchParams;
   const unknown = v1UnknownParameter(searchParams, ["count", "partySize"]);
   if (unknown) return unknown;
-  const wantedCount = v1WholeNumber(searchParams, "count", { min: 1, max: MAX_COUNT });
+  const wantedCount = v1WholeNumber(searchParams, "count", { min: 1, max: V1_MAX_TIMES });
   if (wantedCount instanceof Response) return wantedCount;
   // Read wide, so a party above the restaurant's limit gets its own answer below.
   const wantedParty = v1WholeNumber(searchParams, "partySize", { min: 1, max: 9999 }, restaurant.maxPartySize);

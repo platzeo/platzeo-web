@@ -12,7 +12,8 @@
  *  (b) publishes a realtime event for the admin and the staff app,
  *  (c) queues push notifications, for the few events that notify devices,
  *  (d) queues the mail to the restaurant, for what a guest did online
- *      (lib/events/mail).
+ *      (lib/events/mail), and next to a push the messages to the team's
+ *      channels (lib/integrations/team-messages.ts).
  *
  * Rules it keeps:
  *  - It never throws and never makes the caller's action fail. Whatever goes
@@ -38,6 +39,7 @@ import {
 } from "@/lib/db/schema";
 import { resolveActor, type EventBy, type ResolvedActor } from "./actor";
 import { ACTIONS, REALTIME_TOPICS, type AuditAction } from "./catalogue";
+import { queueTeamMessages } from "@/lib/integrations/team-messages";
 import type { Change } from "./diff";
 import { EVENTS_CHANNEL, type NotifyPayload } from "./channel";
 import { mailDedupeKey, mailForEvent, type MailRequest } from "./mail/kinds";
@@ -205,6 +207,7 @@ async function write(conn: Database | Tx, by: EventBy, event: EventInput): Promi
         })
         .returning({ id: pushOutbox.id });
       payload.o = row.id;
+      await queueTeamMessages(conn, restaurantId, push);
     }
 
     // So is a mail. The key lets each mail exist once: a second event about

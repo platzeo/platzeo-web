@@ -146,13 +146,19 @@ export const PERMISSIONS = {
   "settings.export": def("restaurant", "settings", "read", "Alle Daten des Restaurants exportieren"),
 
   // ── Integrations ────────────────────────────────────────────────
-  "webhooks.read": def("restaurant", "integrations", "read", "Webhooks und Zustellprotokoll ansehen"),
-  "webhooks.manage": def("restaurant", "integrations", "write", "Webhooks anlegen, bearbeiten, testen und löschen"),
+  "webhooks.read": def("restaurant", "integrations", "read", "Webhooks, Team-Nachrichten und Zustellprotokoll ansehen"),
+  "webhooks.manage": def("restaurant", "integrations", "write", "Webhooks und Team-Nachrichten einrichten, testen und löschen"),
   "apikeys.read": def("restaurant", "integrations", "read", "API-Schlüssel ansehen"),
   "apikeys.manage": def("restaurant", "integrations", "write", "API-Schlüssel erstellen und widerrufen"),
   "integrations.oauth.authorize": def("restaurant", "integrations", "write", "Externe Anwendungen verbinden (z. B. WordPress)"),
   "api.restaurants.read": def("restaurant", "integrations", "read", "API: Restaurantprofil und Öffnungszeiten abrufen", KEY_OAUTH),
   "api.availability.read": def("restaurant", "integrations", "read", "API: freie Zeiten abrufen", KEY_OAUTH),
+  // Names of their own instead of `reservations.*` and `guests.*`: old keys
+  // carry those from a time when they opened nothing in the API.
+  "api.reservations.read": def("restaurant", "integrations", "read", "API: Reservierungen mit den Namen der Gäste abrufen", KEY_OAUTH),
+  "api.reservations.write": def("restaurant", "integrations", "write", "API: Reservierungen anlegen, ändern und stornieren", KEY_OAUTH),
+  "api.guests.read": def("restaurant", "integrations", "read", "API: Gäste suchen und ihre Kontaktdaten abrufen", KEY_OAUTH),
+  "api.webhooks.manage": def("restaurant", "integrations", "write", "API: eigene Webhooks der Anwendung einrichten", { apiKey: true }),
 
   // ── Staff app devices ───────────────────────────────────────────
   "devices.read": def("restaurant", "devices", "read", "Geräte und ihre Sitzungen ansehen"),

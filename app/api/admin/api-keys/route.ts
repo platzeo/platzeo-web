@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import { apiError, validationError } from "@/lib/api-errors";
 import { API_KEY_PERMISSIONS, isPermission, type Permission } from "@/lib/permissions/catalogue";
-import { API_SCOPES_IN_USE } from "@/lib/permissions/describe";
+import { API_SCOPES_IN_USE, DEFAULT_API_SCOPES, allRequirementsOf } from "@/lib/permissions/describe";
 import { grantCheck } from "@/lib/permissions/team";
 import { generateSecureToken, hashToken } from "@/lib/security";
 import { recordEvent, initial } from "@/lib/events";
@@ -37,9 +37,6 @@ export async function GET() {
   return Response.json(masked);
 }
 
-/** What a key gets when no scopes are named: the two read calls of /api/v1. */
-const DEFAULT_SCOPES: Permission[] = ["api.restaurants.read", "api.availability.read"];
-
 /**
  * POST /api/admin/api-keys   { name, scopes?: string[], expiresAt?: string | null }
  * Create an API key for the active restaurant. The key works for this
@@ -68,7 +65,7 @@ export async function POST(request: NextRequest) {
     return validationError({ name: "Bitte geben Sie einen Namen mit höchstens 100 Zeichen ein." });
   }
 
-  let scopes = DEFAULT_SCOPES;
+  let scopes: Permission[] = [...DEFAULT_API_SCOPES];
   if (body.scopes !== undefined) {
     if (!Array.isArray(body.scopes) || body.scopes.length === 0) {
       return validationError({ scopes: "Bitte wählen Sie mindestens einen Bereich." });
@@ -91,7 +88,10 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
-    scopes = [...new Set(body.scopes as Permission[])].sort();
+    // With what they build on: changing without reading would show in the
+    // answers what the key may not read.
+    const asked = body.scopes as Permission[];
+    scopes = [...new Set([...asked, ...asked.flatMap(allRequirementsOf)])].sort();
   }
   // Nobody hands a key more than they hold themselves.
   const denied = grantCheck(ctx.permissions, scopes);
@@ -103,7 +103,7 @@ export async function POST(request: NextRequest) {
   if (withoutEndpoint.length > 0) {
     return Response.json(
       {
-        error: "Für diese Berechtigungen gibt es in der API keine Endpunkte. Ein Schlüssel kann das Restaurantprofil und die freien Zeiten abrufen.",
+        error: "Für diese Berechtigungen gibt es in der API keine Endpunkte. Welche es gibt, steht in der API-Referenz.",
         code: "NOT_AN_API_KEY_PERMISSION",
         notForKeys: withoutEndpoint,
       },

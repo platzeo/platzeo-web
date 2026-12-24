@@ -1,4 +1,5 @@
 import { hasNulByte } from "@/lib/api-errors";
+import { apiCaller } from "@/lib/api-v1-caller";
 import { type NextRequest } from "next/server";
 import { loadOpening } from "@/lib/closures";
 import { db } from "@/lib/db";
@@ -98,10 +99,12 @@ export async function POST(
   // The language the caller asked for (`?lang=en`), else the restaurant's.
   const requested = requestedBookingLang(request);
 
-  // Throttle unauthenticated booking creation to curb DB/email floods.
+  // Throttle unauthenticated booking creation to curb DB/email floods. A key
+  // or token of the public API has a limit of its own.
+  const api = apiCaller();
   const ip = clientIp(request);
-  const rlIp = await rateLimitDb(`reserve:ip:${ip}`, 10, 60_000);
-  if (!rlIp.ok) {
+  const rlIp = api ? null : await rateLimitDb(`reserve:ip:${ip}`, 10, 60_000);
+  if (rlIp && !rlIp.ok) {
     return bookingErrorResponse("RATE_LIMITED", 429, requested ?? "de", undefined, {
       ...CORS,
       "Retry-After": String(rlIp.retryAfter),
@@ -393,7 +396,10 @@ export async function POST(
         }
         throw BookingConflictError.code("NO_TABLES_AVAILABLE", lang);
       }
-      if (repeat) return { repeat };
+      if (repeat) {
+        await api?.onBooked?.(tx, repeat.reservation.id);
+        return { repeat };
+      }
 
       // Find or create guest atomically (unique on restaurantId + email).
       //
@@ -469,7 +475,7 @@ export async function POST(
           occasion: parsed.data.occasion || null,
           notes: parsed.data.notes || null,
           customFields: customFieldAnswers.length > 0 ? customFieldAnswers : null,
-          source: "online",
+          source: api ? "api" : "online",
           lang: formLang,
         })
         .returning();
@@ -485,7 +491,11 @@ export async function POST(
         });
       }
 
-      await recordReservationCreated({ guest }, { reservation, guest, awaitingVerification: needsVerification }, tx);
+      await recordReservationCreated(
+        api?.ctx ?? { guest },
+        { reservation, guest, awaitingVerification: needsVerification, online: true },
+        tx,
+      );
 
       // The mail to the guest: the link that confirms the booking, the
       // confirmation, or that the request arrived.
@@ -501,6 +511,7 @@ export async function POST(
         now,
         lang,
       });
+      await api?.onBooked?.(tx, reservation.id);
 
       return { reservation, guest, isNewGuest: inserted, usage };
     });

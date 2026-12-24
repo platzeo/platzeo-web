@@ -90,8 +90,8 @@ function pushFor(kind: PushRequest["kind"], r: Reservation, guest: GuestName | n
 }
 
 /** The mail a new online booking causes, by what state it is in. null: none. */
-function bookingMail(by: EventBy, r: Reservation): MailRequest | null {
-  if (!("guest" in by)) return null;
+function bookingMail(online: boolean, r: Reservation): MailRequest | null {
+  if (!online) return null;
   if (r.status === "pending") return { kind: "reservation.request", entityId: r.id };
   if (r.status === "confirmed") return { kind: "reservation.confirmed", entityId: r.id };
   return null;
@@ -114,6 +114,8 @@ export async function recordReservationCreated(
     guest?: GuestName | null;
     /** The guest still has to confirm the e-mail address. */
     awaitingVerification?: boolean;
+    /** Booked like a guest books, also when a program did it through the API. */
+    online?: boolean;
   },
   tx?: Tx,
 ): Promise<void> {
@@ -134,7 +136,7 @@ export async function recordReservationCreated(
         push: input.awaitingVerification
           ? null
           : pushFor(r.status === "seated" ? "reservation.arrived" : "reservation.created", r, guest),
-        mail: input.awaitingVerification ? null : bookingMail(by, r),
+        mail: input.awaitingVerification ? null : bookingMail(input.online ?? "guest" in by, r),
       },
       tx,
     );
@@ -251,7 +253,7 @@ export async function recordReservationVerified(
         ...(statusChange.length > 0 ? { changes: statusChange } : {}),
         // Now the restaurant hears about the booking.
         push: pushFor("reservation.created", input.after, guest),
-        mail: bookingMail(by, input.after),
+        mail: bookingMail("guest" in by, input.after),
       },
       tx,
     );

@@ -39,6 +39,7 @@ import { loadBookingGate } from "@/lib/billing/gate";
 import { inInactiveCategory } from "@/lib/resource-category";
 import { recordEvent, initial, shortGuestName } from "@/lib/events";
 import { shortDate } from "@/lib/events/diff";
+import { dispatchActivityBooking } from "@/lib/webhooks";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -247,7 +248,7 @@ export async function POST(
   const status =
     resource.confirmationMode === "request" ? "pending" : "confirmed";
 
-  let created: { booking: typeof resourceBookings.$inferSelect };
+  let created: { booking: typeof resourceBookings.$inferSelect; guest: typeof guests.$inferSelect };
 
   try {
     created = await db.transaction(async (tx) => {
@@ -348,7 +349,7 @@ export async function POST(
       );
       await queueActivityMail(tx, status === "pending" ? "activity.received" : "activity.confirmed", booking);
 
-      return { booking };
+      return { booking, guest };
     });
   } catch (err) {
     if (err instanceof BookingConflictError) {
@@ -358,6 +359,7 @@ export async function POST(
   }
 
   const { booking } = created;
+  dispatchActivityBooking(restaurant.id, { resource, guest: created.guest }, null, booking, "guest");
 
   return Response.json(
     {

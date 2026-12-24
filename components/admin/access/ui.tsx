@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import Link from "next/link";
+import { ChevronLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -24,6 +26,22 @@ export function SectionTitle({
     >
       {children}
     </h2>
+  );
+}
+
+/** On the pages that are opened from "Verbindungen". */
+export function BackToConnections() {
+  return (
+    <Link
+      href="/admin/settings/connections"
+      className={cn(
+        "-ml-1 mb-4 inline-flex items-center gap-1 rounded-[4px] py-1 pr-2 pointer-coarse:min-h-11 text-sm font-medium text-[var(--color-primary)]",
+        FOCUS,
+      )}
+    >
+      <ChevronLeft className="h-4 w-4" aria-hidden />
+      Verbindungen
+    </Link>
   );
 }
 

@@ -33,6 +33,7 @@ import {
 import { computeResourcePriceCents } from "@/lib/resource-pricing";
 import { matchesSearch, parseSearch } from "@/lib/search";
 import { inHouseBlock, loadHouseBlocks } from "@/lib/resource-event-blocks";
+import { dispatchActivityBooking } from "@/lib/webhooks";
 
 const STATUSES: readonly string[] = resourceBookingStatusEnum.enumValues;
 type Status = (typeof resourceBookingStatusEnum.enumValues)[number];
@@ -438,6 +439,7 @@ export async function POST(request: NextRequest) {
   }
 
   const { booking, guest } = created;
+  dispatchActivityBooking(restaurantId, { resource, guest }, null, booking);
 
   // Outside the hours or off the grid: said, not refused.
   const warnings: { code: string; message: string }[] = [];

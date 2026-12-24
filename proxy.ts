@@ -234,29 +234,25 @@ function legacyHostRedirect(req: NextRequest): NextResponse | null {
 
 // ── Requests of machines ──────────────────────────────────────────
 //
-// The public API. The table says which endpoints exist, so that everything
-// else below /api/v1 gets an answer a program can read: JSON with a code,
-// not the marketing site's 404 page, and a 405 that names the method that
-// works. Keep it in step with the folders under app/api/v1.
-const PUBLIC_API_ENDPOINTS = [
-  /^\/api\/v1\/restaurants$/,
-  /^\/api\/v1\/restaurant\/[^/]+\/(?:info|availability)$/,
-];
-
+// The public API. Everything below /api/v1 that no route file answers
+// (lib/route-methods.ts) gets an answer a program can read: JSON with a
+// code, not the marketing site's 404 page, and a 405 that names the methods
+// that work.
 function publicApiAnswer(req: NextRequest): NextResponse | null {
   const path = req.nextUrl.pathname.replace(/\/+$/, "");
   if (path !== "/api/v1" && !path.startsWith("/api/v1/")) return null;
   const headers = { "Cache-Control": "no-store" };
-  if (!PUBLIC_API_ENDPOINTS.some((endpoint) => endpoint.test(path))) {
+  const allowed = allowedMethods(path);
+  if (!allowed) {
     return NextResponse.json(
       { error: "Diesen Endpunkt gibt es nicht.", code: "NOT_FOUND" },
       { status: 404, headers },
     );
   }
-  if (req.method !== "GET" && req.method !== "HEAD" && req.method !== "OPTIONS") {
+  if (!allowed.includes(req.method)) {
     return NextResponse.json(
       { error: "Diese Methode wird hier nicht unterstützt.", code: "METHOD_NOT_ALLOWED" },
-      { status: 405, headers: { ...headers, Allow: "GET, HEAD" } },
+      { status: 405, headers: { ...headers, Allow: allowed.filter((m) => m !== "OPTIONS").join(", ") } },
     );
   }
   return null;
@@ -297,6 +293,8 @@ function isMachineRequest(req: NextRequest): boolean {
   if (
     pathname.startsWith("/api/v1/") ||
     pathname.startsWith("/api/cron/") ||
+    pathname.startsWith("/api/calendar/") ||
+    pathname === "/api/integrations/telegram" ||
     pathname === "/api/health" ||
     pathname.startsWith("/api/health/") ||
     pathname === "/api/client-errors" ||

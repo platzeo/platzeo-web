@@ -19,6 +19,7 @@ import {
   seatUsage,
   signupNotFound,
 } from "../../../_lib/shared";
+import { dispatchSignup } from "@/lib/webhooks";
 
 // Signups carry no restaurant id of their own: the event is loaded with the
 // caller's restaurant first, and the signup is then matched by event id.
@@ -89,7 +90,8 @@ export async function PUT(
 
   const mine = and(eq(eventSignups.id, signupId), eq(eventSignups.eventId, event.id));
 
-  let result: { updated: typeof eventSignups.$inferSelect; guestNotified: boolean } | null;
+  type Signup = typeof eventSignups.$inferSelect;
+  let result: { before: Signup; updated: Signup; guestNotified: boolean } | null;
   try {
     result = await db.transaction(async (tx) => {
       await tx.execute(bookingLock(ctx.restaurantId, event.id, dateStrInTz(event.startsAt)));
@@ -142,7 +144,7 @@ export async function PUT(
                 ? "signup.unconfirmed"
                 : null;
       if (mail) await queueSignupMail(tx, mail, ctx.restaurantId, event, updated);
-      return { updated, guestNotified: mail !== null };
+      return { before, updated, guestNotified: mail !== null };
     });
   } catch (err) {
     if (err instanceof EventFull) {
@@ -159,6 +161,7 @@ export async function PUT(
   }
 
   if (!result) return signupNotFound();
+  dispatchSignup(ctx.restaurantId, event, result.before, result.updated);
   return Response.json({ ...result.updated, guestNotified: result.guestNotified });
 }
 
@@ -199,6 +202,7 @@ export async function DELETE(
   });
 
   if (!deleted) return signupNotFound();
+  if (event.endsAt > new Date()) dispatchSignup(ctx.restaurantId, event, deleted, { ...deleted, status: "cancelled" });
 
   return Response.json({ success: true });
 }

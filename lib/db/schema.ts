@@ -633,6 +633,8 @@ export const reservations = pgTable(
     index("reservations_guest_idx").on(t.guestId),
     index("reservations_table_idx").on(t.tableId),
     index("reservations_status_idx").on(t.status),
+    // The public API: what changed since (0082).
+    index("reservations_restaurant_updated_idx").on(t.restaurantId, t.updatedAt),
   ]
 );
 
@@ -992,6 +994,7 @@ export const webhooks = pgTable(
       .notNull()
       .references(() => restaurants.id, { onDelete: "cascade" }),
     name: varchar("name", { length: 100 }).notNull(),
+    /** For a team channel sealed (lib/integrations/channel-address.ts), or `telegram:<chat>`. */
     url: text("url").notNull(),
     secret: varchar("secret", { length: 64 }).notNull(),
     events: jsonb("events").$type<string[]>().notNull().default([]),
@@ -1015,6 +1018,12 @@ export const webhooks = pgTable(
     lastError: text("last_error"),
     successCount: integer("success_count").notNull().default(0),
     failureCount: integer("failure_count").notNull().default(0),
+    /** webhook | slack | teams | telegram: what a delivery looks like (0082, lib/integrations/channels.ts). */
+    kind: varchar("kind", { length: 16 }).notNull().default("webhook"),
+    /** Does a team message name the guest? */
+    includeNames: boolean("include_names").notNull().default(true),
+    /** Made through the public API with this key; ends with it. */
+    apiKeyId: uuid("api_key_id").references(() => apiKeys.id, { onDelete: "cascade" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -1084,6 +1093,8 @@ export const webhookOutbox = pgTable(
       .notNull()
       .references(() => webhooks.id, { onDelete: "cascade" }),
     event: varchar("event", { length: 80 }).notNull(),
+    /** Rows of one webhook about the same thing are sent one after the other (0082); NULL: in no order. */
+    subject: varchar("subject", { length: 64 }),
     body: text("body"),
     /** pending | delivered | failed | cancelled */
     status: varchar("status", { length: 16 }).notNull().default("pending"),
@@ -1095,6 +1106,9 @@ export const webhookOutbox = pgTable(
   },
   (t) => [
     index("webhook_outbox_pending_idx").on(t.nextAttemptAt).where(sql`${t.status} = 'pending'`),
+    index("webhook_outbox_subject_idx")
+      .on(t.webhookId, t.subject)
+      .where(sql`${t.status} = 'pending' AND ${t.subject} IS NOT NULL`),
     index("webhook_outbox_webhook_idx").on(t.webhookId),
     index("webhook_outbox_created_idx").on(t.createdAt),
   ],
@@ -1138,6 +1152,56 @@ export const apiKeysRelations = relations(apiKeys, ({ one }) => ({
     references: [restaurants.id],
   }),
 }));
+
+// ─── Idempotency keys of the public API (migration 0082) ───────────
+// See lib/api-v1-idempotency.ts. `reservationId` is empty while the first
+// request still runs.
+
+export const apiIdempotencyKeys = pgTable(
+  "api_idempotency_keys",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    restaurantId: uuid("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    /** `key:<api key>` or `oauth:<client>:<person>`. */
+    caller: varchar("caller", { length: 80 }).notNull(),
+    keyHash: varchar("key_hash", { length: 64 }).notNull(),
+    requestHash: varchar("request_hash", { length: 64 }).notNull(),
+    reservationId: uuid("reservation_id").references(() => reservations.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("api_idempotency_keys_key_idx").on(t.restaurantId, t.caller, t.keyHash),
+    index("api_idempotency_keys_created_idx").on(t.createdAt),
+  ],
+);
+
+// ─── Calendar feeds (migration 0082) ───────────────────────────────
+// One secret iCal address per person and restaurant (lib/integrations/calendar-feed.ts).
+
+export const calendarFeeds = pgTable(
+  "calendar_feeds",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    restaurantId: uuid("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** Part of the signed address: a new version ends the old address. */
+    version: integer("version").notNull().default(1),
+    /** Names of guests, or only the number of persons and the time. */
+    showNames: boolean("show_names").notNull().default(false),
+    lastReadAt: timestamp("last_read_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("calendar_feeds_person_idx").on(t.restaurantId, t.userId),
+    index("calendar_feeds_user_idx").on(t.userId),
+  ],
+);
 
 // ─── OAuth Clients ────────────────────────────────────────────────
 

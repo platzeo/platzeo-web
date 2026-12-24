@@ -63,6 +63,12 @@ export const API_ERRORS = {
   WEBHOOK_URL_NOT_HTTPS: { status: 400, error: "Die Adresse muss mit https:// beginnen." },
   WEBHOOK_URL_NOT_PUBLIC: { status: 400, error: "Die Adresse muss öffentlich erreichbar sein und mit https:// beginnen. Adressen im eigenen Netz, localhost und IP-Adressen privater Bereiche sind nicht möglich." },
   WEBHOOK_URL_HAS_CREDENTIALS: { status: 400, error: "Die Adresse darf weder Benutzername noch Passwort enthalten. Zugangsdaten gehören in einen eigenen Header." },
+  WEBHOOK_DELIVERY_NOT_REPEATABLE: { status: 409, error: "Diese Zustellung lässt sich nicht noch einmal senden, ihr Inhalt ist nicht vollständig gespeichert." },
+  WEBHOOK_KEY_ENDED: { status: 409, error: "Der API-Schlüssel, mit dem dieser Webhook angelegt wurde, gilt nicht mehr. An die Anwendung wird nichts mehr gesendet." },
+  WEBHOOK_PAUSED: { status: 409, error: "Dieser Webhook ist pausiert. Bitte aktivieren Sie ihn zuerst." },
+  WEBHOOK_DELIVERY_RUNNING: { status: 409, error: "Diese Zustellung wird gerade gesendet. Das Ergebnis steht gleich im Verlauf." },
+  CALENDAR_NEEDS_MEMBER: { status: 409, error: "Ein Kalender-Abo richtet jede Person des Teams selbst ein, angemeldet im Browser." },
+  CHANNEL_LIMIT: { status: 409, error: "Mehr als 20 Kanäle sind nicht möglich." },
   WEBHOOK_EVENT_UNKNOWN: { status: 400, error: "Dieses Ereignis gibt es nicht." },
 
   // ── Reservations, tables, areas, tags, guests ─────────────────────
@@ -196,7 +202,7 @@ function germanIssue(issue: Issue): string {
   }
 }
 
-function issueMessage(issue: Issue): string {
+export function issueMessage(issue: Issue): string {
   return ZOD_DEFAULT.test(issue.message) ? germanIssue(issue) : issue.message;
 }
 

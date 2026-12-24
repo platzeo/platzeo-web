@@ -14,12 +14,29 @@ export const OAUTH_SCOPES = {
     permissions: ["api.restaurants.read", "api.availability.read"],
     available: true,
   },
-  // No endpoint of the public API uses these permissions yet (finding
-  // MA-10). The name stays known, because the WordPress plugin asks for
-  // "reservations restaurants" and must not be refused, but it is not shown
-  // on the consent page and not stored with a new grant: nobody is asked to
-  // allow something that does not exist. When the endpoints come, set
-  // `available` and applications ask again.
+  "reservations.read": {
+    label: "Reservierungen ansehen",
+    description: "Reservierungen mit den Namen der Gäste lesen",
+    permissions: ["api.reservations.read"],
+    available: true,
+  },
+  "reservations.write": {
+    label: "Reservierungen ändern",
+    description: "Reservierungen lesen, anlegen, ändern und stornieren",
+    permissions: ["api.reservations.read", "api.reservations.write"],
+    available: true,
+  },
+  "guests.read": {
+    label: "Gäste",
+    description: "Gäste suchen und ihre Kontaktdaten lesen",
+    permissions: ["api.guests.read"],
+    available: true,
+  },
+  // An old name without an endpoint. It stays known, because the WordPress
+  // plugin asks for "reservations restaurants" and must not be refused, but
+  // it is not shown on the consent page and not stored with a new grant.
+  // Tokens from before carry it, so it must never start to open anything:
+  // the endpoints have the names above.
   reservations: {
     label: "Reservierungen",
     description: "Reservierungen lesen und erstellen",

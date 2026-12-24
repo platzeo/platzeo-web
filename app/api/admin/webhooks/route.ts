@@ -15,7 +15,7 @@ export async function GET() {
   const rows = await db
     .select()
     .from(webhooks)
-    .where(eq(webhooks.restaurantId, ctx.restaurantId))
+    .where(and(eq(webhooks.restaurantId, ctx.restaurantId), eq(webhooks.kind, "webhook")))
     .orderBy(desc(webhooks.createdAt));
 
   // Whether the send that set `lastTriggeredAt`, `lastStatusCode` and

@@ -872,7 +872,7 @@ describe("the pipeline itself, called in the test process", () => {
       const source = files.get(file)!;
       // The route records itself, or hands over to a helper that does.
       // (`by: ctx` hands the actor to a lib function that records, e.g. issueCard.)
-      if (!/record(Event|Events|Reservation\w+|AccessEvent|\w*Audit\w*)\(|@\/lib\/events|\bby: ctx\b/.test(source)) missing.push(key);
+      if (!/record(Event|Events|Reservation\w+|AccessEvent|\w*Audit\w*)\(|@\/lib\/events|@\/lib\/api-v1-(reservations|webhooks)|\bby: ctx\b/.test(source)) missing.push(key);
     }
     expect(missing, "these write methods neither record an event nor are listed as not logged").toEqual([]);
   });

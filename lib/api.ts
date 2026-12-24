@@ -377,6 +377,8 @@ export const api = {
         method: "POST",
         body: JSON.stringify({ event }),
       }),
+    resendWebhookDelivery: (id: string, deliveryId: string) =>
+      request<{ success: boolean }>(`/api/admin/webhooks/${id}/deliveries/${deliveryId}/resend`, { method: "POST" }),
     rotateWebhookSecret: (id: string) =>
       request<{ id: string; secret: string }>(
         `/api/admin/webhooks/${id}/rotate-secret`,

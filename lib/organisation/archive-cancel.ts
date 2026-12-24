@@ -37,7 +37,7 @@ import { isPlaceholderEmail } from "@/lib/guest-placeholder";
 import { changeReservationIn } from "@/lib/reservation-change";
 import { statusMoments } from "@/lib/reservation-moments";
 import { bookingAuditLabel } from "@/lib/resource-admin";
-import { dispatchWebhook } from "@/lib/webhooks";
+import { dispatchActivityBooking, dispatchSignup, dispatchWebhook } from "@/lib/webhooks";
 
 type Restaurant = typeof restaurants.$inferSelect;
 type Reservation = typeof reservations.$inferSelect;
@@ -267,6 +267,14 @@ export function announceCancelledAhead(restaurant: Restaurant, cancelled: Cancel
     } catch (err) {
       console.error("[archive] webhook dispatch failed", { reservationId: after.id, err });
     }
+  }
+
+  for (const { signup, event } of cancelled.signups) {
+    dispatchSignup(restaurant.id, event, { ...signup, status: "confirmed" }, signup);
+  }
+  for (const { booking, guest, resourceName } of cancelled.bookings) {
+    const resource = { id: booking.resourceId, name: resourceName };
+    dispatchActivityBooking(restaurant.id, { resource, guest }, { ...booking, status: "confirmed" }, booking);
   }
 
   const unreached: UnreachedBooking[] = [];

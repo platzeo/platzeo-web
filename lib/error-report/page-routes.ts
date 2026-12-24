@@ -25,6 +25,7 @@ export const PAGE_ROUTES: readonly string[] = [
   "/admin/settings",
   "/admin/settings/api-keys",
   "/admin/settings/connected-apps",
+  "/admin/settings/connections",
   "/admin/settings/roles",
   "/admin/settings/tables",
   "/admin/settings/team",

@@ -57,7 +57,7 @@ const integrations: {
   {
     name: "REST-API",
     description:
-      "Eine lesende API für Restaurantdaten und freie Zeiten, mit API-Schlüssel oder OAuth.",
+      "Eine API für Reservierungen, Gäste, freie Zeiten und Restaurantdaten, mit API-Schlüssel oder OAuth.",
     link: { href: "/api-referenz", label: "Zur API-Referenz" },
   },
 ];

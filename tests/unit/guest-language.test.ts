@@ -95,6 +95,7 @@ describe("what leaves the house", () => {
     expect(Object.keys(payload).sort()).toEqual(
       [
         "id",
+        "revision",
         "status",
         "date",
         "time",

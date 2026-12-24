@@ -169,6 +169,12 @@ beforeEach(async () => {
 function rawFor(event: WebhookEvent): Record<string, unknown> {
   if (event.startsWith("reservation.")) return { reservation };
   if (event.startsWith("guest.")) return { guest };
+  if (event.startsWith("event_signup.")) {
+    return { signup: { ...guest, notes: null, partySize: 2, status: "confirmed" }, event: { id: "e-1", title: "Weinprobe", description: "INTERN" } };
+  }
+  if (event.startsWith("resource_booking.")) {
+    return { booking: { id: "b-1", partySize: 2, status: "confirmed", guestId: guest.id }, resource: { id: "r-1", name: "Dart" }, guest };
+  }
   return { card, delta: 1, reward: { id: "5a4b6c7d-0000-4000-8000-000000000001", title: "Espresso" } };
 }
 
@@ -213,6 +219,14 @@ describe("what the receiver gets", () => {
       } else if (event.startsWith("guest.")) {
         expect(data.guest).toMatchObject({ id: guest.id, marketingConsent: true });
         expect(Object.keys(data.guest)).toEqual([...Object.keys(WEBHOOK_FIELDS.guest), ...Object.keys(WEBHOOK_FIELDS.guestProfile)]);
+      } else if (event.startsWith("event_signup.")) {
+        expect(Object.keys(data.signup), event).toEqual(Object.keys(WEBHOOK_FIELDS.signup));
+        expect(Object.keys(data.event), event).toEqual(Object.keys(WEBHOOK_FIELDS.event));
+        expect(data.guest, event).toEqual({ firstName: "Wanda", lastName: "Webhookgast", email: guest.email, phone: "+49 170 5550101" });
+      } else if (event.startsWith("resource_booking.")) {
+        expect(Object.keys(data.booking), event).toEqual(Object.keys(WEBHOOK_FIELDS.booking));
+        expect(data.resource, event).toEqual({ id: "r-1", name: "Dart" });
+        expect(data.guest.id, event).toBe(guest.id);
       } else {
         expect(Object.keys(data.card), event).toEqual(Object.keys(WEBHOOK_FIELDS.card));
         expect(data.card).toMatchObject({ id: card.id, cardNumber: card.cardNumber, guestId: guest.id, stamps: 3 });

@@ -15,6 +15,8 @@ const eslintConfig = defineConfig([
     // Output and state of the test tooling.
     "tests/.output/**",
     "tests/.cache/**",
+    // Packages of their own, with their own rules (integrations/README.md).
+    "integrations/**",
   ]),
   {
     // Playwright fixtures take a callback named `use`, which the React

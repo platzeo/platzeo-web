@@ -744,7 +744,7 @@ test("an API key is created with one scope, shown once, works inside that scope 
   await expect(form.getByLabel("API: freie Zeiten abrufen")).toBeChecked();
   await form.getByRole("button", { name: "Schlüssel erstellen" }).click();
   await expect(form).toContainText("Bitte geben Sie dem Schlüssel einen Namen.");
-  await form.getByLabel("Name").fill("Öffnungszeiten für die Website");
+  await form.getByLabel("Name", { exact: true }).fill("Öffnungszeiten für die Website");
   await form.getByLabel("API: freie Zeiten abrufen").uncheck();
   await expectNoHorizontalOverflow(page);
   await snap(page, "keys-form", { full: true });
@@ -793,7 +793,7 @@ test("an API key can carry an expiry date", async ({ page, context }) => {
   await page.goto("/admin/settings/api-keys");
   await page.getByRole("button", { name: "Schlüssel erstellen" }).click();
   const form = page.getByRole("group", { name: "Schlüssel erstellen" });
-  await form.getByLabel("Name").fill("Kassensystem");
+  await form.getByLabel("Name", { exact: true }).fill("Kassensystem");
   await form.getByLabel("Ablaufdatum (optional)").fill("2031-03-15");
   await form.getByRole("button", { name: "Schlüssel erstellen" }).click();
   await page.getByRole("button", { name: "Ich habe den Schlüssel gespeichert" }).click();
@@ -817,7 +817,7 @@ test("a host has no way to the team, the roles or the API keys", async ({ page, 
   await page.goto("/admin/settings");
   const sections = page.getByRole("navigation", { name: "Bereiche der Einstellungen" });
   await expect(sections.getByRole("button", { name: "Mein Konto" })).toBeVisible();
-  await expect(sections.getByRole("link")).toHaveCount(0);
+  await expect(sections.getByRole("link")).toHaveText(["Verbindungen"]);
   await expectNoHorizontalOverflow(page);
 });
 

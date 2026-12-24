@@ -116,7 +116,13 @@ export async function GET(
   const page = rows.slice(0, limit);
   const last = page[page.length - 1];
   return Response.json({
-    deliveries: page.map((r) => r.row),
+    // What was sent holds guests' contact data: for whoever may see guests.
+    // `sendable`: there is a whole body to send again, seen or not.
+    deliveries: page.map(({ row }) => ({
+      ...row,
+      sendable: !row.test && row.deliveryId !== null && row.requestBody !== null,
+      ...(ctx.can("guests.read") ? {} : { requestBody: null, responseBody: null, bodiesHidden: true }),
+    })),
     total: counted?.total ?? 0,
     nextCursor: rows.length > limit && last ? encodeCursor(last.at, last.row.id) : null,
   });

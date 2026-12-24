@@ -21,9 +21,8 @@ export const SETTINGS_SECTIONS = [
   { id: "tables", label: "Tische & Raumplan", href: "/admin/settings/tables", leaves: true },
   { id: "team", label: "Team", href: "/admin/settings/team" },
   { id: "roles", label: "Rollen", href: "/admin/settings/roles" },
-  { id: "apikeys", label: "API-Schlüssel", href: "/admin/settings/api-keys" },
-  // The page is "Verbundene Anwendungen"; the column is too narrow for that.
-  { id: "connectedapps", label: "Anwendungen", href: "/admin/settings/connected-apps" },
+  // API keys, connected applications and webhooks are opened from there.
+  { id: "connections", label: "Verbindungen", href: "/admin/settings/connections" },
   { id: "import", label: "Datenimport" },
   { id: "export", label: "Datenexport" },
   { id: "account", label: "Mein Konto" },
@@ -32,7 +31,7 @@ export const SETTINGS_SECTIONS = [
 export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number]["id"];
 
 /** Ids of the sections that are tabs of the settings page itself. */
-export type SettingsTabId = Exclude<SettingsSectionId, "tables" | "team" | "roles" | "apikeys" | "connectedapps">;
+export type SettingsTabId = Exclude<SettingsSectionId, "tables" | "team" | "roles" | "connections">;
 
 export function isSettingsTab(value: unknown): value is SettingsTabId {
   return SETTINGS_SECTIONS.some((s) => s.id === value && !("href" in s));

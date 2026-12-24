@@ -9,7 +9,7 @@ import { useAccess } from "@/components/access-provider";
 import { cn } from "@/lib/utils";
 import { AssistantInstructions } from "@/components/organisation/assistant-connect";
 import { accessRequest, useAccessAction } from "./request";
-import { FOCUS, InlineError, InlinePanel, Muted, SectionTitle, Statement, TextAction, formatDay, relativeDay } from "./ui";
+import { BackToConnections, FOCUS, InlineError, InlinePanel, Muted, SectionTitle, Statement, TextAction, formatDay, relativeDay } from "./ui";
 
 type ConnectedApplication = {
   id: string;
@@ -65,8 +65,9 @@ export function ConnectedAppsPage() {
   const applications = listing?.applications ?? [];
 
   return (
-    <SettingsShell active="connectedapps" subtitle="Websites und Anwendungen mit Zugriff">
+    <SettingsShell active="connections" subtitle="Websites und Anwendungen mit Zugriff">
       <div className="max-w-4xl">
+        <BackToConnections />
         <div className="min-w-0 max-w-xl">
           <SectionTitle>Verbundene Anwendungen</SectionTitle>
           <Muted className="mt-1">

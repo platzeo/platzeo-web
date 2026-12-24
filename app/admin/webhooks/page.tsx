@@ -19,6 +19,7 @@ import {
   PlusCircle,
   MinusCircle,
 } from "lucide-react";
+import { BackToConnections } from "@/components/admin/access/ui";
 import { AdminHeader } from "@/components/admin/header";
 import { useAccess } from "@/components/access-provider";
 import { Button } from "@/components/ui/button";
@@ -97,6 +98,10 @@ interface Delivery {
   nextAttemptAt?: string | null;
   /** Sent by the test button. */
   test?: boolean;
+  /** It can be sent again. */
+  sendable?: boolean;
+  /** Without the right to see guests the content is not shown. */
+  bodiesHidden?: boolean;
 }
 
 interface TestResult {
@@ -347,6 +352,7 @@ export default function WebhooksPage() {
       />
 
       <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8 overflow-y-auto max-w-5xl w-full">
+        <BackToConnections />
         {loading ? (
           <div className="flex items-center justify-center py-20">
             <Loader2 className="w-6 h-6 animate-spin text-[var(--color-outline)]" />
@@ -533,6 +539,16 @@ const REFERENCE_GROUPS: { title: string; note: string; fields: Record<string, st
     title: "Gäste",
     note: "guest.created und guest.updated senden data.guest mit den Feldern des Gastes und zusätzlich:",
     fields: [WEBHOOK_FIELDS.guestProfile],
+  },
+  {
+    title: "Veranstaltungen",
+    note: "event_signup.created, .updated und .cancelled senden data.signup, data.event und data.guest (ohne id: eine Anmeldung hat eigene Kontaktdaten). event_signup.cancelled nennt zusätzlich cancelledBy.",
+    fields: [WEBHOOK_FIELDS.signup, WEBHOOK_FIELDS.event],
+  },
+  {
+    title: "Aktivitäten",
+    note: "resource_booking.created, .updated und .cancelled senden data.booking, data.resource und data.guest. resource_booking.cancelled nennt zusätzlich cancelledBy.",
+    fields: [WEBHOOK_FIELDS.booking, WEBHOOK_FIELDS.resource],
   },
   {
     title: "Treueprogramm",
@@ -1036,7 +1052,19 @@ function WebhookCard({
                     is the one frame (V2A-602). */}
                 <ul data-testid="deliveries" className="divide-y divide-[var(--color-surface-container)]">
                   {deliveries.map((d) => (
-                    <DeliveryRow key={d.id} delivery={d} label={eventLabel(d.event)} />
+                    <DeliveryRow
+                      key={d.id}
+                      delivery={d}
+                      label={eventLabel(d.event)}
+                      onResend={
+                        canManage && d.sendable
+                          ? async () => {
+                              await api.admin.resendWebhookDelivery(hook.id, d.id);
+                              await Promise.all([loadDeliveries(), onReload()]);
+                            }
+                          : null
+                      }
+                    />
                   ))}
                 </ul>
                 <div className="flex flex-wrap items-center gap-x-4 mt-1">
@@ -1094,8 +1122,19 @@ function readable(body: string): string {
   }
 }
 
-function DeliveryRow({ delivery, label }: { delivery: Delivery; label: string }) {
+function DeliveryRow({
+  delivery,
+  label,
+  onResend,
+}: {
+  delivery: Delivery;
+  label: string;
+  /** null: a test, no whole body, or no right to. */
+  onResend: (() => Promise<void>) | null;
+}) {
   const [open, setOpen] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [resendError, setResendError] = useState<string | null>(null);
   const text = describeDelivery(delivery);
   const waiting = !delivery.success && !!delivery.nextAttemptAt;
   return (
@@ -1146,10 +1185,37 @@ function DeliveryRow({ delivery, label }: { delivery: Delivery; label: string })
               Nächster Versuch: {deliveryTime(delivery.nextAttemptAt)}
             </p>
           )}
+          {onResend && (
+            <div>
+              <button
+                type="button"
+                disabled={sending}
+                className={textButton}
+                onClick={async () => {
+                  setSending(true);
+                  setResendError(null);
+                  try {
+                    await onResend();
+                  } catch (err) {
+                    setResendError(adminErrorMessage(err, "Die Zustellung konnte nicht noch einmal gesendet werden."));
+                  } finally {
+                    setSending(false);
+                  }
+                }}
+              >
+                <RefreshCw className={cn("w-3.5 h-3.5", sending && "animate-spin")} />
+                Noch einmal senden
+              </button>
+              {resendError && <p role="alert" className="text-[var(--color-error)]">{resendError}</p>}
+            </div>
+          )}
           <p className="text-[var(--color-on-surface-variant)]">
             Ereignis <span className="font-mono break-all">{delivery.event}</span>
             {delivery.durationMs != null && ` · Dauer ${delivery.durationMs.toLocaleString("de-DE")} ms`}
           </p>
+          {delivery.bodiesHidden && (
+            <p className="text-[var(--color-on-surface-variant)]">Den Inhalt sieht, wer die Gästeliste ansehen darf.</p>
+          )}
           {delivery.requestBody && (
             <div>
               <p className="font-medium text-[var(--color-on-surface)] mb-1">Anfrage</p>
@@ -1166,7 +1232,7 @@ function DeliveryRow({ delivery, label }: { delivery: Delivery; label: string })
               </pre>
             </div>
           ) : (
-            delivery.statusCode != null && (
+            delivery.statusCode != null && !delivery.bodiesHidden && (
               <p className="text-[var(--color-on-surface-variant)]">Die Antwort des Empfängers hatte keinen Inhalt.</p>
             )
           )}

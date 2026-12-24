@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { z } from "zod";
 import {
   ArrowLink,
   MarketingPageShell,
@@ -9,6 +10,8 @@ import {
   textLinkClass,
 } from "@/components/marketing/page-shell";
 import { marketingMetadata } from "@/components/marketing/site";
+import { V1_ENDPOINTS, type V1Endpoint } from "@/lib/api-v1-openapi";
+import { v1CreateReservation, v1Guest, v1Reservation } from "@/lib/api-v1-schemas";
 import {
   WEBHOOK_FIELDS,
   WEBHOOK_PAYLOAD_VERSION,
@@ -20,12 +23,12 @@ import {
 export const metadata = marketingMetadata({
   title: "API-Referenz: API, OAuth, Webhooks, Widget | platzeo.de",
   description:
-    "Die lesende API von platzeo, die Anmeldung per OAuth, ausgehende Webhooks und das Buchungs-Widget.",
+    "Die API von platzeo für Reservierungen, Gäste und freie Zeiten, die Anmeldung per OAuth, ausgehende Webhooks und das Buchungs-Widget.",
   path: "/api-referenz",
 });
 
 // Everything on this page is read off the code: app/api/v1/**,
-// lib/permissions/{authorize,identity,oauth-scopes}.ts, app/api/oauth/**,
+// lib/api-v1-openapi.ts, lib/permissions/{authorize,identity,oauth-scopes}.ts, app/api/oauth/**,
 // lib/webhooks.ts, lib/webhook-payloads.ts and public/widget.js. Change the
 // page with the code.
 
@@ -53,7 +56,67 @@ const scopes: { scope: string; description: string }[] = [
     scope: "api.availability.read",
     description: "Freie Zeiten abrufen.",
   },
+  {
+    scope: "api.reservations.read",
+    description: "Reservierungen mit den Namen der Gäste abrufen.",
+  },
+  {
+    scope: "api.reservations.write",
+    description: "Reservierungen anlegen, ändern und stornieren.",
+  },
+  {
+    scope: "api.guests.read",
+    description: "Gäste suchen und an Reservierungen Kontaktdaten, Anlass, Wünsche und eigene Antworten des Gastes sehen.",
+  },
+  {
+    scope: "api.webhooks.manage",
+    description: "Webhooks der eigenen Anwendung einrichten. Nur für API-Schlüssel.",
+  },
 ];
+
+const oauthScopes: { scope: string; description: string }[] = [
+  { scope: "restaurants", description: "Restaurantprofil und freie Zeiten" },
+  { scope: "reservations.read", description: "api.reservations.read" },
+  { scope: "reservations.write", description: "api.reservations.read und api.reservations.write" },
+  { scope: "guests.read", description: "api.guests.read" },
+];
+
+/** The fields of an object schema with their meaning, nested ones by their path. */
+function fieldsOf(schema: z.ZodType, prefix = ""): [string, string][] {
+  let inner = schema;
+  while (inner instanceof z.ZodOptional || inner instanceof z.ZodNullable) inner = inner.unwrap() as z.ZodType;
+  if (!(inner instanceof z.ZodObject)) return [];
+  return Object.entries(inner.shape as Record<string, z.ZodType>).flatMap(([name, field]): [string, string][] => {
+    const nested = fieldsOf(field, `${prefix}${name}.`);
+    if (nested.length > 0) return nested;
+    const optional = field instanceof z.ZodOptional ? "" : " Pflicht.";
+    return [[`${prefix}${name}`, `${(field.description ?? "").replace(/\.$/, "")}.${prefix === "" || prefix === "guest." ? optional : ""}`]];
+  });
+}
+
+/** The three oldest endpoints are described by hand above, the others by their schemas. */
+const DESCRIBED = new Set(["/restaurants", "/restaurant/{slug}/info", "/restaurant/{slug}/availability"]);
+const newerEndpoints = V1_ENDPOINTS.filter((e) => !DESCRIBED.has(e.path));
+
+const sampleOf = sampleWebhookData("reservation.confirmed") as { reservation: object; guest: object };
+const reservationSample = JSON.stringify({ ...sampleOf.reservation, guest: sampleOf.guest }, null, 2);
+
+const createExample = `curl https://platzeo.de/api/v1/reservations \\
+  -H "X-API-Key: plz_live_..." \\
+  -H "Content-Type: application/json" \\
+  -H "Idempotency-Key: 6f1c1b1e-0a4e-4a0b-9d6e-2f6f0a1c7b11" \\
+  -d '{
+    "date": "2027-04-20",
+    "time": "19:30",
+    "partySize": 4,
+    "guest": {
+      "firstName": "Anna",
+      "lastName": "Beispiel",
+      "email": "anna.beispiel@example.com",
+      "phone": "+49 30 1234567"
+    },
+    "notes": "Bitte ein Tisch am Fenster."
+  }'`;
 
 const apiEndpoints: ApiEndpoint[] = [
   {
@@ -131,7 +194,7 @@ const errors: { status: string; code: string; description: string }[] = [
     status: "400",
     code: "INVALID_PARAMETER",
     description:
-      "Ein Parameter ist keine ganze Zahl in seinen Grenzen. Die Felder parameter, min und max nennen ihn.",
+      "Ein Parameter hat einen ungültigen Wert. Das Feld parameter nennt ihn, bei Zahlen nennen min und max die Grenzen.",
   },
   {
     status: "400",
@@ -147,6 +210,16 @@ const errors: { status: string; code: string; description: string }[] = [
     status: "400",
     code: "UNKNOWN_PARAMETER",
     description: "Der Endpunkt kennt den Parameter nicht. Das Feld parameter nennt ihn.",
+  },
+  {
+    status: "400",
+    code: "INVALID_JSON",
+    description: "Der Body ist kein JSON-Objekt.",
+  },
+  {
+    status: "400",
+    code: "VALIDATION_FAILED",
+    description: "Felder des Body fehlen oder sind ungültig. Das Feld errors nennt je Feld den Grund, zum Beispiel guest.email.",
   },
   {
     status: "401",
@@ -169,12 +242,47 @@ const errors: { status: string; code: string; description: string }[] = [
     status: "404",
     code: "NOT_FOUND",
     description:
-      "Der Slug gehört nicht zum Restaurant des Schlüssels oder Tokens, oder den Endpunkt gibt es nicht.",
+      "Den Eintrag oder den Endpunkt gibt es nicht, oder er gehört zu einem anderen Restaurant als der Schlüssel oder das Token.",
+  },
+  {
+    status: "400, 403",
+    code: "OUTSIDE_OPENING_HOURS, RESTAURANT_CLOSED, TOO_SOON, TOO_FAR_AHEAD, DATE_IN_PAST, SAME_DAY_CLOSED, CUSTOM_FIELD_REQUIRED, BOOKING_DISABLED",
+    description: "Die Buchungsregeln des Restaurants lassen diese Reservierung nicht zu. error sagt, welche.",
+  },
+  {
+    status: "409",
+    code: "NO_TABLES_AVAILABLE, SLOT_NOT_AVAILABLE, EVENT_BLOCKED",
+    description: "Zu dieser Zeit ist beim Anlegen kein Tisch frei.",
+  },
+  {
+    status: "409",
+    code: "NO_FREE_TABLE",
+    description: "Zum Bestätigen oder für die geänderte Zeit oder Personenzahl ist kein Tisch frei. Die Reservierung bleibt, wie sie war.",
+  },
+  {
+    status: "400",
+    code: "NO_CHANGES",
+    description: "Der Body nennt nichts, was sich ändern soll.",
+  },
+  {
+    status: "409",
+    code: "RESERVATION_CHANGED",
+    description: "Jemand hat dasselbe seit Ihrer revision geändert. changed nennt die Felder, reservation den heutigen Stand.",
+  },
+  {
+    status: "409",
+    code: "INVALID_STATUS_CHANGE",
+    description: "Dieser Status kann nicht auf den jetzigen folgen. Die Felder from und to nennen beide.",
+  },
+  {
+    status: "409",
+    code: "IDEMPOTENCY_KEY_REUSED",
+    description: "Der Idempotency-Key gehört schon zu einer Anfrage mit anderem Inhalt.",
   },
   {
     status: "405",
     code: "METHOD_NOT_ALLOWED",
-    description: "Die API kennt nur GET. Der Header Allow nennt die erlaubten Methoden.",
+    description: "Der Header Allow nennt die Methoden, die der Endpunkt kennt.",
   },
   {
     status: "429",
@@ -242,6 +350,12 @@ const webhookEvents: { event: WebhookEvent; description: string }[] = [
   { event: "reservation.no_show", description: "Gast nicht erschienen" },
   { event: "guest.created", description: "Neuer Gast" },
   { event: "guest.updated", description: "Gast geändert" },
+  { event: "event_signup.created", description: "Anmeldung zu einer Veranstaltung" },
+  { event: "event_signup.updated", description: "Anmeldung geändert, auch bestätigt" },
+  { event: "event_signup.cancelled", description: "Anmeldung storniert. cancelledBy nennt, durch wen." },
+  { event: "resource_booking.created", description: "Aktivität gebucht" },
+  { event: "resource_booking.updated", description: "Buchung einer Aktivität geändert, auch bestätigt" },
+  { event: "resource_booking.cancelled", description: "Buchung einer Aktivität storniert. cancelledBy nennt, durch wen." },
   { event: "loyalty.card.created", description: "Treuekarte erstellt" },
   { event: "loyalty.stamp.added", description: "Stempel oder Punkte gutgeschrieben" },
   { event: "loyalty.reward.redeemed", description: "Belohnung eingelöst" },
@@ -252,7 +366,7 @@ const webhookEvents: { event: WebhookEvent; description: string }[] = [
 const sampleData = (event: WebhookEvent) => JSON.stringify({ data: sampleWebhookData(event) }, null, 2);
 
 const webhookDataExamples: { event: WebhookEvent; body: string }[] = (
-  ["reservation.cancelled", "guest.created", "loyalty.stamp.added", "loyalty.reward.redeemed"] as const
+  ["reservation.cancelled", "guest.created", "event_signup.created", "resource_booking.created", "loyalty.stamp.added", "loyalty.reward.redeemed"] as const
 ).map((event) => ({ event, body: sampleData(event) }));
 
 const webhookFieldGroups: { title: string; note: string; fields: Record<string, string> }[] = [
@@ -270,6 +384,26 @@ const webhookFieldGroups: { title: string; note: string; fields: Record<string, 
     title: "data.guest, zusätzlich",
     note: "Nur in guest.created und guest.updated.",
     fields: WEBHOOK_FIELDS.guestProfile,
+  },
+  {
+    title: "data.signup",
+    note: "In allen Ereignissen, die mit event_signup. beginnen. data.guest hat dort keine id: Eine Anmeldung hat eigene Kontaktdaten.",
+    fields: WEBHOOK_FIELDS.signup,
+  },
+  {
+    title: "data.event",
+    note: "Die Veranstaltung zur Anmeldung.",
+    fields: WEBHOOK_FIELDS.event,
+  },
+  {
+    title: "data.booking",
+    note: "In allen Ereignissen, die mit resource_booking. beginnen.",
+    fields: WEBHOOK_FIELDS.booking,
+  },
+  {
+    title: "data.resource",
+    note: "Die gebuchte Aktivität.",
+    fields: WEBHOOK_FIELDS.resource,
   },
   {
     title: "data.card",
@@ -378,6 +512,50 @@ const subTitle = itemHeadingClass;
 const bodyText = "max-w-[720px]";
 const blockClass = "flex flex-col gap-3";
 
+function FieldRows({ fields }: { fields: [string, string][] }) {
+  return (
+    <div className={rowList}>
+      {fields.map(([name, meaning]) => (
+        <div key={name} className={row}>
+          <code className={rowKey}>{name}</code>
+          <p>{meaning}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** An endpoint as its schemas describe it (lib/api-v1-openapi.ts). */
+function EndpointBlock({ endpoint: e }: { endpoint: V1Endpoint }) {
+  const body = e.body ? fieldsOf(e.body) : [];
+  const required = e.body === v1CreateReservation || e.path === "/webhooks";
+  return (
+    <div className={`${blockClass} pb-4`}>
+      <h3 className="flex flex-wrap items-baseline gap-x-3">
+        <span className={methodText}>{e.method}</span>
+        <code className="font-mono text-lg font-bold text-[var(--color-primary)] [overflow-wrap:anywhere]">
+          /api/v1{e.path}
+        </code>
+      </h3>
+      <p className={bodyText}>
+        {e.description} Berechtigung: <code className={inlineCode}>{e.scope}</code>.
+      </p>
+      {e.query && (
+        <>
+          <p className={bodyText}>Parameter:</p>
+          <FieldRows fields={Object.entries(e.query.shape).map(([name, field]) => [name, (field as z.ZodType).description ?? ""])} />
+        </>
+      )}
+      {body.length > 0 && (
+        <>
+          <p className={bodyText}>Felder des Body:</p>
+          <FieldRows fields={required ? body : body.map(([name, meaning]) => [name, meaning.replace(" Pflicht.", "")])} />
+        </>
+      )}
+    </div>
+  );
+}
+
 function EndpointRows({ endpoints }: { endpoints: Endpoint[] }) {
   return (
     <div className="flex max-w-[784px] flex-col gap-6">
@@ -401,16 +579,19 @@ export default function ApiRefPage() {
     <MarketingPageShell>
       <PageHeader
         title="API-Referenz"
-        subtitle="Was Sie heute anbinden können: eine lesende API für Restaurantdaten und freie Zeiten, die Anmeldung per OAuth, ausgehende Webhooks und das Buchungs-Widget."
+        subtitle="Was Sie heute anbinden können: eine API für Reservierungen, Gäste und freie Zeiten, die Anmeldung per OAuth, ausgehende Webhooks und das Buchungs-Widget."
       />
 
           <div className={apiSection}>
             <h2 className={sectionTitle}>Basis-URL</h2>
             <pre className={codeBlock}>https://platzeo.de/api/v1</pre>
             <p className={bodyText}>
-              Die API liest nur. Sie hat drei Endpunkte, und jede Anfrage gilt für genau ein
-              Restaurant. Reservierungen, Gäste oder Treuekarten lassen sich über die API
-              derzeit weder lesen noch ändern.
+              Jede Anfrage gilt für genau ein Restaurant. Die Beschreibung aller Endpunkte für
+              Werkzeuge und Codegeneratoren gibt es als{" "}
+              <a href="/api/v1/openapi.json" className={textLinkClass}>
+                OpenAPI-Datei
+              </a>
+              .
             </p>
           </div>
 
@@ -430,7 +611,7 @@ export default function ApiRefPage() {
                 Schlüssel beginnen mit <code className={inlineCode}>plz_live_</code> und
                 werden im Admin unter{" "}
                 <Link href="/admin/settings/api-keys" className={textLinkClass}>
-                  Einstellungen, API-Schlüssel
+                  Einstellungen, Verbindungen, API-Schlüssel
                 </Link>{" "}
                 erstellt. Ein Schlüssel gehört zu genau einem Restaurant, trägt die
                 Berechtigungen, die Sie ihm geben, und kann ein Ablaufdatum haben. platzeo
@@ -456,8 +637,8 @@ export default function ApiRefPage() {
           <div id="berechtigungen" className={apiSection}>
             <h2 className={sectionTitle}>Berechtigungen</h2>
             <p className={bodyText}>
-              Die API prüft zwei Berechtigungen. Ein Schlüssel braucht die des Endpunkts,
-              den er aufruft. Andere Berechtigungen kann ein neuer Schlüssel nicht bekommen.
+              Ein Schlüssel braucht die Berechtigung des Endpunkts, den er aufruft. Ein neuer
+              Schlüssel bekommt nur, was Sie auswählen.
             </p>
             <div className={rowList}>
               {scopes.map((s) => (
@@ -468,11 +649,19 @@ export default function ApiRefPage() {
               ))}
             </div>
             <p className={bodyText}>
-              Bei OAuth heißt der Zugriffsumfang <code className={inlineCode}>restaurants</code>{" "}
-              und steht für beide Berechtigungen. Den Umfang{" "}
-              <code className={inlineCode}>reservations</code> dürfen Sie mit anfragen, er
-              öffnet aber keinen Endpunkt: Er steht nicht auf der Freigabeseite und gehört
-              nicht zur Freigabe. Welchen Umfang ein Token trägt, steht im Feld{" "}
+              Bei OAuth fragt die Anwendung nach Umfängen, mehrere durch Leerzeichen getrennt:
+            </p>
+            <div className={rowList}>
+              {oauthScopes.map((s) => (
+                <div key={s.scope} className={row}>
+                  <code className={rowKey}>{s.scope}</code>
+                  <p>{s.description}</p>
+                </div>
+              ))}
+            </div>
+            <p className={bodyText}>
+              Den alten Umfang <code className={inlineCode}>reservations</code> dürfen Sie mit
+              anfragen, er öffnet aber keinen Endpunkt und gehört nicht zur Freigabe. Welchen Umfang ein Token trägt, steht im Feld{" "}
               <code className={inlineCode}>scope</code> der Token-Antwort. Eine Anfrage nur
               nach <code className={inlineCode}>reservations</code> und jeder andere Name
               werden mit <code className={inlineCode}>invalid_scope</code> abgelehnt.
@@ -505,6 +694,61 @@ export default function ApiRefPage() {
               also der Teil vor <code className={inlineCode}>.platzeo.de</code> in der Adresse
               Ihrer Buchungsseite. Mit einem anderen Slug antwortet die API mit 404.
             </p>
+          </div>
+
+          <div id="reservierungen" className={apiSection}>
+            <div>
+              <h2 className={sectionTitle}>Reservierungen, Gäste und Webhooks</h2>
+            </div>
+            {newerEndpoints.map((e) => (
+              <EndpointBlock key={`${e.method} ${e.path}`} endpoint={e} />
+            ))}
+            <div className={blockClass}>
+              <h3 className={subTitle}>Eine Reservierung anlegen</h3>
+              <pre className={codeBlock}>{createExample}</pre>
+              <p className={bodyText}>
+                Senden Sie im Header <code className={inlineCode}>Idempotency-Key</code> je Reservierung eine eigene
+                Kennung mit, zum Beispiel eine UUID. Kommt dieselbe Anfrage innerhalb von 24 Stunden noch einmal an,
+                legt platzeo keine zweite Reservierung an und antwortet mit der ersten und dem Header{" "}
+                <code className={inlineCode}>Idempotency-Replayed: true</code>. Eine abgelehnte Anfrage verbraucht die
+                Kennung nicht.
+              </p>
+              <p className={bodyText}>
+                Muss das Restaurant die Reservierung noch bestätigen, ist ihr Status{" "}
+                <code className={inlineCode}>pending</code>. Muss der Gast seine E-Mail-Adresse bestätigen, ist
+                zusätzlich <code className={inlineCode}>verificationRequired</code> gleich{" "}
+                <code className={inlineCode}>true</code>.
+              </p>
+            </div>
+            <div className={blockClass}>
+              <h3 className={subTitle}>Felder einer Reservierung</h3>
+              <FieldRows fields={fieldsOf(v1Reservation, "").map(([k, v]) => [k, v.replace(" Pflicht.", "")])} />
+              <pre className={codeBlock}>{reservationSample}</pre>
+              <p className={bodyText}>
+                <code className={inlineCode}>revision</code> steigt mit jeder Änderung. Senden Sie die gelesene
+                beim Ändern und Stornieren mit: Hat inzwischen jemand dasselbe Feld oder die Zeit geändert, kommt 409{" "}
+                <code className={inlineCode}>RESERVATION_CHANGED</code>, und nichts ist überschrieben. Eine Änderung an anderen Feldern gilt auch mit einer
+                alten <code className={inlineCode}>revision</code>.
+              </p>
+            </div>
+            <div className={blockClass}>
+              <h3 className={subTitle}>Felder eines Gastes</h3>
+              <FieldRows fields={fieldsOf(v1Guest, "").map(([k, v]) => [k, v.replace(" Pflicht.", "")])} />
+            </div>
+            <div className={blockClass}>
+              <h3 className={subTitle}>Änderungen abholen</h3>
+              <p className={bodyText}>
+                Mit <code className={inlineCode}>updatedSince</code> liefert die Liste, was seit einem Zeitpunkt
+                angelegt oder geändert wurde, auch Stornierungen. Nehmen Sie für die nächste Abfrage den Beginn der
+                letzten, eine Minute zurückgerechnet, und verarbeiten Sie jede{" "}
+                <code className={inlineCode}>id</code> mit derselben{" "}
+                <code className={inlineCode}>revision</code> nur einmal. Schneller geht es mit einem{" "}
+                <a href="#webhooks" className={textLinkClass}>
+                  Webhook
+                </a>
+                .
+              </p>
+            </div>
           </div>
 
           <div id="fehler" className={apiSection}>
@@ -600,7 +844,7 @@ export default function ApiRefPage() {
               Eine Verbindung endet, wenn Ihre Anwendung sie widerruft, wenn jemand sie im Admin
               unter{" "}
               <Link href="/admin/settings/connected-apps" className={textLinkClass}>
-                Einstellungen → Anwendungen
+                Einstellungen → Verbindungen → Verbundene Anwendungen
               </Link>{" "}
               trennt, wenn die Person, die freigegeben hat, das Team des Restaurants verlässt
               oder ihr Passwort ändert, und nach zwölf Monaten ohne Nutzung (kein API-Aufruf und
@@ -617,9 +861,9 @@ export default function ApiRefPage() {
               <h2 className={sectionTitle}>Webhooks</h2>
               <p className={sectionText}>
                 platzeo ruft Ihre Adresse auf, wenn im Restaurant etwas passiert. Webhooks
-                richten Sie im Admin unter <em>Webhooks</em> ein: Adresse, Ereignisse, eigene
-                Header, Zeitlimit und Wiederholungen. Eine API zum Verwalten von Webhooks gibt
-                es nicht. Die Adresse muss öffentlich erreichbar sein und https verwenden.
+                richten Sie im Admin unter <em>Einstellungen, Verbindungen, Webhooks</em> ein: Adresse,
+                Ereignisse, eigene Header, Zeitlimit und Wiederholungen. Eine Anwendung mit
+                API-Schlüssel kann ihre Webhooks über die API selbst einrichten. Die Adresse muss öffentlich erreichbar sein und https verwenden.
               </p>
             </div>
             <div className={rowList}>
@@ -744,7 +988,9 @@ export default function ApiRefPage() {
                 Schlägt ein Versuch fehl, wiederholt platzeo die Zustellung nach 1 Minute, 5
                 Minuten, 30 Minuten und 2 Stunden, danach alle 6 Stunden. Voreingestellt sind
                 drei Wiederholungen, einstellbar sind 0 bis 10. Nach der letzten stellt platzeo
-                das Ereignis nicht erneut zu. Das Protokoll im Admin zeigt jeden Versuch.
+                das Ereignis nicht erneut zu. Das Protokoll im Admin zeigt jeden Versuch, und eine
+                Zustellung lässt sich dort 30 Tage lang von Hand noch einmal senden, mit derselben
+                Zustell-ID.
               </p>
               <p className={bodyText}>
                 Alle Versuche einer Zustellung haben dieselbe Zustell-ID (

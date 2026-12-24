@@ -11,6 +11,7 @@ import { dateStrInTz } from "@/lib/dates";
 import { recordEvent, initial, shortGuestName } from "@/lib/events";
 import { queueSignupMail } from "@/lib/events/mail/guest-queue";
 import { eventNotFound, loadEvent, mailableAddress, seatUsage } from "../../_lib/shared";
+import { dispatchSignup } from "@/lib/webhooks";
 
 export async function GET(
   _request: NextRequest,
@@ -140,5 +141,6 @@ export async function POST(
     throw err;
   }
 
+  dispatchSignup(ctx.restaurantId, event, null, signup);
   return Response.json({ ...signup, guestNotified: notify }, { status: 201 });
 }

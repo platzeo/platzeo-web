@@ -84,7 +84,6 @@ const NOT_BUILT: [RegExp, string][] = [
   [/Coming Soon|bald verfügbar|demnächst verfügbar/i, "something that is not there yet"],
   [/Live-Chat/i, "live chat"],
   [/TestFlight|\biOS und Android\b/i, "an iOS staff app"],
-  [/OpenAPI/i, "an OpenAPI specification"],
   [/\/api\/auth\/token|\/api\/reservations|\/api\/guests|\/api\/loyalty\/\{slug\}\/(stamp|redeem)/, "API endpoints that do not exist"],
   [/Kette-Tarif|Tarif „Kette|Enterprise-Kunde|Account Manager/, "old plan names"],
   [/Bewertung|Anzahlung/, "guest reviews or deposits"],

@@ -1,0 +1,11 @@
+{
+  "name": "platzeo-zapier",
+  "version": "0.1.0",
+  "description": "Zapier app for platzeo, the reservation system for restaurants",
+  "private": true,
+  "main": "index.js",
+  "engines": { "node": ">=22" },
+  "scripts": { "test": "node --test test/*.test.js" },
+  "dependencies": { "zapier-platform-core": "19.4.0" },
+  "devDependencies": { "zapier-platform-cli": "19.4.0" }
+}

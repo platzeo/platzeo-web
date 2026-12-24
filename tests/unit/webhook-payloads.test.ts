@@ -93,6 +93,11 @@ const NEVER_SENT = [
 function rawFor(event: WebhookEvent): Record<string, unknown> {
   if (event.startsWith("reservation.")) return { reservation: reservationRow, guest: guestRow, source: "guest_self_service" };
   if (event.startsWith("guest.")) return { guest: guestRow };
+  const event_ = { id: "e-1", title: "Weinprobe", startsAt: new Date(), endsAt: new Date(), internal: "x" };
+  if (event.startsWith("event_signup.")) return { signup: { ...guestRow, notes: null, status: "confirmed", partySize: 2 }, event: event_ };
+  if (event.startsWith("resource_booking.")) {
+    return { booking: { id: "b-1", status: "confirmed", partySize: 2 }, resource: { id: "a-1", name: "Dart", internal: "x" }, guest: guestRow };
+  }
   return { card: cardRow, delta: 1, reward: { id: "rw-1", title: "Kaffee", kind: "threshold", internal: "x" } };
 }
 
@@ -115,6 +120,14 @@ describe("payloads", () => {
           ...Object.keys(WEBHOOK_FIELDS.guest),
           ...Object.keys(WEBHOOK_FIELDS.guestProfile),
         ]);
+      } else if (event.startsWith("event_signup.")) {
+        expect(Object.keys(data.signup), event).toEqual(Object.keys(WEBHOOK_FIELDS.signup));
+        expect(Object.keys(data.event), event).toEqual(Object.keys(WEBHOOK_FIELDS.event));
+        expect("cancelledBy" in data, event).toBe(event === "event_signup.cancelled");
+      } else if (event.startsWith("resource_booking.")) {
+        expect(Object.keys(data.booking), event).toEqual(Object.keys(WEBHOOK_FIELDS.booking));
+        expect(Object.keys(data.resource), event).toEqual(Object.keys(WEBHOOK_FIELDS.resource));
+        expect("cancelledBy" in data, event).toBe(event === "resource_booking.cancelled");
       } else {
         expect(Object.keys(data.card), event).toEqual(Object.keys(WEBHOOK_FIELDS.card));
         expect("delta" in data, event).toBe(event !== "loyalty.card.created");
@@ -126,6 +139,7 @@ describe("payloads", () => {
   it("a reservation is given as an integrator needs it: time without seconds, tables with names", () => {
     expect(reservationPayload(reservationRow, new Map([["t-1", "Tisch 1"]]))).toEqual({
       id: "res-1",
+      revision: 1,
       status: "confirmed",
       date: "2026-04-20",
       time: "19:30",

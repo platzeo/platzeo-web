@@ -1,6 +1,7 @@
 import { pruneAccountTokens } from "@/lib/account-retention";
 import { pruneBookingEvents } from "@/lib/analytics/booking-events-retention";
 import { pruneRateLimits } from "@/lib/api-rate-limit";
+import { pruneApiIdempotencyKeys } from "@/lib/api-v1-idempotency";
 import { cronRefusal, runCronJob } from "@/lib/cron";
 import { drainRestaurantMail } from "@/lib/events/mail/drain";
 import { drainGuestMail } from "@/lib/events/mail/guest-drain";
@@ -34,11 +35,11 @@ import { drainWebhookOutbox, pruneWebhooks } from "@/lib/webhooks";
  * booking (lib/guests/retention.ts) and deletes what is past its retention:
  * audit entries, realtime events and push rows (lib/events/retention.ts),
  * webhook deliveries (lib/webhooks.ts), rate-limit windows that ended
- * (lib/api-rate-limit.ts), loyalty idempotency keys
- * (lib/loyalty/idempotency.ts), used-up links, sessions and requests of
- * accounts (lib/account-retention.ts), the booking form's usage statistics
- * (lib/analytics/booking-events-retention.ts) and files of imports
- * (lib/import/job.ts). A count of null
+ * (lib/api-rate-limit.ts), loyalty and API idempotency keys
+ * (lib/loyalty/idempotency.ts, lib/api-v1-idempotency.ts), used-up links,
+ * sessions and requests of accounts (lib/account-retention.ts), the booking
+ * form's usage statistics (lib/analytics/booking-events-retention.ts) and
+ * files of imports (lib/import/job.ts). A count of null
  * means that table could not be pruned this time; the others still were.
  *
  * Both are safe to call as often as you like.
@@ -80,6 +81,7 @@ async function prune() {
     webhookDeliveries: webhooks?.webhookDeliveries ?? null,
     rateLimits: await attempt("rate limits", () => pruneRateLimits()),
     idempotencyKeys: await attempt("idempotency keys", () => pruneIdempotencyKeys()),
+    apiIdempotencyKeys: await attempt("API idempotency keys", () => pruneApiIdempotencyKeys()),
     accountTokens: await attempt("account tokens", () => pruneAccountTokens()),
     bookingEvents: await attempt("booking events", () => pruneBookingEvents()),
     imports: await attempt("imports", () => pruneImports()),

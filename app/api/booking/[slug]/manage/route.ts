@@ -14,7 +14,7 @@ import {
 } from "@/lib/db/schema";
 import { eq, and, inArray } from "drizzle-orm";
 import { queueActivityMail, queueReservationMail, queueSignupMail } from "@/lib/events/mail/guest-queue";
-import { dispatchWebhook } from "@/lib/webhooks";
+import { dispatchActivityBooking, dispatchSignup, dispatchWebhook } from "@/lib/webhooks";
 import { change, recordEvent, shortGuestName } from "@/lib/events";
 import { shortDate } from "@/lib/events/diff";
 import { clientIp, hashToken } from "@/lib/security";
@@ -513,6 +513,7 @@ async function cancelResourceBooking(slug: string, token: string, requested: Boo
   });
   if (!updated) return bookingErrorResponse("ALREADY_CANCELLED", 400, lang);
 
+  dispatchActivityBooking(restaurant.id, { resource, guest }, booking, updated, "guest");
   return Response.json({ status: "cancelled", booking: { id: updated.id, status: updated.status } });
 }
 
@@ -562,5 +563,6 @@ async function cancelEventSignup(slug: string, token: string, requested: Booking
   });
   if (!updated) return bookingErrorResponse("ALREADY_CANCELLED", 400, lang);
 
+  dispatchSignup(restaurant.id, event, signup, updated, "guest");
   return Response.json({ status: "cancelled", signup: { id: updated.id, status: updated.status } });
 }

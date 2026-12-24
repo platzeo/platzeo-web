@@ -14,7 +14,7 @@ import { canSeeReservationDate, guestOnReservation } from "@/lib/permissions/day
 import { withMailFlag } from "@/lib/reservation-guest-mail";
 import { statusMoments } from "@/lib/reservation-moments";
 import { queueMailForChange, type GuestNotified } from "@/lib/events/mail/guest-queue";
-import { dispatchWebhook, type WebhookEvent } from "@/lib/webhooks";
+import { dispatchReservationChange } from "@/lib/webhooks";
 import { recordEvent } from "@/lib/events";
 import { changeReservation, type Reservation, type ReservationPatch } from "@/lib/reservation-change";
 import { MAX_VISIT_MINUTES } from "@/lib/booking-fields";
@@ -268,31 +268,7 @@ export async function PATCH(
     await recordEvent(ctx, { action: "table.status", audit: false });
   }
 
-  if (result.changed) {
-    dispatchWebhook({
-      restaurantId,
-      event: "reservation.updated",
-      data: { reservation: updated },
-    });
-  }
-
-  if (statusChanged) {
-    const statusEventMap: Record<string, WebhookEvent> = {
-      confirmed: "reservation.confirmed",
-      cancelled: "reservation.cancelled",
-      seated: "reservation.seated",
-      completed: "reservation.completed",
-      no_show: "reservation.no_show",
-    };
-    const specific = statusEventMap[updated.status];
-    if (specific) {
-      dispatchWebhook({
-        restaurantId,
-        event: specific,
-        data: { reservation: updated },
-      });
-    }
-  }
+  if (result.changed) dispatchReservationChange(existing, updated);
 
   return Response.json({
     ...updated,

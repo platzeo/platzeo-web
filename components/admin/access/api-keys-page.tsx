@@ -7,11 +7,12 @@ import { Button } from "@/components/ui/button";
 import { SettingsShell } from "@/components/admin/settings-nav";
 import { useAccess } from "@/components/access-provider";
 import { isPermission, type Permission } from "@/lib/permissions/catalogue";
-import { API_SCOPES_IN_USE, permissionLabel } from "@/lib/permissions/describe";
+import { API_SCOPES_IN_USE, DEFAULT_API_SCOPES, permissionLabel } from "@/lib/permissions/describe";
 import { cn } from "@/lib/utils";
 import { PermissionPicker } from "./permission-picker";
 import { accessRequest, useAccessAction } from "./request";
 import {
+  BackToConnections,
   CopyButton,
   FOCUS,
   Field,
@@ -94,8 +95,9 @@ export function ApiKeysPage() {
   }, [keys]);
 
   return (
-    <SettingsShell active="apikeys" subtitle="Zugänge für eigene Anwendungen">
+    <SettingsShell active="connections" subtitle="Zugänge für eigene Anwendungen">
       <div className="max-w-4xl">
+        <BackToConnections />
         <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
           <div className="min-w-0 max-w-xl">
             <SectionTitle>API-Schlüssel</SectionTitle>
@@ -396,7 +398,7 @@ function CreateKey({
   const reasonFor = useCallback((p: Permission) => (can(p) ? null : NOT_HELD), [can]);
   const [name, setName] = useState("");
   const [expires, setExpires] = useState("");
-  const [selected, setSelected] = useState<Set<Permission>>(() => new Set(IN_USE.filter((p) => can(p))));
+  const [selected, setSelected] = useState<Set<Permission>>(() => new Set(DEFAULT_API_SCOPES.filter((p) => can(p))));
   const [errors, setErrors] = useState<{ name?: string; scopes?: string; expires?: string }>({});
   const action = useAccessAction();
   const min = useMemo(() => tomorrow(), []);
@@ -460,7 +462,6 @@ function CreateKey({
         <div className="mt-8 max-w-2xl">
           <h4 className="text-sm font-semibold text-[var(--color-on-surface)]">Was darf der Schlüssel?</h4>
           <Muted className="mt-1">
-            Die öffentliche API liefert das Restaurantprofil mit Öffnungszeiten und die freien Zeiten.
             Geben Sie einem Schlüssel nur, was die Anwendung braucht.
           </Muted>
           <div className="mt-4">

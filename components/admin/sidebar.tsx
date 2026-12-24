@@ -19,7 +19,6 @@ import {
   UtensilsCrossed,
   LogOut,
   X,
-  Webhook,
   Smartphone,
   PartyPopper,
   Gamepad2,
@@ -51,7 +50,6 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   "/admin/analytics": BarChart3,
   "/admin/booking-page": Palette,
   "/admin/loyalty": Gift,
-  "/admin/webhooks": Webhook,
   "/admin/staff-app": Smartphone,
   "/admin/billing": CreditCard,
   "/admin/activity": History,
@@ -213,7 +211,11 @@ export function Sidebar() {
         {/* Navigation */}
         <nav className="flex-1 min-h-0 overflow-y-auto px-3 py-4 space-y-0.5">
           {navItems.map(({ href, label, icon: Icon }) => {
-            const active = pathname === href || pathname.startsWith(href + "/");
+            const active =
+              pathname === href ||
+              pathname.startsWith(href + "/") ||
+              // Opened from the settings, under "Verbindungen".
+              (href === "/admin/settings" && pathname.startsWith("/admin/webhooks"));
             return (
               <Link
                 key={href}

@@ -19,6 +19,7 @@ import {
   hasMailAddress,
 } from "@/lib/resource-admin";
 import { loadHours, parseHours, replaceHours, type HoursInput } from "../_lib/hours";
+import { dispatchActivityBooking } from "@/lib/webhooks";
 
 const NOT_FOUND = { error: "Aktivität nicht gefunden" };
 
@@ -325,7 +326,7 @@ export async function DELETE(
       },
       tx,
     );
-    return { deleted: true as const, coming };
+    return { deleted: true as const, coming, resource };
   });
   if (!result) return apiError("NOT_FOUND", NOT_FOUND);
 
@@ -340,6 +341,9 @@ export async function DELETE(
       count: coming.length,
       guestsWithEmail,
     });
+  }
+  for (const { booking, guest } of coming) {
+    dispatchActivityBooking(restaurantId, { resource: result.resource, guest }, booking, { ...booking, status: "cancelled" });
   }
   return Response.json({ success: true, cancelledBookings: coming.length, guestsNotified: guestsWithEmail });
 }

@@ -15,6 +15,7 @@ import { db } from "@/lib/db";
 import {
   customRoles,
   oauthTokens,
+  calendarFeeds,
   staffDevices,
   staffLoginTokens,
   userRestaurants,
@@ -367,7 +368,7 @@ export async function restaurantsWhereLastOwner(userId: string, conn: Conn = db)
 /**
  * End everything that lets `userId` act in `restaurantId` from a device or a
  * delegated token: staff-app devices with their sessions, unused QR logins,
- * OAuth grants for that restaurant (decision R8, finding 3).
+ * the calendar address, OAuth grants for that restaurant (decision R8, finding 3).
  */
 export async function revokeRestaurantCredentials(
   conn: Conn,
@@ -398,6 +399,10 @@ export async function revokeRestaurantCredentials(
     .where(
       and(eq(staffLoginTokens.restaurantId, restaurantId), eq(staffLoginTokens.userId, userId)),
     );
+  // The address of the calendar must not come back to life with the person.
+  await conn
+    .delete(calendarFeeds)
+    .where(and(eq(calendarFeeds.restaurantId, restaurantId), eq(calendarFeeds.userId, userId)));
   await conn
     .update(oauthTokens)
     .set({ revokedAt: now })

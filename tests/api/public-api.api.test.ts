@@ -208,7 +208,7 @@ describe("errors and headers", () => {
   it("every error is JSON with a German sentence and a code", async () => {
     expectError(await apiKeyRequest(key, "/api/v1/restaurant/gibt-es-nicht/info"), 404, "NOT_FOUND");
     expectError(await apiKeyRequest(key, "/api/v1/restaurant/gibt-es-nicht/availability"), 404, "NOT_FOUND");
-    expectError(await apiKeyRequest(key, "/api/v1/reservations"), 404, "NOT_FOUND");
+    expectError(await apiKeyRequest(key, "/api/v1/tische"), 404, "NOT_FOUND");
     expectError(await apiKeyRequest(key, "/api/v1"), 404, "NOT_FOUND");
     expectError(await request("/api/v1/restaurants/etwas"), 404, "NOT_FOUND");
     expectError(await request("/api/v1/restaurants"), 401, "UNAUTHENTICATED");

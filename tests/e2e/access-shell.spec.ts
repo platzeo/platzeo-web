@@ -24,7 +24,6 @@ const ALL_NAV = [
   "Analytics",
   "Buchungsseite",
   "Treueprogramm",
-  "Webhooks",
   "Staff App",
   "Abrechnung",
   "Einstellungen",

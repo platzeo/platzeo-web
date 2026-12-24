@@ -129,6 +129,10 @@ const FIXED_ENV = {
   GOOGLE_WALLET_ISSUER_ID: "",
   GOOGLE_WALLET_SERVICE_ACCOUNT_EMAIL: "",
   GOOGLE_WALLET_SERVICE_ACCOUNT_KEY: "",
+  // No Telegram: the bot is never asked to write to a real chat.
+  TELEGRAM_BOT_TOKEN: "",
+  TELEGRAM_BOT_USERNAME: "",
+  TELEGRAM_WEBHOOK_SECRET: "",
   // Push: no Firebase credentials. The fake transport records in
   // push_deliveries what would have been sent and sends nothing.
   FCM_PROJECT_ID: "",

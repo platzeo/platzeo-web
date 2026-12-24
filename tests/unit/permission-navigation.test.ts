@@ -19,7 +19,6 @@ const ALL_NAV = [
   "Analytics",
   "Buchungsseite",
   "Treueprogramm",
-  "Webhooks",
   "Staff App",
   "Abrechnung",
   "Einstellungen",
@@ -41,7 +40,7 @@ const ROLES: Array<{
     // Both hold `settings.profile` (the notification mails) and
     // `integrations.oauth.authorize` (connected applications). Only the
     // owner holds `settings.export`, the data export (S3PR-05).
-    settings: ["Profil", "Öffnungszeiten", "Buchungseinstellungen", "Benachrichtigungen", "Tische & Raumplan", "Team", "Rollen", "API-Schlüssel", "Anwendungen", "Datenimport", "Datenexport", "Mein Konto"],
+    settings: ["Profil", "Öffnungszeiten", "Buchungseinstellungen", "Benachrichtigungen", "Tische & Raumplan", "Team", "Rollen", "Verbindungen", "Datenimport", "Datenexport", "Mein Konto"],
   },
   {
     role: "manager",
@@ -50,28 +49,28 @@ const ROLES: Array<{
     home: "/admin/dashboard",
     // Both hold `settings.profile` (the notification mails) and
     // `integrations.oauth.authorize` (connected applications).
-    settings: ["Profil", "Öffnungszeiten", "Buchungseinstellungen", "Benachrichtigungen", "Tische & Raumplan", "Team", "Rollen", "API-Schlüssel", "Anwendungen", "Datenimport", "Mein Konto"],
+    settings: ["Profil", "Öffnungszeiten", "Buchungseinstellungen", "Benachrichtigungen", "Tische & Raumplan", "Team", "Rollen", "Verbindungen", "Datenimport", "Mein Konto"],
   },
   {
     role: "host",
     label: "Empfang",
     nav: ["Dashboard", "Kalender", "Reservierungen", "Veranstaltungen", "Aktivitäten", "Tische", "Gäste", "Analytics", "Treueprogramm", "Einstellungen"],
     home: "/admin/dashboard",
-    settings: ["Mein Konto"],
+    settings: ["Verbindungen", "Mein Konto"],
   },
   {
     role: "service",
     label: "Service",
     nav: ["Dashboard", "Kalender", "Reservierungen", "Tische", "Einstellungen"],
     home: "/admin/dashboard",
-    settings: ["Mein Konto"],
+    settings: ["Verbindungen", "Mein Konto"],
   },
   {
     role: "viewer",
     label: "Nur ansehen",
     nav: ["Dashboard", "Kalender", "Reservierungen", "Tische", "Einstellungen"],
     home: "/admin/dashboard",
-    settings: ["Mein Konto"],
+    settings: ["Verbindungen", "Mein Konto"],
   },
   {
     role: "accountant",

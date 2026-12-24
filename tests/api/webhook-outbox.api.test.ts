@@ -197,6 +197,59 @@ describe("in this process, to a local listener", () => {
     expect((await outboxOf(hook.id))[0]).toMatchObject({ status: "delivered", attempts: 2, body: null });
   });
 
+  it("a delivery of the log is sent again by hand with the same id, before and after the retries end", async () => {
+    answer = 500;
+    const hook = await createHook({ maxRetries: 1 });
+    const row = await dispatchAndWait(hook);
+    const logged = async () => (await deliveriesOf(hook.id))[0];
+
+    // A retry is still due: this one takes its place, and it was the last.
+    expect(await hooks.resendDelivery(hook, await logged())).toMatchObject({ success: false, statusCode: 500 });
+    expect((await outboxOf(hook.id))[0]).toMatchObject({ status: "failed", attempts: 2 });
+    const counters = async () => {
+      const [h] = await db.select().from(schema.webhooks).where(eq(schema.webhooks.id, hook.id));
+      return [h.successCount, h.failureCount];
+    };
+    expect(await counters()).toEqual([0, 1]);
+
+    // Given up: it still goes out, starts no retries and moves the count.
+    expect(await hooks.resendDelivery(hook, await logged())).toMatchObject({ success: false });
+    expect(await counters()).toEqual([0, 1]);
+    answer = 200;
+    expect(await hooks.resendDelivery(hook, await logged())).toMatchObject({ success: true, statusCode: 200 });
+    expect(await counters()).toEqual([1, 0]);
+    expect((await hooks.drainWebhookOutbox({ now: later(48 * 60 * MINUTE) })).rows).toBe(0);
+    expect(seen.map((s) => [s.headers["x-platzeo-delivery"], s.headers["x-platzeo-attempt"], s.body])).toEqual(
+      ["1", "2", "3", "4"].map((attempt) => [row.id, attempt, seen[0].body]),
+    );
+  });
+
+  it("a delivery is not sent by hand while an attempt is running", async () => {
+    answer = 500;
+    const hook = await createHook();
+    await dispatchAndWait(hook);
+    const [logged] = await deliveriesOf(hook.id);
+    // The retry has been claimed by somebody and has no outcome yet.
+    await db
+      .update(schema.webhookOutbox)
+      .set({ attempts: 2, nextAttemptAt: later(2 * MINUTE) })
+      .where(eq(schema.webhookOutbox.webhookId, hook.id));
+    expect(await hooks.resendDelivery(hook, logged)).toBe("running");
+    expect(seen).toHaveLength(1);
+    // Its lease ran out: whoever had it is gone.
+    await db.update(schema.webhookOutbox).set({ nextAttemptAt: later(-1000) }).where(eq(schema.webhookOutbox.webhookId, hook.id));
+    expect(await hooks.resendDelivery(hook, logged)).toMatchObject({ statusCode: 500 });
+  });
+
+  it("no webhook fills a batch while others wait", async () => {
+    const [busy, other] = [await createHook({ name: "viel" }), await createHook({ name: "wenig", url: `${listenerUrl}?wenig` })];
+    const row = (hook: Webhook, i: number) => ({ webhookId: hook.id, event: "guest.created", body: `{"n":"${hook.name}"}`, nextAttemptAt: later(-MINUTE + i) });
+    await db.insert(schema.webhookOutbox).values([...Array.from({ length: 12 }, (_, i) => row(busy, i)), row(other, 1000)]);
+    expect(await hooks.drainWebhookOutbox()).toMatchObject({ rows: 13, delivered: 13 });
+    // The first ten are one batch. The other one was due last.
+    expect(seen.slice(0, 10).filter((s) => s.body.includes("wenig"))).toHaveLength(1);
+  });
+
   it("gives up after the webhook's number of retries and says so in the log", async () => {
     answer = 500;
     const hook = await createHook({ maxRetries: 2 });

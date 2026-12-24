@@ -30,6 +30,10 @@ function urlForAudit(url: string): string {
   }
 }
 
+/** Team channels have routes of their own; their address is a secret this one would show. */
+const ownWebhook = (id: string, restaurantId: string) =>
+  and(eq(webhooks.id, id), eq(webhooks.restaurantId, restaurantId), eq(webhooks.kind, "webhook"));
+
 const webhookNotFound = () => apiError("NOT_FOUND", { error: "Diesen Webhook gibt es nicht (mehr)." });
 
 export async function GET(
@@ -44,7 +48,7 @@ export async function GET(
   const [hook] = await db
     .select()
     .from(webhooks)
-    .where(and(eq(webhooks.id, id), eq(webhooks.restaurantId, ctx.restaurantId)))
+    .where(ownWebhook(id, ctx.restaurantId))
     .limit(1);
 
   if (!hook) return webhookNotFound();
@@ -84,13 +88,13 @@ export async function PATCH(
   const [before] = await db
     .select()
     .from(webhooks)
-    .where(and(eq(webhooks.id, id), eq(webhooks.restaurantId, ctx.restaurantId)))
+    .where(ownWebhook(id, ctx.restaurantId))
     .limit(1);
 
   const [updated] = await db
     .update(webhooks)
     .set(updates)
-    .where(and(eq(webhooks.id, id), eq(webhooks.restaurantId, ctx.restaurantId)))
+    .where(ownWebhook(id, ctx.restaurantId))
     .returning();
 
   if (!updated) return webhookNotFound();
@@ -125,7 +129,7 @@ export async function DELETE(
 
   const [deleted] = await db
     .delete(webhooks)
-    .where(and(eq(webhooks.id, id), eq(webhooks.restaurantId, ctx.restaurantId)))
+    .where(ownWebhook(id, ctx.restaurantId))
     .returning({ id: webhooks.id, name: webhooks.name });
 
   if (!deleted) return webhookNotFound();

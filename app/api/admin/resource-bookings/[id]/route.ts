@@ -17,6 +17,7 @@ import {
   noUnitFree,
 } from "@/lib/resource-admin";
 import { inHouseBlock, loadHouseBlocks } from "@/lib/resource-event-blocks";
+import { dispatchActivityBooking } from "@/lib/webhooks";
 
 const NOT_FOUND = { error: "Buchung nicht gefunden" };
 
@@ -156,6 +157,7 @@ export async function PATCH(
   }
   if (!result) return apiError("NOT_FOUND", NOT_FOUND);
   const { before, updated, takesUnitAgain, guestNotified } = result;
+  dispatchActivityBooking(restaurantId, { resource, guest }, before, updated);
 
   // Notes can hold personal data: that they changed is recorded, not what they say.
   const changes = [
@@ -255,6 +257,7 @@ export async function DELETE(
     return row;
   });
   if (!deleted) return apiError("NOT_FOUND", NOT_FOUND);
+  if (isComing(deleted)) dispatchActivityBooking(restaurantId, found, deleted, { ...deleted, status: "cancelled" });
 
   return Response.json({ success: true, guestNotified });
 }

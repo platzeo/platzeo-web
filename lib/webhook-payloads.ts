@@ -30,6 +30,12 @@ export const WEBHOOK_EVENTS = [
   "reservation.no_show",
   "guest.created",
   "guest.updated",
+  "event_signup.created",
+  "event_signup.updated",
+  "event_signup.cancelled",
+  "resource_booking.created",
+  "resource_booking.updated",
+  "resource_booking.cancelled",
   "loyalty.card.created",
   "loyalty.stamp.added",
   "loyalty.reward.redeemed",
@@ -47,6 +53,12 @@ export const WEBHOOK_EVENT_LABELS: Record<WebhookEvent, string> = {
   "reservation.no_show": "Gast nicht erschienen",
   "guest.created": "Neuer Gast",
   "guest.updated": "Gast aktualisiert",
+  "event_signup.created": "Anmeldung zur Veranstaltung",
+  "event_signup.updated": "Anmeldung geändert",
+  "event_signup.cancelled": "Anmeldung storniert",
+  "resource_booking.created": "Aktivität gebucht",
+  "resource_booking.updated": "Buchung einer Aktivität geändert",
+  "resource_booking.cancelled": "Buchung einer Aktivität storniert",
   "loyalty.card.created": "Treuekarte erstellt",
   "loyalty.stamp.added": "Stempel/Punkte vergeben",
   "loyalty.reward.redeemed": "Belohnung eingelöst",
@@ -56,6 +68,8 @@ export const WEBHOOK_EVENT_LABELS: Record<WebhookEvent, string> = {
 
 export type WebhookReservation = {
   id: string;
+  /** Counts the changes; the public API takes it back with a change. */
+  revision: number;
   status: string;
   /** YYYY-MM-DD, the restaurant's day. */
   date: string;
@@ -105,8 +119,54 @@ export type WebhookLoyaltyCard = {
   expiresAt: string | null;
 };
 
+export type WebhookEventSignup = {
+  id: string;
+  /** pending | confirmed | cancelled */
+  status: string;
+  partySize: number;
+  notes: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+};
+
+export type WebhookResourceBooking = {
+  id: string;
+  /** pending | confirmed | completed | no_show | cancelled */
+  status: string;
+  startsAt: string | null;
+  endsAt: string | null;
+  partySize: number;
+  priceCents: number;
+  notes: string | null;
+  source: string;
+  /** The table reservation it was booked with. */
+  reservationId: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+};
+
+type CancelledBy = "guest" | "restaurant" | "expired";
+
 export type WebhookData =
-  | { reservation: WebhookReservation; guest: WebhookGuest | null; cancelledBy?: "guest" | "restaurant" | "expired" }
+  | {
+      signup: WebhookEventSignup;
+      event: { id: string; title: string; startsAt: string | null; endsAt: string | null };
+      /** A sign-up has its own contact data and no record in the guest list. */
+      guest: Omit<WebhookGuest, "id">;
+      cancelledBy?: CancelledBy;
+    }
+  | {
+      booking: WebhookResourceBooking;
+      resource: { id: string; name: string };
+      guest: WebhookGuest | null;
+      cancelledBy?: CancelledBy;
+    }
+  | {
+      reservation: WebhookReservation;
+      /** Without `email` and `phone` for an API key that may not look guests up. */
+      guest: (Omit<WebhookGuest, "email" | "phone"> & Partial<WebhookGuest>) | null;
+      cancelledBy?: CancelledBy;
+    }
   | { guest: WebhookGuestProfile }
   | { card: WebhookLoyaltyCard; delta?: number; reward?: { id: string | null; title: string } };
 
@@ -114,6 +174,7 @@ export type WebhookData =
 export const WEBHOOK_FIELDS = {
   reservation: {
     id: "Kennung der Reservierung",
+    revision: "zählt die Änderungen an der Reservierung",
     status: "pending, confirmed, seated, completed, cancelled oder no_show",
     date: "Tag der Reservierung, JJJJ-MM-TT",
     time: "Uhrzeit, HH:MM",
@@ -137,6 +198,37 @@ export const WEBHOOK_FIELDS = {
   guestProfile: {
     marketingConsent: "true, wenn der Gast Werbung zugestimmt hat",
     createdAt: "angelegt, ISO 8601",
+  },
+  signup: {
+    id: "Kennung der Anmeldung",
+    status: "pending, confirmed oder cancelled",
+    partySize: "Personenzahl",
+    notes: "Anmerkung des Gastes, sonst null",
+    createdAt: "angelegt, ISO 8601",
+    updatedAt: "zuletzt geändert, ISO 8601",
+  },
+  event: {
+    id: "Kennung der Veranstaltung",
+    title: "Titel",
+    startsAt: "Beginn, ISO 8601",
+    endsAt: "Ende, ISO 8601",
+  },
+  booking: {
+    id: "Kennung der Buchung",
+    status: "pending, confirmed, completed, no_show oder cancelled",
+    startsAt: "Beginn, ISO 8601",
+    endsAt: "Ende, ISO 8601",
+    partySize: "Personenzahl",
+    priceCents: "Preis in Cent, 0 wenn sie nichts kostet",
+    notes: "Anmerkung des Gastes, sonst null",
+    source: "wie die Buchung entstand, zum Beispiel online oder phone",
+    reservationId: "Kennung der Tischreservierung dazu, sonst null",
+    createdAt: "angelegt, ISO 8601",
+    updatedAt: "zuletzt geändert, ISO 8601",
+  },
+  resource: {
+    id: "Kennung der Aktivität",
+    name: "Name der Aktivität",
   },
   card: {
     id: "Kennung der Karte",
@@ -197,6 +289,7 @@ export function reservationPayload(row: Row, tableNames: ReadonlyMap<string, str
   const fields = Array.isArray(row.customFields) ? row.customFields : [];
   return {
     id: String(row.id ?? ""),
+    revision: int(row.revision) || 1,
     status: String(row.status ?? ""),
     date: String(row.date ?? ""),
     time: clock(row.time),
@@ -261,7 +354,34 @@ export function cardPayload(row: Row): WebhookLoyaltyCard {
   };
 }
 
-const CANCELLED_BY: Record<string, "guest" | "restaurant" | "expired"> = {
+function signupPayload(row: Row): WebhookEventSignup {
+  return {
+    id: String(row.id ?? ""),
+    status: String(row.status ?? ""),
+    partySize: int(row.partySize),
+    notes: text(row.notes),
+    createdAt: iso(row.createdAt),
+    updatedAt: iso(row.updatedAt),
+  };
+}
+
+function bookingPayload(row: Row): WebhookResourceBooking {
+  return {
+    id: String(row.id ?? ""),
+    status: String(row.status ?? ""),
+    startsAt: iso(row.startsAt),
+    endsAt: iso(row.endsAt),
+    partySize: int(row.partySize),
+    priceCents: int(row.priceCents),
+    notes: text(row.notes),
+    source: String(row.source ?? ""),
+    reservationId: text(row.linkedReservationId),
+    createdAt: iso(row.createdAt),
+    updatedAt: iso(row.updatedAt),
+  };
+}
+
+const CANCELLED_BY: Record<string, CancelledBy> = {
   guest_self_service: "guest",
   verification_expired: "expired",
 };
@@ -276,15 +396,37 @@ export function webhookData(
   raw: Row,
   lookups: { guest?: Row | null; tableNames?: ReadonlyMap<string, string> } = {},
 ): WebhookData {
+  const cancelled = event.endsWith(".cancelled")
+    ? { cancelledBy: CANCELLED_BY[String(raw.source ?? "")] ?? ("restaurant" as const) }
+    : {};
   if (event.startsWith("reservation.")) {
     const reservation = isRow(raw.reservation) ? raw.reservation : {};
     const guest = isRow(raw.guest) ? raw.guest : (lookups.guest ?? null);
     return {
       reservation: reservationPayload(reservation, lookups.tableNames),
       guest: guestPayload(guest),
-      ...(event === "reservation.cancelled"
-        ? { cancelledBy: CANCELLED_BY[String(raw.source ?? "")] ?? "restaurant" }
-        : {}),
+      ...cancelled,
+    };
+  }
+  if (event.startsWith("event_signup.")) {
+    const signup = isRow(raw.signup) ? raw.signup : {};
+    const of = isRow(raw.event) ? raw.event : {};
+    const { id: _none, ...guest } = guestPayload(signup) ?? { id: "", firstName: "", lastName: "", email: null, phone: null };
+    void _none;
+    return {
+      signup: signupPayload(signup),
+      event: { id: String(of.id ?? ""), title: String(of.title ?? ""), startsAt: iso(of.startsAt), endsAt: iso(of.endsAt) },
+      guest,
+      ...cancelled,
+    };
+  }
+  if (event.startsWith("resource_booking.")) {
+    const resource = isRow(raw.resource) ? raw.resource : {};
+    return {
+      booking: bookingPayload(isRow(raw.booking) ? raw.booking : {}),
+      resource: { id: String(resource.id ?? ""), name: String(resource.name ?? "") },
+      guest: guestPayload(isRow(raw.guest) ? raw.guest : null),
+      ...cancelled,
     };
   }
   if (event.startsWith("guest.")) {
@@ -299,6 +441,26 @@ export function webhookData(
         // row of its own: it has a title and no id.
         { reward: { id: reward.id == null || reward.id === "" ? null : String(reward.id), title: String(reward.title ?? "") } }
       : {}),
+  };
+}
+
+/** What an API key needs to be told of an event: at least the right to read the same thing. */
+export function permissionForEvent(event: WebhookEvent): "api.reservations.read" | "api.guests.read" {
+  return event.startsWith("reservation.") ? "api.reservations.read" : "api.guests.read";
+}
+
+/**
+ * A reservation as somebody sees it who may not look guests up: the name,
+ * but no contact data, and nothing the guest wrote (allergies, for one).
+ */
+export function withoutGuestDetails<R extends Pick<WebhookReservation, "occasion" | "notes" | "customFields">>(seen: {
+  reservation: R;
+  guest: WebhookGuest | null;
+}): { reservation: R; guest: Pick<WebhookGuest, "id" | "firstName" | "lastName"> | null } {
+  const { guest } = seen;
+  return {
+    reservation: { ...seen.reservation, occasion: null, notes: null, customFields: [] },
+    guest: guest && { id: guest.id, firstName: guest.firstName, lastName: guest.lastName },
   };
 }
 
@@ -325,7 +487,7 @@ export function webhookEnvelope(args: {
 
 // ── Which events an action sends, and in which order ──────────────
 
-const STATUS_EVENTS: Record<string, WebhookEvent> = {
+export const STATUS_EVENTS: Record<string, WebhookEvent> = {
   confirmed: "reservation.confirmed",
   cancelled: "reservation.cancelled",
   seated: "reservation.seated",
@@ -345,6 +507,12 @@ const EVENT_ORDER: Record<WebhookEvent, number> = {
   "reservation.completed": 4,
   "reservation.no_show": 4,
   "reservation.cancelled": 4,
+  "event_signup.created": 2,
+  "event_signup.updated": 3,
+  "event_signup.cancelled": 4,
+  "resource_booking.created": 2,
+  "resource_booking.updated": 3,
+  "resource_booking.cancelled": 4,
   "loyalty.card.created": 5,
   "loyalty.stamp.added": 6,
   "loyalty.reward.redeemed": 7,
@@ -438,6 +606,7 @@ const SAMPLE_GUEST: Row = {
 
 const SAMPLE_RESERVATION: Row = {
   id: "3a4b5c6d-7e8f-4a1b-9c2d-3e4f5a6b7c8d",
+  revision: 1,
   restaurantId: "9b206577-1a4b-4497-9378-48b66f49c18c",
   guestId: SAMPLE_GUEST.id,
   tableId: SAMPLE_TABLE,
@@ -474,6 +643,37 @@ const SAMPLE_CARD: Row = {
   expiresAt: null,
 };
 
+const SAMPLE_SIGNUP: Row = {
+  ...SAMPLE_GUEST,
+  id: "8e7d6c5b-4a39-4281-9706-f5e4d3c2b1a0",
+  partySize: 2,
+  notes: "Eine Person isst vegetarisch.",
+  createdAt: "2026-04-15T14:30:00.000Z",
+  updatedAt: "2026-04-15T14:30:00.000Z",
+};
+
+const SAMPLE_EVENT: Row = {
+  id: "9f8e7d6c-5b4a-4392-8170-6f5e4d3c2b1a",
+  title: "Weinprobe",
+  startsAt: "2026-05-08T17:00:00.000Z",
+  endsAt: "2026-05-08T21:00:00.000Z",
+};
+
+const SAMPLE_BOOKING: Row = {
+  id: "1b2c3d4e-5f60-4718-9a2b-3c4d5e6f7081",
+  startsAt: "2026-04-20T18:00:00.000Z",
+  endsAt: "2026-04-20T19:00:00.000Z",
+  partySize: 4,
+  priceCents: 1200,
+  notes: null,
+  source: "online",
+  linkedReservationId: SAMPLE_RESERVATION.id,
+  createdAt: "2026-04-15T14:30:00.000Z",
+  updatedAt: "2026-04-15T14:30:00.000Z",
+};
+
+const SAMPLE_RESOURCE: Row = { id: "2c3d4e5f-6071-4829-8b3c-4d5e6f708192", name: "Billardtisch" };
+
 const SAMPLE_STATUS: Partial<Record<WebhookEvent, string>> = {
   "reservation.created": "confirmed",
   "reservation.updated": "confirmed",
@@ -498,6 +698,18 @@ export function sampleWebhookData(event: WebhookEvent): WebhookData {
     );
   }
   if (event.startsWith("guest.")) return webhookData(event, { guest: SAMPLE_GUEST });
+  const status = event.endsWith(".cancelled") ? "cancelled" : "confirmed";
+  if (event.startsWith("event_signup.")) {
+    return webhookData(event, { signup: { ...SAMPLE_SIGNUP, status }, event: SAMPLE_EVENT, source: "guest_self_service" });
+  }
+  if (event.startsWith("resource_booking.")) {
+    return webhookData(event, {
+      booking: { ...SAMPLE_BOOKING, status },
+      resource: SAMPLE_RESOURCE,
+      guest: SAMPLE_GUEST,
+      source: "guest_self_service",
+    });
+  }
   if (event === "loyalty.card.created") return webhookData(event, { card: { ...SAMPLE_CARD, stampCount: 0, redeemedCount: 0 } });
   if (event === "loyalty.stamp.added") return webhookData(event, { card: SAMPLE_CARD, delta: 1 });
   return webhookData(event, {

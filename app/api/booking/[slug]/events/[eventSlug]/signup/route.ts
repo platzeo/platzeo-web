@@ -13,6 +13,7 @@ import { bookingErrorResponse, bookingFieldErrors, requestedBookingLang, resolve
 import { loadBookingGate } from "@/lib/billing/gate";
 import { recordEvent, initial, shortGuestName } from "@/lib/events";
 import { signupClosesAtOf } from "@/lib/event-signup-deadline";
+import { dispatchSignup } from "@/lib/webhooks";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -235,6 +236,8 @@ export async function POST(
     }
     throw err;
   }
+
+  if (!repeated) dispatchSignup(restaurant.id, event, null, signup, "guest");
 
   // A repeated sign-up: the mail tells the address that the first one stands
   // unchanged (the answer below cannot, it must not tell a stranger who is

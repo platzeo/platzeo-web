@@ -1084,7 +1084,7 @@ Das Plugin *platzeo Reservations* ergänzt WordPress um vier Gutenberg-Blöcke u
 In WordPress unter *Einstellungen → platzeo Reservations* gibt es zwei Wege:
 
 - **Mit platzeo verbinden** – Sie melden sich bei platzeo an und erlauben dem Plugin den Zugriff auf Ihr Restaurant (OAuth). Das können Inhaber und Manager. Die Verbindung sehen und trennen Sie später im platzeo-Admin unter **Einstellungen → Anwendungen**.
-- **API-Schlüssel** – Sie erstellen im platzeo-Admin unter **Einstellungen → API-Schlüssel** einen Schlüssel, der Restaurantprofil und freie Zeiten abrufen darf, und fügen ihn in WordPress ein.
+- **API-Schlüssel** – Sie erstellen im platzeo-Admin unter **Einstellungen → Verbindungen → API-Schlüssel** einen Schlüssel, der Restaurantprofil und freie Zeiten abrufen darf, und fügen ihn in WordPress ein.
 
 Eine Verbindung gilt für genau ein Restaurant. Es wird als Standard-Restaurant eingetragen. Löschen Sie das Plugin in WordPress, endet die Verbindung auch in platzeo.
 
@@ -1131,9 +1131,40 @@ Das Buchungsformular kennt außerdem \`mode\`: \`iframe\` ist der Standard und z
   {
     slug: "api",
     title: "API & Webhooks",
-    description: "Lesende API und ausgehende Webhooks für eigene Anbindungen.",
+    description: "Kalender-Abo, Team-Nachrichten, API und Webhooks.",
     icon: "Webhook",
     articles: [
+      {
+        slug: "verbindungen",
+        title: "Verbindungen: Kalender und Team-Nachrichten",
+        summary: "Reservierungen im eigenen Kalender und Nachrichten in Slack, Microsoft Teams oder Telegram.",
+        body: `# Verbindungen
+
+Unter **Einstellungen → Verbindungen** sehen Sie, womit Ihr Restaurant verbunden ist und ob es funktioniert. Schlägt eine Verbindung fehl, steht dort der letzte Fehler.
+
+## Reservierungen im Kalender
+
+Mit dem Kalender-Abo stehen die Reservierungen in Google Kalender, Outlook oder Apple Kalender.
+
+1. Klicken Sie bei *Kalender-Abo* auf *Einrichten*.
+2. Wählen Sie, was im Kalender steht: Uhrzeit und Personenzahl oder zusätzlich der Name des Gastes.
+3. Klicken Sie auf *Adresse erstellen* und kopieren Sie die Adresse.
+4. Tragen Sie sie im Kalender ein. Google Kalender: *Weitere Kalender*, *Per URL*. Outlook: *Kalender hinzufügen*, *Aus dem Internet abonnieren*. Apple: *Neues Kalenderabonnement*.
+
+Der Kalender zeigt die letzten 30 Tage und alles, was kommt. Offene Anfragen sind als Anfrage gekennzeichnet, stornierte Reservierungen verschwinden. Kontaktdaten und Wünsche des Gastes stehen nie darin. Wie oft der Kalender nachsieht, bestimmt sein Anbieter; bei Google kann es mehrere Stunden dauern.
+
+Die Adresse gehört zu Ihnen und diesem Restaurant. Sie zeigt nur, was Ihre Rolle sehen darf, und endet, wenn Sie das Team verlassen. Wer sie kennt, sieht den Kalender. Ist sie in falsche Hände geraten, erstellen Sie mit *Neue Adresse* eine andere; die alte gilt sofort nicht mehr.
+
+## Nachrichten in Slack, Microsoft Teams oder Telegram
+
+platzeo schreibt neue Reservierungen, neue Anfragen und Stornierungen in einen Kanal Ihres Teams. Für jeden Kanal wählen Sie, welche davon kommen und ob der Name des Gastes dabeisteht.
+
+- **Slack:** Fügen Sie in Slack die App *Incoming Webhooks* hinzu, wählen Sie den Kanal und kopieren Sie die Webhook-URL in platzeo.
+- **Microsoft Teams:** Öffnen Sie beim Kanal *…* und dann *Workflows*. Wählen Sie die Vorlage, die bei einer Webhook-Anforderung in den Kanal schreibt, und kopieren Sie die Adresse in platzeo. Adressen der früheren Connectors nimmt platzeo nicht an, Microsoft hat sie abgeschaltet.
+- **Telegram:** Klicken Sie auf *Gruppe in Telegram wählen* und fügen Sie unseren Bot der Gruppe hinzu. Er meldet sich, sobald die Gruppe verbunden ist. Der Bot liest keine Nachrichten mit.
+
+Mit *Test senden* prüfen Sie die Verbindung. Kommt eine Nachricht nicht an, versucht platzeo es noch dreimal. Einrichten können Kanäle Inhaber und Manager.`,
+      },
       {
         slug: "api-authentifizierung",
         title: "API-Authentifizierung",
@@ -1141,15 +1172,15 @@ Das Buchungsformular kennt außerdem \`mode\`: \`iframe\` ist der Standard und z
           "API-Schlüssel erstellen und im Header X-API-Key senden, OAuth für Anwendungen.",
         body: `# API-Authentifizierung
 
-platzeo.de hat eine lesende API unter \`https://platzeo.de/api/v1\`. Jede Anfrage braucht einen API-Schlüssel oder ein OAuth-Zugriffstoken und gilt für genau ein Restaurant. Alle Einzelheiten stehen in der [API-Referenz](/api-referenz).
+platzeo.de hat eine API unter \`https://platzeo.de/api/v1\`. Jede Anfrage braucht einen API-Schlüssel oder ein OAuth-Zugriffstoken und gilt für genau ein Restaurant. Alle Einzelheiten stehen in der [API-Referenz](/api-referenz).
 
 ## API-Schlüssel erstellen
 
-1. Öffnen Sie im Admin **Einstellungen → API-Schlüssel** und klicken Sie auf *Schlüssel erstellen*.
-2. Vergeben Sie einen Namen, auf Wunsch ein Ablaufdatum, und wählen Sie, was der Schlüssel darf: das Restaurantprofil mit Öffnungszeiten abrufen, freie Zeiten abrufen oder beides. Andere Berechtigungen kann ein Schlüssel nicht bekommen, weil die API dafür keine Endpunkte hat.
+1. Öffnen Sie im Admin **Einstellungen → Verbindungen → API-Schlüssel** und klicken Sie auf *Schlüssel erstellen*.
+2. Vergeben Sie einen Namen, auf Wunsch ein Ablaufdatum, und wählen Sie, was der Schlüssel darf: Restaurantprofil, freie Zeiten, Reservierungen lesen, Reservierungen anlegen und ändern, Gäste suchen, eigene Webhooks einrichten. Voreingestellt sind nur Profil und freie Zeiten.
 3. Der Schlüssel wird nur dieses eine Mal angezeigt. Kopieren Sie ihn und bewahren Sie ihn sicher auf.
 
-Einen Schlüssel, den Sie nicht mehr brauchen, widerrufen Sie auf derselben Seite. Er wird danach sofort abgelehnt.
+Einen Schlüssel, den Sie nicht mehr brauchen, widerrufen Sie auf derselben Seite. Er wird danach sofort abgelehnt, und Webhooks, die mit ihm angelegt wurden, senden nichts mehr. Schlüssel aus der Zeit vor Dezember 2026 öffnen weiter nur Profil und freie Zeiten; für Reservierungen und Gäste erstellen Sie einen neuen.
 
 ## Schlüssel senden
 
@@ -1168,7 +1199,7 @@ Verbinden kann, wer im Restaurant externe Anwendungen verbinden darf: Inhaber un
 
 ## Verbundene Anwendungen
 
-Unter **Einstellungen → Anwendungen** sehen Inhaber und Manager jede verbundene Anwendung: ihren Namen, die Website, was sie abrufen darf, wer sie wann verbunden hat und wann sie zuletzt verwendet wurde. Mit *Trennen* endet die Verbindung sofort.
+Unter **Einstellungen → Verbindungen → Verbundene Anwendungen** sehen Inhaber und Manager jede verbundene Anwendung: ihren Namen, die Website, was sie abrufen darf, wer sie wann verbunden hat und wann sie zuletzt verwendet wurde. Mit *Trennen* endet die Verbindung sofort.
 
 Eine Verbindung endet außerdem,
 
@@ -1187,20 +1218,22 @@ Erlaubt sind 100 Anfragen pro Minute je API-Schlüssel, bei OAuth je Person. Dar
         slug: "webhook-events",
         title: "Webhook-Events",
         summary:
-          "Benachrichtigungen an Ihre Systeme bei Ereignissen zu Reservierungen, Gästen und Treuekarten.",
+          "Benachrichtigungen an Ihre Systeme bei Ereignissen zu Reservierungen, Gästen, Veranstaltungen, Aktivitäten und Treuekarten.",
         body: `# Webhook-Events
 
 Mit einem Webhook ruft platzeo eine Adresse Ihrer Wahl auf, sobald im Restaurant etwas passiert. Den Aufbau der Anfrage mit einem vollständigen Beispiel finden Sie in der [API-Referenz](/api-referenz).
 
 ## Einrichten
 
-Im Admin unter **Webhooks → Neuer Webhook**:
+Im Admin unter **Einstellungen → Verbindungen → Webhooks → Neuer Webhook**:
 
 1. Name und URL eintragen. Die Adresse muss öffentlich erreichbar sein und \`https\` verwenden.
 2. Ereignisse auswählen.
 3. Bei Bedarf Methode (POST, PUT oder PATCH), Payload-Format, eigene Header, Timeout und Wiederholungen anpassen.
 
 Nach dem Erstellen zeigt platzeo das Secret des Webhooks an. Es beginnt mit \`whsec_\`. Kopieren Sie es gleich. Mit *Testereignis senden* schicken Sie eine Probe-Zustellung, unter *Letzte Zustellungen* sehen Sie jeden Versuch.
+
+Eine Anwendung mit API-Schlüssel kann ihre Webhooks auch selbst einrichten, siehe [Wichtige API-Endpunkte](/dokumentation/api-endpunkte).
 
 ## Ereignisse
 
@@ -1213,6 +1246,12 @@ Nach dem Erstellen zeigt platzeo das Secret des Webhooks an. Es beginnt mit \`wh
 - \`reservation.no_show\` – Gast nicht erschienen
 - \`guest.created\` – neuer Gast
 - \`guest.updated\` – Gast geändert
+- \`event_signup.created\` – Anmeldung zu einer Veranstaltung
+- \`event_signup.updated\` – Anmeldung geändert, auch bestätigt
+- \`event_signup.cancelled\` – Anmeldung storniert
+- \`resource_booking.created\` – Aktivität gebucht
+- \`resource_booking.updated\` – Buchung einer Aktivität geändert, auch bestätigt
+- \`resource_booking.cancelled\` – Buchung einer Aktivität storniert
 - \`loyalty.card.created\` – Treuekarte erstellt
 - \`loyalty.stamp.added\` – Stempel oder Punkte gutgeschrieben
 - \`loyalty.reward.redeemed\` – Belohnung eingelöst
@@ -1284,6 +1323,32 @@ ${fieldList(WEBHOOK_FIELDS.guestProfile)}
 ${JSON.stringify({ data: sampleWebhookData("guest.created") }, null, 2)}
 \`\`\`
 
+### Veranstaltungen
+
+Alle Ereignisse, die mit \`event_signup.\` beginnen, tragen \`signup\`, \`event\` und \`guest\`. \`guest\` hat hier keine \`id\`: Eine Anmeldung hat eigene Kontaktdaten und keinen Eintrag in der Gästeliste.
+
+Felder von \`signup\`:
+
+${fieldList(WEBHOOK_FIELDS.signup)}
+
+Felder von \`event\`:
+
+${fieldList(WEBHOOK_FIELDS.event)}
+
+### Aktivitäten
+
+Alle Ereignisse, die mit \`resource_booking.\` beginnen, tragen \`booking\`, \`resource\` und \`guest\`.
+
+Felder von \`booking\`:
+
+${fieldList(WEBHOOK_FIELDS.booking)}
+
+Felder von \`resource\`:
+
+${fieldList(WEBHOOK_FIELDS.resource)}
+
+Wird eine Anmeldung oder Buchung storniert, nennt das Ereignis wie bei Reservierungen \`cancelledBy\`.
+
 ### Treueprogramm
 
 Alle Ereignisse, die mit \`loyalty.\` beginnen, tragen \`card\`:
@@ -1330,7 +1395,7 @@ const ok =
 
 ## Zustellung und Wiederholungen
 
-Als zugestellt gilt eine Antwort mit Status 2xx innerhalb des Timeouts (Standard: 10 Sekunden). Weiterleitungen folgt platzeo nicht. Schlägt ein Versuch fehl, wiederholt platzeo die Zustellung nach 1 Minute, 5 Minuten, 30 Minuten und 2 Stunden, danach alle 6 Stunden. Voreingestellt sind drei Wiederholungen, einstellbar sind 0 bis 10. Nach der letzten gilt die Zustellung als fehlgeschlagen und steht so im Protokoll.
+Als zugestellt gilt eine Antwort mit Status 2xx innerhalb des Timeouts (Standard: 10 Sekunden). Weiterleitungen folgt platzeo nicht. Schlägt ein Versuch fehl, wiederholt platzeo die Zustellung nach 1 Minute, 5 Minuten, 30 Minuten und 2 Stunden, danach alle 6 Stunden. Voreingestellt sind drei Wiederholungen, einstellbar sind 0 bis 10. Nach der letzten gilt die Zustellung als fehlgeschlagen und steht so im Protokoll. Dort senden Sie eine Zustellung mit *Noch einmal senden* von Hand erneut, 30 Tage lang.
 
 Alle Versuche einer Zustellung tragen dieselbe Kennung im Header \`X-platzeo-Delivery\`. Kommt eine Kennung ein zweites Mal an, ist es eine Wiederholung: Verarbeiten Sie jede nur einmal.`,
       },
@@ -1338,10 +1403,10 @@ Alle Versuche einer Zustellung tragen dieselbe Kennung im Header \`X-platzeo-Del
         slug: "api-endpunkte",
         title: "Wichtige API-Endpunkte",
         summary:
-          "Die drei lesenden Endpunkte: Restaurant, Profil mit Öffnungszeiten und freie Zeiten.",
+          "Restaurant, freie Zeiten, Reservierungen, Gäste und Webhooks über die API.",
         body: `# Wichtige Endpunkte
 
-Die API liest nur und hat drei Endpunkte. Reservierungen, Gäste und Treuekarten lassen sich über die API derzeit weder lesen noch ändern. Felder, Fehlercodes und Beispielantworten stehen in der [API-Referenz](/api-referenz).
+Über die API lesen und ändern Sie Reservierungen, suchen Gäste und fragen freie Zeiten ab. Treuekarten, Veranstaltungen und Aktivitäten hat sie nicht. Alle Felder, Fehlercodes und Beispielantworten stehen in der [API-Referenz](/api-referenz).
 
 Die Basis-Adresse ist \`https://platzeo.de/api/v1\`. \`{slug}\` ist der Slug Ihres Restaurants, also der Teil vor \`.platzeo.de\` in der Adresse Ihrer Buchungsseite.
 
@@ -1381,11 +1446,48 @@ Ein Wert außerhalb der Grenzen wird mit Status 400 abgelehnt und nie durch eine
 
 ## Fehler
 
-Jeder Fehler ist JSON mit einem deutschen Satz im Feld \`error\` und einem festen \`code\`: \`UNAUTHENTICATED\` (401), \`FORBIDDEN\` (403), \`NOT_FOUND\` (404), \`METHOD_NOT_ALLOWED\` (405), \`RATE_LIMITED\` (429) und die drei Codes oben (400).
+Jeder Fehler ist JSON mit einem deutschen Satz im Feld \`error\` und einem festen \`code\`: \`UNAUTHENTICATED\` (401), \`FORBIDDEN\` (403), \`NOT_FOUND\` (404), \`METHOD_NOT_ALLOWED\` (405), \`RATE_LIMITED\` (429) und die drei Codes oben (400). Beim Anlegen und Ändern kommen weitere dazu, sie stehen in der API-Referenz.
+
+## Reservierungen
+
+\`\`\`
+GET /api/v1/reservations?from=2027-01-01&to=2027-01-31&status=confirmed
+GET /api/v1/reservations/{id}
+POST /api/v1/reservations
+PATCH /api/v1/reservations/{id}
+POST /api/v1/reservations/{id}/cancel
+\`\`\`
+
+Zum Lesen braucht der Schlüssel \`api.reservations.read\`, zum Anlegen, Ändern und Stornieren \`api.reservations.write\`. Kontaktdaten, Anlass, Wünsche und eigene Antworten des Gastes stehen nur mit \`api.guests.read\` in der Antwort.
+
+- **Liste:** Ein Zeitraum mit \`from\` und \`to\` oder alles, was sich seit einem Zeitpunkt geändert hat (\`updatedSince\`). Je Seite höchstens 100 Einträge, die nächste holen Sie mit \`cursor\`.
+- **Anlegen:** Es gelten dieselben Regeln wie auf Ihrer Buchungsseite, der Gast bekommt dieselben E-Mails, und die Reservierung zählt zum Kontingent Ihres Tarifs. Senden Sie im Header \`Idempotency-Key\` eine eigene Kennung je Reservierung mit: Kommt dieselbe Anfrage noch einmal an, entsteht keine zweite.
+- **Ändern:** Zum Bestätigen, Verschieben und Vergrößern braucht es einen freien Tisch wie bei einer Online-Buchung. Ist der bisherige belegt oder zu klein, nimmt platzeo einen anderen; ist keiner frei, ändert sich nichts. Mit \`revision\` verhindern Sie, dass Sie die Änderung einer anderen Person überschreiben.
+- **Stornieren:** Der Gast bekommt eine E-Mail, außer Sie senden \`"notifyGuest": false\`.
+
+## Gäste
+
+\`\`\`
+GET /api/v1/guests?email=anna@example.com
+GET /api/v1/guests?phone=%2B49301234567
+GET /api/v1/guests/{id}
+\`\`\`
+
+Gefunden wird, wer genau diese Adresse oder Nummer hat. Eine Liste aller Gäste gibt die API nicht heraus. Berechtigung: \`api.guests.read\`.
+
+## Webhooks
+
+\`\`\`
+GET /api/v1/webhooks
+POST /api/v1/webhooks
+DELETE /api/v1/webhooks/{id}
+\`\`\`
+
+Damit richtet eine Anwendung ihre Webhooks selbst ein. Sie sieht nur die eigenen. Berechtigung: \`api.webhooks.manage\`, dazu das Leserecht für das, was gesendet wird: \`api.reservations.read\` für Reservierungen, \`api.guests.read\` für alles andere.
 
 ## Reservierungen auf Ihrer Website
 
-Reservierungen nimmt die API nicht an. Dafür binden Sie das [JavaScript-Widget](/dokumentation/js-widget), den [iFrame](/dokumentation/iframe-embed) oder das [WordPress-Plugin](/dokumentation/wordpress-plugin) ein. Über Ereignisse in Ihrem Restaurant informieren [Webhooks](/dokumentation/webhook-events).`,
+Für das Reservierungsformular auf Ihrer Website brauchen Sie die API nicht. Dafür binden Sie das [JavaScript-Widget](/dokumentation/js-widget), den [iFrame](/dokumentation/iframe-embed) oder das [WordPress-Plugin](/dokumentation/wordpress-plugin) ein. Über Ereignisse in Ihrem Restaurant informieren [Webhooks](/dokumentation/webhook-events).`,
       },
     ],
   },

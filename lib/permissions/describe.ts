@@ -61,6 +61,7 @@ export const PERMISSION_REQUIRES: Partial<Record<RestaurantPermission, readonly 
   "settings.booking_rules": ["settings.read"],
   "settings.booking_page": ["settings.read"],
   "webhooks.manage": ["webhooks.read"],
+  "api.reservations.write": ["api.reservations.read"],
   "apikeys.manage": ["apikeys.read"],
   "devices.manage": ["devices.read"],
   "devices.pair": ["devices.read", "staff.read"],
@@ -249,6 +250,10 @@ const PHRASES: Record<RestaurantPermission, string> = {
   "integrations.oauth.authorize": "externe Anwendungen verbinden",
   "api.restaurants.read": "Restaurantprofil über die API abrufen",
   "api.availability.read": "freie Zeiten über die API abrufen",
+  "api.reservations.read": "Reservierungen über die API abrufen",
+  "api.reservations.write": "Reservierungen über die API anlegen und ändern",
+  "api.guests.read": "Gäste über die API suchen",
+  "api.webhooks.manage": "Webhooks über die API einrichten",
   "devices.read": "Geräte ansehen",
   "devices.manage": "Geräte sperren, entfernen und ihre Rechte festlegen",
   "devices.pair": "Geräte koppeln",
@@ -394,7 +399,17 @@ export function effectiveDevicePermissions(
  * (everything flagged `apiKey` in the catalogue); those have no endpoint yet.
  * tests/unit/describe.test.ts compares this list with the route manifest.
  */
-export const API_SCOPES_IN_USE: readonly Permission[] = ["api.restaurants.read", "api.availability.read"];
+export const API_SCOPES_IN_USE: readonly Permission[] = [
+  "api.restaurants.read",
+  "api.availability.read",
+  "api.reservations.read",
+  "api.reservations.write",
+  "api.guests.read",
+  "api.webhooks.manage",
+];
+
+/** What a new key starts with. Everything about guests is chosen on purpose. */
+export const DEFAULT_API_SCOPES: readonly Permission[] = ["api.restaurants.read", "api.availability.read"];
 
 // ── Refusals ──────────────────────────────────────────────────────
 

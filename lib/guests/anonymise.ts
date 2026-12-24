@@ -28,7 +28,7 @@
  * deciding whether the guest may go (open bookings, an active loyalty card,
  * a linked account), locking the guest row, and writing the audit entry.
  */
-import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { and, eq, inArray, or, sql, type AnyColumn } from "drizzle-orm";
 import type { Database } from "@/lib/db";
 import {
   auditLog,
@@ -86,6 +86,10 @@ export type GuestToAnonymise = {
   email: string;
   accountId: string | null;
 };
+
+/** Does the text of a delivery hold one of these ids? */
+const mentionsAny = (body: AnyColumn, ids: string[]) =>
+  sql`EXISTS (SELECT 1 FROM unnest(${sql.param(ids)}::text[]) AS trace(id) WHERE strpos(${body}, trace.id) > 0)`;
 
 /**
  * Anonymise one guest inside the caller's transaction. The caller has locked
@@ -222,9 +226,10 @@ export async function anonymiseGuest(
     .returning({ id: auditLog.id });
 
   // ── Webhook delivery log: payloads that name the guest ─────────
-  // Every payload has the guest's id, so what was sent about a record that
-  // was merged into this one is found by that, whatever address it had.
-  const mentions = guestIds.map((id) => sql`strpos(${webhookDeliveries.requestBody}, ${id}) > 0`);
+  // Found by the guest's id, also of records that were merged into this one.
+  // A team message carries the id of the reservation only, and a sign-up its own.
+  const traces = [...guestIds, ...reservationIds, ...signupIds];
+  const mentions = [mentionsAny(webhookDeliveries.requestBody, traces)];
   if (!isPlaceholderEmail(guest.email)) {
     mentions.push(sql`strpos(lower(${webhookDeliveries.requestBody}), ${guest.email.toLowerCase()}) > 0`);
   }
@@ -243,7 +248,7 @@ export async function anonymiseGuest(
 
   // Deliveries that still wait for a retry hold the same payload and would
   // send it after the guest is gone: they are removed, unsent.
-  const waiting = guestIds.map((id) => sql`strpos(${webhookOutbox.body}, ${id}) > 0`);
+  const waiting = [mentionsAny(webhookOutbox.body, traces)];
   if (!isPlaceholderEmail(guest.email)) {
     waiting.push(sql`strpos(lower(${webhookOutbox.body}), ${guest.email.toLowerCase()}) > 0`);
   }
