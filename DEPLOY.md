@@ -81,6 +81,7 @@ CRON_SECRET=<secret>
 MONITOR_SECRET=<secret, for GET /api/health/jobs>
 CERTIFICATE_SECRET=<secret, for /api/custom-domains/certificates>
 STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET / STRIPE_PRICE_* / STRIPE_PORTAL_CONFIGURATION
+BILLING_STARTS_ON=<YYYY-MM-DD, set together with the Stripe keys: no trial ends without it, or sooner than 14 days after it>
 STRIPE_TAX_RATE_ID=<txr id printed by scripts/stripe-setup.mjs: the 19 % inclusive VAT rate>
 STRIPE_COUPON_FOUNDING_PARTNER=<optional, default platzeo_founding_partner>
 STRIPE_CONNECT_SECRET_KEY / STRIPE_CONNECT_PUBLISHABLE_KEY / STRIPE_CONNECT_WEBHOOK_SECRET=<payments by guests; off while one is empty, see .env.example>
@@ -113,9 +114,9 @@ Each job writes a heartbeat (`cron_heartbeats`, `lib/cron.ts`). `GET /api/health
 
 The secret is accepted in the `Authorization` header only. A call with `?token=<secret>` gets 401; every cron route answers `{"error":"Unauthorized"}` to it. To call a job by hand: `sudo -u platzeo /usr/local/bin/platzeo-cron.sh "reminders"`.
 
-The Stripe variables in the list above are not set on the server, so checkout is not configured.
+The Stripe variables in the list above are not set on the server, so checkout is not configured and no trial ends.
 
-Order when Stripe is set up: run `node scripts/stripe-setup.mjs` against the account first (it creates the prices, the 19 % inclusive tax rate and the founding-partner coupon, and prints the env lines), put the printed lines into the server `.env`, then deploy or restart. Without `STRIPE_TAX_RATE_ID` invoices carry no VAT line and the server logs that once; a founding partner's checkout fails with a Stripe error until the coupon exists. A subscription that was started before the tax rate was set gets it at its next plan change.
+Order when Stripe is set up: run `node scripts/stripe-setup.mjs` against the account first (it creates the prices, the 19 % inclusive tax rate and the founding-partner coupon, and prints the env lines), put the printed lines and `BILLING_STARTS_ON` (that day) into the server `.env`, then deploy or restart. Without `STRIPE_TAX_RATE_ID` invoices carry no VAT line and the server logs that once; a founding partner's checkout fails with a Stripe error until the coupon exists. A subscription that was started before the tax rate was set gets it at its next plan change.
 
 ## Local dev
 

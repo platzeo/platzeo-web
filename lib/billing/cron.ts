@@ -7,12 +7,13 @@
  * restaurants, and sends the mails. Every mail is claimed in
  * `billing_notifications` first, so overlapping runs send it once.
  *
- * Hourly: trial reminders, trial expiry, payment reminders and the day-14
- * pause, usage mails (safety net for the inline check), due downgrades, ended
- * add-ons, refunds and disputes that found no purchase. Nightly: reconcile
- * with Stripe (only with a key), ledger check, pruning of the event log.
+ * Hourly: trials that run on again, trial reminders, trial expiry, payment
+ * reminders and the day-14 pause, usage mails (safety net for the inline
+ * check), due downgrades, ended add-ons, refunds and disputes that found no
+ * purchase. Nightly: reconcile with Stripe (only with a key), ledger check,
+ * pruning of the event log.
  */
-import { and, eq, gt, isNotNull, isNull, lt, lte, notInArray, or, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, lt, lte, notInArray, or, sql } from "drizzle-orm";
 import type Stripe from "stripe";
 import { db } from "@/lib/db";
 import { billingPeriods, organisations, stripeEvents } from "@/lib/db/schema";
@@ -35,6 +36,7 @@ import {
 } from "./plans";
 import { isMetered, quotaStatus, type QuotaMailKind } from "./quota";
 import { resolveBillingState } from "./state";
+import { effectiveTrialEnd } from "./trial";
 import { logStatusChange, organisationStatusChange } from "./status-log";
 import { downgradeAppliedEffect } from "./subscription";
 import { addDays, berlinDate, berlinDaysBetween, billingPeriodFor, formatBerlinDate } from "./time";
@@ -49,6 +51,8 @@ const DAY_MS = 86_400_000;
 export interface BillingCronReport {
   trialReminders: number;
   trialsExpired: number;
+  /** Paused by the end of a trial that runs on after all (lib/billing/trial.ts). */
+  trialsResumed: number;
   paymentReminders: number;
   pausedForPayment: number;
   quotaMails: number;
@@ -70,18 +74,53 @@ async function trialReminders(now: Date): Promise<number> {
         eq(organisations.billingStatus, "trialing"),
         eq(organisations.billingExempt, false),
         isNotNull(organisations.trialEndsAt),
-        gt(organisations.trialEndsAt, now),
       ),
     );
   let count = 0;
   for (const org of rows) {
-    const end = org.trialEndsAt!;
+    const end = effectiveTrialEnd(org.trialEndsAt);
+    if (!end || end.getTime() <= now.getTime()) continue;
     const daysLeft = berlinDaysBetween(now, end);
     if (!(TRIAL_REMINDER_DAYS as readonly number[]).includes(daysLeft)) continue;
     const kind = `trial_ending_${daysLeft}` as "trial_ending_4" | "trial_ending_1" | "trial_ending_0";
     count += sent(
       await sendBillingMail(org.id, kind, berlinDate(end), { date: formatBerlinDate(end) }),
     );
+  }
+  return count;
+}
+
+/** Paused by the end of its trial, and that end does not count (any more): it runs again. */
+async function resumeTrials(now: Date): Promise<number> {
+  const paused = await db
+    .select({ id: organisations.id })
+    .from(organisations)
+    .where(
+      and(
+        eq(organisations.billingStatus, "paused"),
+        eq(organisations.pausedReason, "trial_expired"),
+        eq(organisations.billingExempt, false),
+      ),
+    );
+  let count = 0;
+  for (const { id } of paused) {
+    const resumed = await db.transaction(async (tx) => {
+      const [org] = await tx.select().from(organisations).where(eq(organisations.id, id)).for("update");
+      if (!org || org.billingStatus !== "paused") return false;
+      if (resolveBillingState(org, now).status !== "trialing") return false;
+      const set = { billingStatus: "trialing" as const, pausedAt: null, pausedReason: null, updatedAt: now };
+      await tx.update(organisations).set(set).where(eq(organisations.id, id));
+      await logStatusChange(tx, organisationStatusChange("cron", id, org, set, now));
+      // The end that applies on both sides: the stored one has passed.
+      const before = { ...org, trialEndsAt: effectiveTrialEnd(org.trialEndsAt) };
+      await recordBillingStateChanged(
+        { system: "cron" },
+        { organisation: org, before, after: { ...before, ...set } },
+        tx,
+      );
+      return true;
+    });
+    if (resumed) count += 1;
   }
   return count;
 }
@@ -104,19 +143,20 @@ async function expireTrials(now: Date): Promise<number> {
     const end = await db.transaction(async (tx) => {
       const [org] = await tx.select().from(organisations).where(eq(organisations.id, id)).for("update");
       if (!org || org.billingStatus !== "trialing" || org.billingExempt) return null;
-      if (!org.trialEndsAt || org.trialEndsAt.getTime() > now.getTime()) return null;
+      const trialEnd = effectiveTrialEnd(org.trialEndsAt);
+      if (!trialEnd || trialEnd.getTime() > now.getTime()) return null;
       await tx
         .update(organisations)
         .set({
           billingStatus: "paused",
-          pausedAt: org.trialEndsAt,
+          pausedAt: trialEnd,
           pausedReason: "trial_expired",
           updatedAt: now,
         })
         .where(eq(organisations.id, id));
       await logStatusChange(
         tx,
-        organisationStatusChange("cron", id, org, { billingStatus: "paused", pausedReason: "trial_expired" }, org.trialEndsAt),
+        organisationStatusChange("cron", id, org, { billingStatus: "paused", pausedReason: "trial_expired" }, trialEnd),
       );
       await recordBillingStateChanged(
         { system: "cron" },
@@ -127,7 +167,7 @@ async function expireTrials(now: Date): Promise<number> {
         },
         tx,
       );
-      return org.trialEndsAt;
+      return trialEnd;
     });
     if (!end) continue;
     count += 1;
@@ -321,6 +361,7 @@ async function endAddons(now: Date): Promise<number> {
 
 /** The hourly jobs. `now` is a parameter so tests can move the clock. */
 export async function runBillingCron(now: Date = new Date()): Promise<BillingCronReport> {
+  const trialsResumed = await resumeTrials(now);
   const trialRemindersSent = await trialReminders(now);
   const trialsExpired = await expireTrials(now);
   const due = await pastDue(now);
@@ -331,6 +372,7 @@ export async function runBillingCron(now: Date = new Date()): Promise<BillingCro
   return {
     trialReminders: trialRemindersSent,
     trialsExpired,
+    trialsResumed,
     paymentReminders: due.reminders,
     pausedForPayment: due.paused,
     quotaMails: quota,

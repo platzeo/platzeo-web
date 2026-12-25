@@ -3,6 +3,9 @@ import { defineConfig } from "vitest/config";
 
 const root = fileURLToPath(new URL("./", import.meta.url));
 
+// App code that runs in the test process: trials end, without a Stripe key.
+const trialsEnd = { PLATZEO_TEST_BUILD: "1", BILLING_STARTS_ON: "2020-01-01" };
+
 // Two projects, run separately:
 //   unit  pure logic, no server, no database        npm run test:unit
 //   api   real HTTP against the test server         npm run test:api
@@ -26,13 +29,14 @@ export default defineConfig({
           // The production server runs in UTC, restaurants live in
           // Europe/Berlin and developers' machines in whatever they like.
           // Pure logic must not care; UTC is the default it is checked under.
-          env: { TZ: "UTC" },
+          env: { TZ: "UTC", ...trialsEnd },
         },
       },
       {
         extends: true,
         test: {
           name: "api",
+          env: trialsEnd,
           include: ["tests/api/**/*.test.ts"],
           globalSetup: ["tests/setup/api.global.ts"],
           setupFiles: ["tests/setup/api.setup.ts"],

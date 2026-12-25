@@ -145,6 +145,32 @@ describe("billing calendar (Europe/Berlin)", () => {
 describe("billing state: transitions happen by the clock, not by a cron", () => {
   const trialEnd = utc("2026-10-22T21:59:59.999"); // 23:59:59 Berlin
 
+  it("ends no trial while nobody can pay, and none sooner than 14 days after the start of billing", () => {
+    const ended = { stripeSubscriptionId: null, stripeSubscriptionStatus: null, trialEndsAt: trialEnd };
+    // As the clock finds it, and as the cron wrote it down.
+    const rows = [
+      org({ ...ended, billingStatus: "trialing" }),
+      org({ ...ended, billingStatus: "paused", pausedReason: "trial_expired", pausedAt: trialEnd }),
+    ];
+    const at = (iso: string) => rows.map((row) => resolveBillingState(row, utc(iso)));
+    const running = { status: "trialing", serviceActive: true, pausedAt: null, pausedReason: null };
+    vi.stubEnv("PLATZEO_TEST_BUILD", "");
+    vi.stubEnv("BILLING_STARTS_ON", "2026-12-01");
+    try {
+      for (const state of at("2027-06-01T12:00:00")) expect(state).toMatchObject({ ...running, trialEndsAt: null });
+
+      vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_fake");
+      const end = utc("2026-12-15T22:59:59.999");
+      for (const state of at("2026-11-20T12:00:00")) expect(state).toMatchObject({ ...running, trialEndsAt: end });
+      for (const state of at("2026-12-15T22:59:59")) expect(state).toMatchObject({ ...running, trialEndsAt: end });
+      for (const state of at("2026-12-15T23:00:00")) {
+        expect(state).toMatchObject({ status: "paused", pausedReason: "trial_expired", serviceActive: false });
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("keeps a trial running until 23:59:59 Berlin and pauses it a moment later", () => {
     const row = org({
       billingStatus: "trialing",

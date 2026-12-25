@@ -14,6 +14,7 @@ import {
   monthlyTotalCents,
   perMonth,
   stateText,
+  trialRunsOn,
   usageText,
   type BillingOverviewPayload,
   type BillingSummaryPayload,
@@ -207,6 +208,8 @@ function BillingContent({
   onChanged: (message?: string) => Promise<void>;
 }) {
   const canManage = o.canManage;
+  const payLater = trialRunsOn(o);
+  const unavailable = !o.paymentsAvailable && canManage && !o.exempt && !payLater;
   const heading = planHeading(o);
   const foundingPartner = foundingPartnerText(o);
   const state = stateText(o);
@@ -218,7 +221,7 @@ function BillingContent({
 
   return (
     <div className="space-y-12">
-      {(flash || !canManage || (!o.paymentsAvailable && canManage && !o.exempt)) && (
+      {(flash || !canManage || unavailable) && (
         <div className="space-y-3">
           {flash && (
             <p
@@ -234,7 +237,7 @@ function BillingContent({
               ändern.
             </Muted>
           )}
-          {!o.paymentsAvailable && canManage && !o.exempt && <PaymentsUnavailableNote />}
+          {unavailable && <PaymentsUnavailableNote />}
         </div>
       )}
 
@@ -349,7 +352,7 @@ function BillingContent({
         )}
       </Section>
 
-      <PlansSection overview={o} canManage={canManage} preselect={preselect} onChanged={onChanged} />
+      <PlansSection overview={o} canManage={canManage && !payLater} preselect={preselect} onChanged={onChanged} />
       <RestaurantsSection overview={o} canManage={canManage} onChanged={() => onChanged()} />
       <PacksSection overview={o} canManage={canManage} />
       <SmsSection overview={o} canManage={canManage} />
