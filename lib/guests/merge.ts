@@ -19,7 +19,7 @@ import { recordEvent, shortGuestName } from "@/lib/events";
 import { displayEmail, isPlaceholderEmail, isSharedGuestEmail } from "@/lib/guest-placeholder";
 import { foldName, phoneKey } from "@/lib/import/values";
 import { markCardUpdatedAndNotify } from "@/lib/loyalty/apns";
-import { retireWalletPassesOfGuest } from "@/lib/loyalty/wallet-retire";
+import { leaveWallets, scheduleEmptyingWallets } from "@/lib/loyalty/wallet-retire";
 import type { RestaurantContext } from "@/lib/permissions/authorize";
 import { handOverReservations } from "@/lib/reservation-change";
 import { dispatchWebhook } from "@/lib/webhooks";
@@ -172,8 +172,6 @@ export async function mergeGuests(ctx: RestaurantContext, keptId: string, otherI
         cardsToRefresh.push(card.id);
         continue;
       }
-      // The pass in Google Wallet is told while its row is still there.
-      await retireWalletPassesOfGuest(other.id);
       await tx.update(loyaltyTransactions).set({ cardId: own.id }).where(eq(loyaltyTransactions.cardId, card.id));
       await tx
         .update(loyaltyCards)
@@ -186,6 +184,7 @@ export async function mergeGuests(ctx: RestaurantContext, keptId: string, otherI
           updatedAt: now,
         })
         .where(eq(loyaltyCards.id, own.id));
+      await leaveWallets(tx, eq(loyaltyCards.id, card.id));
       await tx.delete(loyaltyCards).where(eq(loyaltyCards.id, card.id));
       goneCards.push(card.id);
       cardsToRefresh.push(own.id);
@@ -251,6 +250,7 @@ export async function mergeGuests(ctx: RestaurantContext, keptId: string, otherI
 
   if (!merged) return null;
   for (const id of cardsToRefresh) void markCardUpdatedAndNotify(id);
+  scheduleEmptyingWallets();
   dispatchWebhook({ restaurantId, event: "guest.updated", data: { guest: merged } });
   return merged;
 }

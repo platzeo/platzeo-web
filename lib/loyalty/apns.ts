@@ -141,6 +141,23 @@ async function sendOne(pushToken: string, passTypeIdentifier: string): Promise<P
   });
 }
 
+const APNS_ANSWER_MS = 10_000;
+const isDead = (r: PushResult) => r.status === 410 || r.reason === "BadDeviceToken" || r.reason === "Unregistered";
+
+/** One push for the pass of a deleted card. "gone": the phone has the pass no more. Never throws. */
+export async function sendPassPush(pushToken: string, passTypeIdentifier: string): Promise<"sent" | "gone" | "failed"> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<PushResult>((resolve) => {
+    timer = setTimeout(() => resolve({ pushToken, status: 0, reason: "no answer" }), APNS_ANSWER_MS);
+  });
+  const result = await Promise.race([sendOne(pushToken, passTypeIdentifier), late]);
+  clearTimeout(timer);
+  if (result.status === 200) return "sent";
+  if (isDead(result)) return "gone";
+  console.warn("[apns] push for a deleted card failed", { status: result.status });
+  return "failed";
+}
+
 /**
  * Notify every device registered for `cardId` that the pass has changed.
  * Fire-and-forget safe: failures are logged; never throws.
@@ -171,11 +188,7 @@ export async function notifyApplePassUpdate(cardId: string): Promise<void> {
       const r = results[i];
       const reg = registrations[i];
       if (r.status === 200) continue;
-      if (
-        r.status === 410 ||
-        r.reason === "BadDeviceToken" ||
-        r.reason === "Unregistered"
-      ) {
+      if (isDead(r)) {
         deadRegIds.push(reg.id);
       }
       console.warn("[apns] push failed", {

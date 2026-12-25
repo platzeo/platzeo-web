@@ -671,9 +671,9 @@ describe("deleting a guest", () => {
     expect(await guestRow(p.guest.id)).toBeUndefined();
   });
 
-  // LF-04: the delete tells Google Wallet about the cards first
+  // LF-04: Google Wallet is told about the cards after the delete
   // (lib/loyalty/wallet-retire.ts). The test server has no wallet
-  // credentials, so that step must do nothing and the answer stays the same.
+  // credentials, so nothing is asked of it and the answer stays the same.
   it("deletes a guest whose card was in Google Wallet as before when the server has no wallet credentials", async () => {
     const p = await person();
     await db.update(schema.loyaltyPrograms).set({ googleClassId: "3388000000000000000.platzeo_test" }).where(eq(schema.loyaltyPrograms.id, world.a1.program.id));

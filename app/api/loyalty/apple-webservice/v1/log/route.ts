@@ -12,6 +12,8 @@
 const MAX_BODY_BYTES = 16 * 1024;
 const MAX_LINES = 20;
 const MAX_LINE_LENGTH = 300;
+/** Serials, tokens and the ids of phones, which these lines like to name. */
+const LONG_ID = /[\w-]{20,}/g;
 
 export async function POST(req: Request) {
   try {
@@ -31,7 +33,7 @@ export async function POST(req: Request) {
     const logs = Array.isArray(body?.logs) ? body.logs : [];
     for (const line of logs.slice(0, MAX_LINES)) {
       if (typeof line !== "string") continue;
-      const clean = line.replace(/[\u0000-\u001f\u007f]+/g, " ").slice(0, MAX_LINE_LENGTH);
+      const clean = line.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(LONG_ID, "…").slice(0, MAX_LINE_LENGTH);
       console.warn("[apple-webservice] device log:", clean);
     }
   } catch (err) {

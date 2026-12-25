@@ -7,6 +7,7 @@ import {
   isUuidSerial,
   parseApplePassAuth,
 } from "@/lib/loyalty/apple-webservice-auth";
+import { passWasRemoved } from "@/lib/loyalty/wallet-retire";
 
 /**
  * Apple PassKit Web Service - register/unregister a device for a pass.
@@ -77,7 +78,17 @@ export async function POST(req: Request, { params }: { params: Params }) {
 
 export async function DELETE(req: Request, { params }: { params: Params }) {
   const auth = await authenticate(req, params);
-  if (!auth) return new Response("Unauthorized", { status: 401 });
+  if (!auth) {
+    const { deviceLibraryIdentifier, passTypeIdentifier, serialNumber } = await params;
+    const token = parseApplePassAuth(req);
+    const known =
+      token !== null &&
+      isOurPassType(passTypeIdentifier) &&
+      isUuidSerial(serialNumber) &&
+      // The card is deleted, and the guest takes its pass off the phone.
+      (await passWasRemoved(serialNumber, token, deviceLibraryIdentifier));
+    return known ? new Response(null, { status: 200 }) : new Response("Unauthorized", { status: 401 });
+  }
 
   await db
     .delete(loyaltyAppleDeviceRegistrations)
