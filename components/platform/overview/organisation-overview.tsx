@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClass } from "@/components/ui/button";
 import { useAccess } from "@/components/access-provider";
 import { QUOTA_WARNING_SHARE } from "@/lib/billing/plans";
 import { ADD_RESTAURANT_PATH } from "@/lib/organisation/landing";
@@ -738,7 +738,7 @@ export function OrganisationOverview() {
                   </p>
                   <Link
                     href={ADD_RESTAURANT_PATH}
-                    className="mt-6 inline-flex h-10 pointer-coarse:h-11 items-center rounded-[6px] gradient-primary px-5 text-sm font-medium text-[var(--color-on-primary)] hover:opacity-90"
+                    className={buttonClass("primary", "md", "mt-6")}
                   >
                     Restaurant anlegen
                   </Link>

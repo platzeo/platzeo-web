@@ -518,8 +518,7 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
               {locked && (
                 <div
                   data-testid="lock-notice"
-                  className="pl-4 text-sm leading-relaxed text-[var(--color-on-surface)]"
-                  style={{ borderLeft: "4px solid var(--color-error)" }}
+                  className="text-sm leading-relaxed text-[var(--color-on-surface)]"
                 >
                   <p className="font-medium">
                     Gesperrt{restaurant.lock ? ` seit ${fmtDateTime(restaurant.lock.lockedAt)}` : ""}
@@ -534,8 +533,7 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
               {inSetup && (
                 <div
                   data-testid="setup-notice"
-                  className="pl-4 text-sm leading-relaxed text-[var(--color-on-surface)]"
-                  style={{ borderLeft: "4px solid var(--color-outline-variant)" }}
+                  className="text-sm leading-relaxed text-[var(--color-on-surface)]"
                 >
                   <p className="font-medium">In Einrichtung: Gäste können noch nicht online buchen</p>
                   <p className="mt-0.5 text-[var(--color-on-surface-variant)]">

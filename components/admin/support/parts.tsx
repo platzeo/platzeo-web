@@ -136,7 +136,7 @@ export function OtherWays({ className }: { className?: string }) {
 /** A request that failed, in a sentence, with what to do next. */
 export function SupportProblem({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
-    <div role="alert" className="flex flex-col gap-3 border-l-2 border-[var(--color-error)] pl-4 py-1">
+    <div role="alert" className="flex flex-col gap-3 py-1 text-[var(--color-error)]">
       <p className="text-sm text-[var(--color-on-surface)]">{message}</p>
       {onRetry && (
         <button type="button" onClick={onRetry} className="self-start text-sm text-[var(--color-primary)] underline underline-offset-2 pointer-coarse:min-h-11">

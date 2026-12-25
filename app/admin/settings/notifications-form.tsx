@@ -191,7 +191,7 @@ export function NotificationsForm() {
             (fallbackText ? (
               <p className="text-sm text-[var(--color-on-surface-variant)] leading-relaxed break-words">{fallbackText}</p>
             ) : (
-              <p className="text-sm text-[var(--color-on-surface)] leading-relaxed pl-3 border-l-4 border-[var(--color-status-pending)]">
+              <p className="text-sm text-[var(--color-on-surface)] leading-relaxed">
                 Es ist keine E-Mail-Adresse hinterlegt, deshalb wird zurzeit nichts gesendet. Tragen Sie hier eine
                 Adresse ein oder ergänzen Sie die E-Mail-Adresse im Profil.
               </p>

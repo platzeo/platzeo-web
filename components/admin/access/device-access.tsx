@@ -12,7 +12,7 @@ import {
 } from "@/lib/permissions/describe";
 import { cn } from "@/lib/utils";
 import { PermissionPicker, PermissionSummary } from "./permission-picker";
-import { FOCUS, InlineError } from "./ui";
+import { InlineError } from "./ui";
 
 type Choice = DevicePresetKey | "custom";
 
@@ -140,10 +140,7 @@ export function DeviceAccessChooser({
                   disabled={off}
                   onChange={() => pick(option.key)}
                   aria-describedby={`${id}-text`}
-                  className={cn(
-                    "mt-0.5 h-[18px] w-[18px] flex-shrink-0 cursor-pointer accent-[var(--color-primary)] disabled:cursor-default",
-                    FOCUS,
-                  )}
+                  className="mt-0.5 h-[18px] w-[18px] flex-shrink-0 cursor-pointer accent-[var(--color-primary)] disabled:cursor-default"
                 />
                 <div className="min-w-0">
                   <label
@@ -197,10 +194,10 @@ export function DeviceAccessChooser({
 
       <InlineError message={localError ?? error} className="mt-4" />
       <div className="mt-5 flex flex-wrap gap-2">
-        <Button type="submit" disabled={pending} className={FOCUS}>
+        <Button type="submit" disabled={pending}>
           {pending ? pendingLabel : submitLabel}
         </Button>
-        <Button type="button" variant="ghost" disabled={pending} onClick={onCancel} className={FOCUS}>
+        <Button type="button" variant="ghost" disabled={pending} onClick={onCancel}>
           Abbrechen
         </Button>
       </div>

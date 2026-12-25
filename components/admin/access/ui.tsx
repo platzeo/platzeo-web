@@ -6,10 +6,6 @@ import { ChevronLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-/** Visible keyboard focus for every control on the access screens. */
-export const FOCUS =
-  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-surface-container-lowest)]";
-
 export function SectionTitle({
   id,
   children,
@@ -34,10 +30,7 @@ export function BackToConnections() {
   return (
     <Link
       href="/admin/settings/connections"
-      className={cn(
-        "-ml-1 mb-4 inline-flex items-center gap-1 rounded-[4px] py-1 pr-2 pointer-coarse:min-h-11 text-sm font-medium text-[var(--color-primary)]",
-        FOCUS,
-      )}
+      className="-ml-1 mb-4 inline-flex items-center gap-1 rounded-[4px] py-1 pr-2 pointer-coarse:min-h-11 text-sm font-medium text-[var(--color-primary)]"
     >
       <ChevronLeft className="h-4 w-4" aria-hidden />
       Verbindungen
@@ -63,12 +56,12 @@ export function InlineError({ message, className }: { message: string | null; cl
 }
 
 const TONES = {
-  neutral: "var(--color-primary)",
-  warning: "var(--color-status-pending)",
-  critical: "var(--color-error)",
+  neutral: "text-[var(--color-on-surface)]",
+  warning: "text-[var(--color-status-pending)]",
+  critical: "text-[var(--color-error)]",
 } as const;
 
-/** A statement with the 4px accent line of the design system. */
+/** Something that happened or that needs attention; the colour of its headline says which. */
 export function Statement({
   tone = "neutral",
   headline,
@@ -81,13 +74,13 @@ export function Statement({
   className?: string;
 }) {
   return (
-    <div className={cn("pl-4", className)} style={{ borderLeft: `4px solid ${TONES[tone]}` }}>
-      {headline && <p className="text-sm font-semibold text-[var(--color-on-surface)]">{headline}</p>}
+    <div className={className}>
+      {headline && <p className={cn("text-sm font-semibold", TONES[tone])}>{headline}</p>}
       {children && (
         <div
           className={cn(
-            "text-sm leading-relaxed text-[var(--color-on-surface-variant)]",
-            headline && "mt-1",
+            "text-sm leading-relaxed",
+            headline ? "mt-1 text-[var(--color-on-surface-variant)]" : TONES[tone],
           )}
         >
           {children}
@@ -116,7 +109,6 @@ export function TextAction({
         destructive
           ? "text-[var(--color-error)] hover:bg-[var(--color-error-container)]/40"
           : "text-[var(--color-primary)] hover:bg-[var(--color-surface-container-low)]",
-        FOCUS,
         className,
       )}
       {...rest}
@@ -219,7 +211,7 @@ export function CopyButton({ value, label = "Kopieren" }: { value: string; label
         type="button"
         size="sm"
         variant="secondary"
-        className={FOCUS}
+       
         onClick={async () => {
           try {
             await navigator.clipboard.writeText(value);

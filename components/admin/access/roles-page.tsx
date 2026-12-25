@@ -13,7 +13,7 @@ import { PermissionPicker, PermissionSummary } from "./permission-picker";
 import { accessRequest, useAccessAction } from "./request";
 import type { BuiltInRoleOption } from "./role-picker";
 import type { TeamData } from "./team-page";
-import { FOCUS, Field, InlineError, InlinePanel, Muted, SectionTitle, Statement, TextAction } from "./ui";
+import { Field, InlineError, InlinePanel, Muted, SectionTitle, Statement, TextAction } from "./ui";
 
 type CatalogueEntry = {
   key: Permission;
@@ -98,7 +98,7 @@ export function RolesPage() {
   }
 
   return (
-    <SettingsShell active="roles" subtitle="Team, Rollen und Zugänge">
+    <SettingsShell active="roles">
       <div className="max-w-4xl" ref={top}>
         {editing && data ? (
           <RoleEditor
@@ -117,7 +117,7 @@ export function RolesPage() {
               Rolle hat, steht unter{" "}
               <Link
                 href="/admin/settings/team"
-                className={cn("rounded-[2px] text-[var(--color-primary)] underline underline-offset-2", FOCUS)}
+                className="rounded-[2px] text-[var(--color-primary)] underline underline-offset-2"
               >
                 Team
               </Link>
@@ -133,7 +133,7 @@ export function RolesPage() {
             {loadError && !data && (
               <div className="mt-8">
                 <InlineError message={loadError} />
-                <Button variant="secondary" className={cn("mt-4", FOCUS)} onClick={() => void load()}>
+                <Button variant="secondary" className="mt-4" onClick={() => void load()}>
                   Erneut versuchen
                 </Button>
               </div>
@@ -161,7 +161,7 @@ export function RolesPage() {
                     </div>
                     {mayManage && (
                       <Button
-                        className={FOCUS}
+                       
                         onClick={() => {
                           setMessage(null);
                           setEditing({ mode: "create", template: null });
@@ -248,10 +248,7 @@ function Disclosure({ summary, children }: { summary: string; children: React.Re
   return (
     <details className="group mt-2">
       <summary
-        className={cn(
-          "inline-flex cursor-pointer list-none items-center gap-1.5 rounded-[4px] px-1.5 py-1 pointer-coarse:min-h-11 -mx-1.5 text-sm font-medium text-[var(--color-primary)] hover:bg-[var(--color-surface-container-low)] [&::-webkit-details-marker]:hidden",
-          FOCUS,
-        )}
+        className="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-[4px] px-1.5 py-1 pointer-coarse:min-h-11 -mx-1.5 text-sm font-medium text-[var(--color-primary)] hover:bg-[var(--color-surface-container-low)] [&::-webkit-details-marker]:hidden"
       >
         <span aria-hidden className="inline-block transition-transform group-open:rotate-90">
           ›
@@ -353,14 +350,14 @@ function CustomRoleRow({
                 zuerst unter{" "}
                 <Link
                   href="/admin/settings/team"
-                  className={cn("rounded-[2px] text-[var(--color-primary)] underline underline-offset-2", FOCUS)}
+                  className="rounded-[2px] text-[var(--color-primary)] underline underline-offset-2"
                 >
                   Team
                 </Link>{" "}
                 eine andere Rolle. Danach lässt sich diese löschen.
               </p>
               <div className="mt-4">
-                <Button variant="ghost" onClick={() => close("delete")} className={FOCUS}>
+                <Button variant="ghost" onClick={() => close("delete")}>
                   Schließen
                 </Button>
               </div>
@@ -375,7 +372,7 @@ function CustomRoleRow({
                 <Button
                   variant="destructive"
                   disabled={remove.pending}
-                  className={FOCUS}
+                 
                   onClick={async () => {
                     const ok = await remove.run(() =>
                       accessRequest(`/api/admin/roles/${role.id}`, { method: "DELETE" }),
@@ -385,7 +382,7 @@ function CustomRoleRow({
                 >
                   {remove.pending ? "Wird gelöscht …" : "Rolle löschen"}
                 </Button>
-                <Button variant="ghost" disabled={remove.pending} onClick={() => close("delete")} className={FOCUS}>
+                <Button variant="ghost" disabled={remove.pending} onClick={() => close("delete")}>
                   Abbrechen
                 </Button>
               </div>
@@ -435,7 +432,7 @@ function CopyRole({
           anderes Restaurant, in dem Sie ebenfalls Rollen verwalten dürfen.
         </p>
         <div className="mt-4">
-          <Button variant="ghost" onClick={onCancel} className={FOCUS}>
+          <Button variant="ghost" onClick={onCancel}>
             Schließen
           </Button>
         </div>
@@ -476,10 +473,7 @@ function CopyRole({
                     checked={target === t.id}
                     disabled={!t.possible || action.pending}
                     onChange={() => setTarget(t.id)}
-                    className={cn(
-                      "mt-0.5 h-[18px] w-[18px] flex-shrink-0 cursor-pointer accent-[var(--color-primary)] disabled:cursor-default",
-                      FOCUS,
-                    )}
+                    className="mt-0.5 h-[18px] w-[18px] flex-shrink-0 cursor-pointer accent-[var(--color-primary)] disabled:cursor-default"
                   />
                   <label
                     htmlFor={id}
@@ -513,10 +507,10 @@ function CopyRole({
         />
         <InlineError message={action.error} className="mt-3" />
         <div className="mt-4 flex flex-wrap gap-2">
-          <Button type="submit" disabled={action.pending || !target} className={FOCUS}>
+          <Button type="submit" disabled={action.pending || !target}>
             {action.pending ? "Wird kopiert …" : "Rolle kopieren"}
           </Button>
-          <Button type="button" variant="ghost" disabled={action.pending} onClick={onCancel} className={FOCUS}>
+          <Button type="button" variant="ghost" disabled={action.pending} onClick={onCancel}>
             Abbrechen
           </Button>
         </div>
@@ -713,10 +707,10 @@ function RoleEditor({
       <div className="sticky bottom-0 -mx-4 mt-8 border-t border-[var(--color-surface-container)] bg-[var(--color-surface)] px-4 py-4 sm:-mx-8 sm:px-8">
         <InlineError message={errors.permissions ?? action.error} className="mb-3" />
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <Button type="submit" disabled={action.pending} className={FOCUS}>
+          <Button type="submit" disabled={action.pending}>
             {action.pending ? "Wird gespeichert …" : existing ? "Änderungen speichern" : "Rolle anlegen"}
           </Button>
-          <Button type="button" variant="ghost" disabled={action.pending} onClick={onCancel} className={FOCUS}>
+          <Button type="button" variant="ghost" disabled={action.pending} onClick={onCancel}>
             Abbrechen
           </Button>
           <span className="text-sm text-[var(--color-on-surface-variant)]">

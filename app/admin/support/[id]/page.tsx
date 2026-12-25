@@ -112,7 +112,7 @@ function Conversation() {
     <>
       <AdminHeader
         title={ticket?.title ?? "Anfrage"}
-        subtitle={ticket ? `Nr. ${ticket.number} · ${STATUS_TEXT[ticket.status]}` : undefined}
+        subtitle={ticket ? `Nr. ${ticket.number}, ${STATUS_TEXT[ticket.status]}` : undefined}
       />
       <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8 overflow-y-auto max-w-3xl w-full flex flex-col gap-6">
         {back}
@@ -188,16 +188,13 @@ function MessageItem({ ticketId, message: m }: { ticketId: number; message: Supp
         : m.author;
   return (
     <li
-      className={cn(
-        "flex flex-col gap-2 pl-4 border-l-2",
-        m.from === "team" ? "border-[var(--color-primary)]" : "border-[var(--color-outline-variant)]",
-      )}
+      className="flex flex-col gap-2"
     >
       <p className="text-xs text-[var(--color-outline)]">
         <span className={cn("font-medium", m.from === "team" ? "text-[var(--color-primary)]" : "text-[var(--color-on-surface-variant)]")}>
           {who}
         </span>{" "}
-        · {formatWhen(m.at)}
+        {formatWhen(m.at)}
       </p>
       {m.text && <MessageText text={m.text} />}
       {m.attachments.length > 0 && (

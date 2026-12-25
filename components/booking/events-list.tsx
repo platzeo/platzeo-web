@@ -282,11 +282,11 @@ export function EventsList({ slug, heading, lang = "de", privacyUrl, restaurantN
           dialog stays outside: containment would pin its fixed layer here. */}
       <div className="@container">
       <div className={seamless ? "" : "px-2 @sm:px-4 @md:px-6"}>
-      <h2 className="font-display text-lg font-semibold text-[var(--color-on-surface)] mb-4">
+      <h2 className="font-display text-xl font-semibold text-[var(--color-on-surface)] mb-4">
         {resolvedHeading}
       </h2>
       {!(embedded && active) && (
-      <div className="space-y-3">
+      <div className="space-y-8">
         {events.map((ev) => {
           const price = eventPriceLine(ev.signupPriceCents, resolvedLang, "card");
           // Only a picture this app serves itself (V2G-604).
@@ -301,16 +301,15 @@ export function EventsList({ slug, heading, lang = "de", privacyUrl, restaurantN
           return (
             <article
               key={ev.id}
-              className="bg-[var(--color-surface-container-lowest)] rounded-xl overflow-hidden flex flex-col sm:flex-row"
-              style={{ boxShadow: "var(--shadow-ambient)" }}
+              className="flex flex-col sm:flex-row gap-4"
             >
               {image && (
                 <div
-                  className="sm:w-40 h-32 sm:h-auto bg-cover bg-center flex-shrink-0"
+                  className="sm:w-40 h-32 sm:h-auto rounded-md bg-cover bg-center flex-shrink-0"
                   style={{ backgroundImage: `url(${image})` }}
                 />
               )}
-              <div className="p-5 flex-1 min-w-0">
+              <div className="flex-1 min-w-0">
                 <h3 className="font-display text-base font-semibold text-[var(--color-on-surface)] [overflow-wrap:anywhere]">
                   {ev.title}
                 </h3>

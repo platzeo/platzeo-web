@@ -64,13 +64,13 @@ export function BillingNotice() {
   const notice = billingNotice(payload, { restaurantId });
   if (!notice) return null;
 
-  const accent = notice.tone === "critical" ? "var(--color-error)" : "var(--color-status-pending)";
   return (
     <div
       role="status"
       data-billing-notice={notice.kind}
-      className="flex-shrink-0 bg-[var(--color-surface-container-low)] px-4 py-2.5 text-sm leading-snug text-[var(--color-on-surface)] sm:px-8"
-      style={{ borderLeft: `4px solid ${accent}` }}
+      className={`flex-shrink-0 bg-[var(--color-surface-container-low)] px-4 py-2.5 text-sm leading-snug sm:px-8 ${
+        notice.tone === "critical" ? "text-[var(--color-error)]" : "text-[var(--color-on-surface)]"
+      }`}
     >
       {notice.text}
       {notice.link && (

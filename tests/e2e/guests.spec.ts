@@ -228,9 +228,9 @@ test("the drawer words visits in German, newest first, and has no caps headings 
   await expect(history).toHaveCount(3);
   const lines = await history.allInnerTexts();
   // Two days ago, thirty days ago, sixty days ago.
-  expect(lines[0]).toMatch(/^[A-Z][a-z]\., \d{2}\.\d{2}\.\d{4}, 19:00 Uhr\s+4 Personen · T3\s+Abgeschlossen$/);
+  expect(lines[0]).toMatch(/^[A-Z][a-z]\., \d{2}\.\d{2}\.\d{4}, 19:00 Uhr\s+4 Personen, T3\s+Abgeschlossen$/);
   expect(lines[1]).toMatch(/, 20:15 Uhr\s+3 Personen\s+Storniert$/);
-  expect(lines[2]).toMatch(/, 12:30 Uhr\s+2 Personen · T2\s+Abgeschlossen$/);
+  expect(lines[2]).toMatch(/, 12:30 Uhr\s+2 Personen, T2\s+Abgeschlossen$/);
   await expect(d.getByText(/Letzter Besuch:.*\d{2}\.\d{2}\.\d{4}, 19:00 Uhr/)).toBeVisible();
   await expect(d).not.toContainText(/\d{2}:\d{2}:\d{2}/);
   await expect(d).not.toContainText(/\d{4}-\d{2}-\d{2}/);

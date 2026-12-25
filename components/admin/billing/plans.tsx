@@ -332,7 +332,7 @@ function PlanRow({
   return (
     <li
       className={cn(
-        "rounded-lg px-3 py-3 sm:px-4",
+        "-mx-3 rounded-md px-3 py-3 sm:-mx-4 sm:px-4",
         (isCurrent || isNoted || open) && "bg-[var(--color-surface-container-low)]",
       )}
     >

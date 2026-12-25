@@ -262,7 +262,7 @@ function scanCss(css: string): ScannedCss | null {
 // only matters where the booking shell is rendered inside other chrome (admin
 // preview) or as the base for the "auto" theme's media query.
 export const LIGHT_SURFACE_VARS: Record<string, string> = {
-  "--color-surface": "#f7f9fb",
+  "--color-surface": "#ffffff",
   "--color-surface-dim": "#e0e6ea",
   "--color-surface-bright": "#ffffff",
   "--color-surface-container-lowest": "#ffffff",
@@ -272,7 +272,7 @@ export const LIGHT_SURFACE_VARS: Record<string, string> = {
   "--color-surface-container-highest": "#d1d8de",
   "--color-on-surface": "#191c1e",
   "--color-on-surface-variant": "#3f484f",
-  "--color-outline": "#6f797f",
+  "--color-outline": "#646e75",
   "--color-outline-variant": "#bec8cf",
   "--color-error": "#ba1a1a",
   "--color-error-container": "#ffdad6",
@@ -400,8 +400,8 @@ export function normalizeThemeMode(v: unknown): BookingThemeMode {
 
 /**
  * Colours of everything that is filled with the primary colour (buttons, the
- * hero, the selected day): the fill, the second stop of its gradient and the
- * text on top. The text is whichever of white and near-black reads better.
+ * hero, the selected day): the fill, a second tone next to it (the large
+ * letter of the loyalty page) and the text on top. The text is whichever of white and near-black reads better.
  * A few mid-tones (a medium grey, some oranges) take neither with 4.5:1; the
  * fill is then moved a few percent until one of them does.
  */
@@ -420,8 +420,8 @@ export function primaryFillColors(primary: string): {
   for (let i = 0; i < 30 && contrastRatio(on, fill) < MIN_TEXT_CONTRAST; i++) {
     fill = on === TEXT_ON_DARK_FILL ? darkenHex(fill, 0.04) : lightenHex(fill, 0.04);
   }
-  // The gradient runs towards a lighter tone for dark fills and a darker one
-  // for light fills, as before, but only as far as the text stays readable.
+  // The second tone is lighter for dark fills and darker for light ones, but
+  // only as far as the text stays readable.
   const candidates =
     on === TEXT_ON_DARK_FILL
       ? [lightenHex(fill, 0.25), lightenHex(fill, 0.12), darkenHex(fill, 0.15)]
@@ -452,32 +452,24 @@ export const MIN_SHAPE_CONTRAST = 3;
 export const BUTTON_TINTS = { day: 0.1, soft: 0.15, softHover: 0.2, outlinedHover: 0.1 } as const;
 
 /**
- * What a primary button sits on: the card of the form and of a dialog. (A
- * selected day sits on the calendar panel, but a selection always carries
- * its ring. A seamless embed has no card: there the button sits on the
+ * What a primary button sits on: the page. (A seamless embed sits on the
  * website around it, whose colour nobody here can know.)
  */
 function buttonBackground(scheme: BookingScheme): string {
   const v = scheme === "dark" ? DARK_SURFACE_VARS : LIGHT_SURFACE_VARS;
-  return v["--color-surface-container-lowest"];
+  return v["--color-surface"];
 }
 
 /**
- * The line drawn around a filled button. A fill that stands out from the card
- * it sits on needs none ("transparent"). A very light brand colour on the light theme,
+ * The line drawn around a filled button. A fill that stands out from the page
+ * needs none ("transparent"). A very light brand colour on the light theme,
  * or a very dark one on the dark theme, would leave a button that cannot be
- * told from the card it sits on (#fff7d6 on white: 1.08:1); it gets a line in
+ * told from the page (#fff7d6 on white: 1.08:1); it gets a line in
  * the accent, which has 4.5:1 on every surface.
  */
 export function primaryEdgeColor(primary: string, scheme: BookingScheme): string {
-  const { fill, container } = primaryFillColors(primary);
-  // Both ends of the gradient count: a button must not fade into the card
-  // at one corner.
-  const card = buttonBackground(scheme);
-  const standsOut =
-    contrastRatio(fill, card) >= MIN_SHAPE_CONTRAST &&
-    contrastRatio(container, card) >= MIN_SHAPE_CONTRAST;
-  return standsOut ? "transparent" : primaryAccentColor(primary, scheme);
+  const { fill } = primaryFillColors(primary);
+  return contrastRatio(fill, buttonBackground(scheme)) >= MIN_SHAPE_CONTRAST ? "transparent" : primaryAccentColor(primary, scheme);
 }
 
 /** Surfaces that text in the primary colour sits on, per scheme. */
@@ -589,21 +581,19 @@ export function computeBookingVars({
   const textOnPhoto = hasHeroImage && heroStyle !== "sidebyside";
 
   // Hero text: on the photo (darkened by HERO_IMAGE_OVERLAY) it is white; on
-  // the gradient it is the fill's text colour, and the softer variants only
-  // get as transparent as the gradient allows.
+  // the plain colour it is the fill's text colour, and the softer variants
+  // only get as transparent as the colour allows.
   const heroBackgrounds = [fill, container];
   const heroVars: Record<string, string> = textOnPhoto
     ? {
         "--hero-text": "#ffffff",
         "--hero-text-muted": "rgba(255,255,255,0.92)",
         "--hero-text-faint": "rgba(255,255,255,0.85)",
-        "--hero-glass-bg": "rgba(255,255,255,0.15)",
       }
     : {
         "--hero-text": on,
         "--hero-text-muted": rgba(on, readableAlpha(on, heroBackgrounds, [0.75, 0.85, 0.92])),
         "--hero-text-faint": rgba(on, readableAlpha(on, heroBackgrounds, [0.6, 0.7, 0.8, 0.9])),
-        "--hero-glass-bg": on === TEXT_ON_DARK_FILL ? "rgba(255,255,255,0.15)" : "rgba(0,0,0,0.08)",
       };
 
   const inlineVars: Record<string, string> = {
@@ -759,11 +749,7 @@ export function buildScopedBookingCss({
     hover = `background: ${tint(BUTTON_TINTS.softHover)} !important`;
   } else {
     parts.push(`${pressable} { box-shadow: inset 0 0 0 1px var(--color-primary-edge, transparent); }`);
-    // As an image, like the gradient it replaces. A background colour would
-    // fade in from transparent (the buttons animate their colours) while
-    // the gradient is gone at once: the button flashed white under the
-    // pointer.
-    hover = "background-image: linear-gradient(var(--color-primary-hover), var(--color-primary-hover))";
+    hover = "background: var(--color-primary-hover)";
   }
   // The same line for what is always filled, whatever the button style: the
   // circle of the current step, the tick of the done screen and the buttons

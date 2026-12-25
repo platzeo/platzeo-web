@@ -7,7 +7,6 @@
 // restaurant's theme applies.
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Check, Clock, Loader2, X } from "lucide-react";
 import { getBookingStrings, type BookingLang } from "@/lib/booking-i18n";
 
 interface VerifyClientProps {
@@ -165,15 +164,14 @@ function longDate(date: string, lang: BookingLang): string {
   }).format(new Date(Date.UTC(year, month - 1, day)));
 }
 
-const cardClass =
-  "max-w-md mx-auto bg-[var(--color-surface-container-lowest)] rounded-xl p-8 text-center";
-const cardStyle = { boxShadow: "var(--shadow-ambient)" } as const;
-// Primary CTA: `.gradient-primary` so the restaurant's buttonStyle
-// (outlined / soft) and cornerRadius overrides from the scoped CSS apply.
-const ctaClass =
-  "inline-flex items-center justify-center h-10 pointer-coarse:h-11 px-5 rounded-lg text-sm font-medium gradient-primary text-[var(--color-on-primary)] hover:opacity-90 transition-opacity";
-const tertiaryClass =
-  "inline-flex items-center justify-center h-10 pointer-coarse:h-11 px-5 rounded-lg text-sm font-medium text-[var(--color-primary-text)] hover:bg-[var(--color-surface-container-low)] transition-colors";
+/** The column of every page behind a personal link, like the manage page. */
+const COLUMN = "max-w-xl mx-auto px-4 sm:px-6 py-8";
+const HEADING = "font-display text-xl font-semibold text-[var(--color-on-surface)] mb-3";
+const BODY = "text-sm text-[var(--color-on-surface-variant)]";
+const LINK = "inline-flex items-center pointer-coarse:min-h-11 mt-6 text-sm font-medium text-[var(--color-primary-text)] hover:underline";
+// `.gradient-primary`, so the restaurant's button style and corners apply.
+const BUTTON =
+  "gradient-primary primary-edge flex w-full h-12 items-center justify-center mt-6 px-5 rounded-md text-base font-medium text-[var(--color-on-primary)]";
 
 export function VerifyClient({ slug, token, lang, linkLang }: VerifyClientProps) {
   const t = getBookingStrings(lang);
@@ -214,29 +212,23 @@ export function VerifyClient({ slug, token, lang, linkLang }: VerifyClientProps)
 
   if (loading) {
     return (
-      <div className="max-w-xl mx-auto px-6 py-16 flex flex-col items-center gap-4">
-        <Loader2 className="w-8 h-8 animate-spin text-[var(--color-outline)]" />
-        <p className="text-sm text-[var(--color-on-surface-variant)]">{s.verifying}</p>
+      <div className={COLUMN}>
+        <p className={BODY}>{s.verifying}</p>
       </div>
     );
   }
 
   if (!token) {
     return (
-      <div className="max-w-xl mx-auto px-6 py-10">
-        <div className={cardClass} style={cardStyle}>
-          <div className="w-16 h-16 rounded-full bg-[var(--color-error-container)] flex items-center justify-center mx-auto mb-4">
-            <X className="w-8 h-8 text-[var(--color-on-error-container)]" />
-          </div>
-          <h2 className="font-display text-xl font-semibold text-[var(--color-on-surface)] mb-2">
-            {s.noTokenTitle}
-          </h2>
-          <p className="text-sm text-[var(--color-on-surface-variant)]">{s.noTokenBody}</p>
-          {/* G-28: a dead link is not a dead end. */}
-          <a href={bookingHref} className={`${tertiaryClass} mt-6`}>
-            {s.backToBooking}
-          </a>
-        </div>
+      <div className={COLUMN}>
+        <h2 className={HEADING}>
+          {s.noTokenTitle}
+        </h2>
+        <p className={BODY}>{s.noTokenBody}</p>
+        {/* G-28: a dead link is not a dead end. */}
+        <a href={bookingHref} className={LINK}>
+          {s.backToBooking}
+        </a>
       </div>
     );
   }
@@ -244,28 +236,26 @@ export function VerifyClient({ slug, token, lang, linkLang }: VerifyClientProps)
   if (result?.valid && result.status === "awaiting_confirmation") {
     const r = result.reservation;
     return (
-      <div className="max-w-xl mx-auto px-6 py-10">
-        <div className={cardClass} style={cardStyle}>
-          <h2 className="font-display text-xl font-semibold text-[var(--color-on-surface)] mb-2">
-            {s.confirmTitle}
-          </h2>
-          {r && (
-            <p className="text-base font-medium text-[var(--color-on-surface)] mb-2">
-              {longDate(r.date, lang)}
-              <br />
-              {s.at(r.time)}, {s.persons(r.partySize)}
-            </p>
-          )}
-          <p className="text-sm text-[var(--color-on-surface-variant)]">{s.confirmBody}</p>
-          <button
-            type="button"
-            onClick={confirm}
-            disabled={confirming}
-            className={`${ctaClass} mt-6 min-h-11 cursor-pointer disabled:opacity-70 disabled:cursor-wait`}
-          >
-            {confirming ? s.confirming : s.confirmButton}
-          </button>
-        </div>
+      <div className={COLUMN}>
+        <h2 className={HEADING}>
+          {s.confirmTitle}
+        </h2>
+        {r && (
+          <p className="text-base font-medium text-[var(--color-on-surface)] mb-3">
+            {longDate(r.date, lang)}
+            <br />
+            {s.at(r.time)}, {s.persons(r.partySize)}
+          </p>
+        )}
+        <p className={BODY}>{s.confirmBody}</p>
+        <button
+          type="button"
+          onClick={confirm}
+          disabled={confirming}
+          className={`${BUTTON} cursor-pointer disabled:opacity-70 disabled:cursor-wait`}
+        >
+          {confirming ? s.confirming : s.confirmButton}
+        </button>
       </div>
     );
   }
@@ -273,21 +263,16 @@ export function VerifyClient({ slug, token, lang, linkLang }: VerifyClientProps)
   if (result?.valid) {
     const isPending = result.status === "pending";
     return (
-      <div className="max-w-xl mx-auto px-6 py-10">
-        <div className={cardClass} style={cardStyle}>
-          <div className="w-16 h-16 rounded-full gradient-primary flex items-center justify-center mx-auto mb-4">
-            <Check className="w-8 h-8 text-[var(--color-on-primary)]" />
-          </div>
-          <h2 className="font-display text-xl font-semibold text-[var(--color-on-surface)] mb-2">
-            {isPending ? s.emailConfirmed : s.reservationConfirmed}
-          </h2>
-          <p className="text-sm text-[var(--color-on-surface-variant)]">
-            {isPending ? s.pendingBody : s.confirmedBody}
-          </p>
-          <a href={bookingHref} className={`${tertiaryClass} mt-6`}>
-            {s.backToBooking}
-          </a>
-        </div>
+      <div className={COLUMN}>
+        <h2 className={HEADING}>
+          {isPending ? s.emailConfirmed : s.reservationConfirmed}
+        </h2>
+        <p className={BODY}>
+          {isPending ? s.pendingBody : s.confirmedBody}
+        </p>
+        <a href={bookingHref} className={LINK}>
+          {s.backToBooking}
+        </a>
       </div>
     );
   }
@@ -301,36 +286,27 @@ export function VerifyClient({ slug, token, lang, linkLang }: VerifyClientProps)
     : result.error || result.message || s.failures.TOKEN_INVALID.body;
 
   return (
-    <div className="max-w-xl mx-auto px-6 py-10">
-      <div className={cardClass} style={cardStyle}>
-        <div className="w-16 h-16 rounded-full bg-[var(--color-error-container)] flex items-center justify-center mx-auto mb-4">
-          {failure === "TOKEN_EXPIRED" ? (
-            <Clock className="w-8 h-8 text-[var(--color-on-error-container)]" />
-          ) : (
-            <X className="w-8 h-8 text-[var(--color-on-error-container)]" />
-          )}
-        </div>
-        <h2 className="font-display text-xl font-semibold text-[var(--color-on-surface)] mb-2">
-          {s.failures[failure].title}
-        </h2>
-        <p className="text-sm text-[var(--color-on-surface-variant)]">{body}</p>
-        {failure === "TOKEN_EXPIRED" && (
-          <a href={bookingHref} className={`${ctaClass} mt-6`}>
-            {s.newBooking}
-          </a>
-        )}
-        {failure === "ALREADY_VERIFIED" && (
-          <a href={bookingHref} className={`${tertiaryClass} mt-6`}>
-            {t.anotherBooking}
-          </a>
-        )}
-        {/* G-28: every other failure leads back to the booking page too. */}
-        {failure !== "TOKEN_EXPIRED" && failure !== "ALREADY_VERIFIED" && (
-          <a href={bookingHref} className={`${tertiaryClass} mt-6`}>
-            {s.backToBooking}
-          </a>
-        )}
-      </div>
+    <div className={COLUMN}>
+      <h2 className={HEADING}>
+        {s.failures[failure].title}
+      </h2>
+      <p className={BODY}>{body}</p>
+      {failure === "TOKEN_EXPIRED" && (
+        <a href={bookingHref} className={BUTTON}>
+          {s.newBooking}
+        </a>
+      )}
+      {failure === "ALREADY_VERIFIED" && (
+        <a href={bookingHref} className={LINK}>
+          {t.anotherBooking}
+        </a>
+      )}
+      {/* G-28: every other failure leads back to the booking page too. */}
+      {failure !== "TOKEN_EXPIRED" && failure !== "ALREADY_VERIFIED" && (
+        <a href={bookingHref} className={LINK}>
+          {s.backToBooking}
+        </a>
+      )}
     </div>
   );
 }

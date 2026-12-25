@@ -94,7 +94,6 @@ export default async function VerifyPage({ params, searchParams }: Props) {
         />
       )}
 
-      {/* Compact hero — same look as the booking page's `gradient` hero */}
       <CompactHero
         title={title}
         label={PAGE_LABEL[lang]}

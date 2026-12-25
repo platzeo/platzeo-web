@@ -96,7 +96,7 @@ export function reservationReopenedHtml(data: ReservationReopenedMail): string {
   );
   return layout(
     `
-    ${headline(c.title, TEXT_PRIMARY)}
+    ${headline(c.title)}
     ${paragraph(c.greeting(name))}
     ${paragraph(`${c.intro(data.restaurantName)} ${c.takenBack[data.ending ?? "declined"]}`)}
     ${detailTable(

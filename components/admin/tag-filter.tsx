@@ -131,7 +131,7 @@ export function TagFilter({
 
         {open && suggestions.length > 0 && (
           <div
-            className="absolute left-0 right-0 top-full mt-1 z-50 bg-[var(--color-surface-container-lowest)] border border-[var(--color-surface-container-high)] rounded-lg shadow-lg overflow-hidden max-h-48 overflow-y-auto"
+            className="absolute left-0 right-0 top-full mt-1 z-50 bg-[var(--color-surface-container-lowest)] rounded-lg floating overflow-hidden max-h-48 overflow-y-auto"
           >
             {suggestions.map((t) => (
               <button
@@ -148,7 +148,7 @@ export function TagFilter({
         )}
 
         {open && suggestions.length === 0 && query && (
-          <div className="absolute left-0 right-0 top-full mt-1 z-50 bg-[var(--color-surface-container-lowest)] border border-[var(--color-surface-container-high)] rounded-lg shadow-lg px-3 py-2 text-xs text-[var(--color-outline)]">
+          <div className="absolute left-0 right-0 top-full mt-1 z-50 bg-[var(--color-surface-container-lowest)] rounded-lg floating px-3 py-2 text-xs text-[var(--color-outline)]">
             Kein Tag gefunden
           </div>
         )}

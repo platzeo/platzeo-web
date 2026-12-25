@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { SettingsShell } from "@/components/admin/settings-nav";
 import { useAccess } from "@/components/access-provider";
 import { accessRequest } from "@/components/admin/access/request";
-import { FOCUS, InlineError, SectionTitle, formatDay, relativeDay } from "@/components/admin/access/ui";
+import { InlineError, SectionTitle, formatDay, relativeDay } from "@/components/admin/access/ui";
 import { CHANNEL_KINDS, CHANNEL_LABELS, type ChannelKind } from "@/lib/integrations/channels";
 import { NEWSLETTER_KINDS, SERVICE_LABELS, TRACKING_KINDS, isNewsletterKind, type ServiceKind } from "@/lib/integrations/services";
 import { newsletterText, statisticsText } from "@/lib/legal/service-sentences";
@@ -95,12 +95,12 @@ export function ConnectionsPage() {
   }, [load]);
 
   return (
-    <SettingsShell active="connections" subtitle="Kalender, Website, Newsletter, Team und eigene Programme">
+    <SettingsShell active="connections">
       <div className="max-w-4xl">
         {error && (
           <div className="mb-6">
             <InlineError message={error} />
-            <Button variant="secondary" className={cn("mt-4", FOCUS)} onClick={() => void load()}>
+            <Button variant="secondary" className="mt-4" onClick={() => void load()}>
               Erneut versuchen
             </Button>
           </div>
@@ -128,9 +128,7 @@ export function ConnectionsPage() {
 
 function ConnectionRow({ row, open, onToggle }: { row: RowData; open: boolean; onToggle: () => void }) {
   const button = cn(
-    "inline-flex h-9 items-center justify-center justify-self-start sm:w-full rounded-[6px] bg-[var(--color-surface-container-high)] px-4 text-sm font-medium text-[var(--color-on-surface)] transition-colors hover:bg-[var(--color-surface-container-highest)] cursor-pointer pointer-coarse:min-h-11 pointer-coarse:text-base",
-    FOCUS,
-  );
+    "inline-flex h-9 items-center justify-center justify-self-start sm:w-full rounded-[6px] bg-[var(--color-surface-container-high)] px-4 text-sm font-medium text-[var(--color-on-surface)] transition-colors hover:bg-[var(--color-surface-container-highest)] cursor-pointer pointer-coarse:min-h-11 pointer-coarse:text-base");
   const label = `${row.name}: ${row.button}`;
   return (
     <li data-testid={`connection-${row.id}`}>

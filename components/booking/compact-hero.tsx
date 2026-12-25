@@ -1,10 +1,24 @@
-import { MapPin, UtensilsCrossed } from "lucide-react";
+/** The restaurant's logo as it was uploaded: whole, in its own proportions, without a frame. */
+export function HeroLogo({ logoUrl, alt, className }: { logoUrl: string | null; alt: string; className: string }) {
+  if (!logoUrl) return null;
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={logoUrl} alt={alt} className={`${className} w-auto max-w-40 object-contain flex-shrink-0`} />;
+}
+
+/** The hero photo, darkened by 60 % (HERO_IMAGE_OVERLAY): white text keeps 4.5:1 on a white photo. */
+export function HeroPhoto({ heroImageUrl }: { heroImageUrl: string | null }) {
+  if (!heroImageUrl) return null;
+  return (
+    <div className="absolute inset-0 bg-cover bg-center" style={{ backgroundImage: `url(${heroImageUrl})` }}>
+      <div className="absolute inset-0 bg-black/60" />
+    </div>
+  );
+}
 
 /**
- * The small hero of the guest pages reached from a mail (/manage, /verify):
- * the look of the `gradient` hero, one line for the name, one for what the
- * page is (L-12). It replaces two copies of the same markup in those pages.
- * Without hooks, so the server pages render it.
+ * The header of the guest pages reached from a mail (/manage, /pay, /verify):
+ * the restaurant's colour or photo, its name and what the page is. Without
+ * hooks, so the server pages render it.
  */
 export function CompactHero({
   title,
@@ -23,33 +37,10 @@ export function CompactHero({
 }) {
   return (
     <div className="gradient-primary relative overflow-hidden">
-      {heroImageUrl ? (
-        <div className="absolute inset-0 bg-cover bg-center" style={{ backgroundImage: `url(${heroImageUrl})` }}>
-          <div className="absolute inset-0 bg-black/60" />
-        </div>
-      ) : (
-        <div
-          className="absolute inset-0 opacity-10"
-          style={{
-            backgroundImage:
-              "radial-gradient(circle at 20% 50%, white 1px, transparent 1px), radial-gradient(circle at 80% 20%, white 1px, transparent 1px)",
-            backgroundSize: "60px 60px",
-          }}
-        />
-      )}
-      <div className="relative max-w-xl mx-auto px-6 py-8 text-center">
+      <HeroPhoto heroImageUrl={heroImageUrl} />
+      <div className="relative max-w-xl mx-auto px-4 sm:px-6 py-8 text-center">
         <div className="flex items-center justify-center gap-3 mb-2">
-          <div
-            className="w-9 h-9 rounded-lg flex items-center justify-center overflow-hidden flex-shrink-0"
-            style={{ backgroundColor: "var(--hero-glass-bg)" }}
-          >
-            {logoUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={logoUrl} alt={logoAlt} className="w-full h-full object-cover" />
-            ) : (
-              <UtensilsCrossed className="w-5 h-5" style={{ color: "var(--hero-text)" }} />
-            )}
-          </div>
+          <HeroLogo logoUrl={logoUrl} alt={logoAlt} className="h-9" />
           <h1 className="font-display text-2xl font-bold leading-tight" style={{ color: "var(--hero-text)" }}>
             {title}
           </h1>
@@ -58,10 +49,9 @@ export function CompactHero({
           {label}
         </p>
         {address && (
-          <div className="flex justify-center items-center gap-1.5 text-xs mt-2" style={{ color: "var(--hero-text-faint)" }}>
-            <MapPin className="w-3 h-3 flex-shrink-0" />
-            <span className="truncate">{address}</span>
-          </div>
+          <p className="truncate text-xs mt-2" style={{ color: "var(--hero-text-faint)" }}>
+            {address}
+          </p>
         )}
       </div>
     </div>

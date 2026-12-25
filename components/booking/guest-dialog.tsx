@@ -21,6 +21,7 @@
 
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { ArrowLeft, X } from "lucide-react";
+import { cn } from "@/lib/utils";
 
 /** Field label and input of the guest dialogs, in one place. */
 export const DIALOG_LABEL_CLASS =
@@ -162,7 +163,7 @@ export function GuestDialog({
   }
 
   const header = (
-    <div className="flex items-start justify-between gap-2 p-5 border-b border-[var(--color-surface-container)]">
+    <div className={cn("flex items-start justify-between gap-2 border-b border-[var(--color-surface-container)]", inline ? "pb-4" : "p-5")}>
       <div className="flex items-start gap-1 min-w-0">
         {onBack && (
           <button
@@ -208,11 +209,10 @@ export function GuestDialog({
         aria-labelledby={titleId}
         tabIndex={-1}
         onKeyDown={onKeyDown}
-        className="bg-[var(--color-surface-container-lowest)] rounded-xl scroll-mt-4 focus:outline-none"
-        style={{ boxShadow: "var(--shadow-ambient)" }}
+        className="scroll-mt-4 focus:outline-none"
       >
         {header}
-        <div className="p-5">{children}</div>
+        <div className="pt-5">{children}</div>
       </div>
     );
   }
@@ -227,7 +227,7 @@ export function GuestDialog({
         aria-labelledby={titleId}
         tabIndex={-1}
         onKeyDown={onKeyDown}
-        className="relative bg-[var(--color-surface-container-lowest)] w-full sm:max-w-md sm:rounded-xl rounded-t-xl max-h-[90dvh] overflow-y-auto overscroll-contain focus:outline-none"
+        className="relative bg-[var(--color-surface-container-lowest)] w-full sm:max-w-md sm:rounded-xl rounded-t-xl max-h-[90dvh] overflow-y-auto overscroll-contain focus:outline-none floating"
       >
         {header}
         <div className="p-5">{children}</div>

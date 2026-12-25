@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ShieldCheck } from "lucide-react";
 import { useSession } from "next-auth/react";
 import { InlineError, formatDay } from "@/components/admin/access/ui";
 import { Button } from "@/components/ui/button";
@@ -50,15 +49,10 @@ export function TwoFactorSection() {
   return (
     <section
       id="two-factor"
-      className="bg-[var(--color-surface-container-lowest)] rounded-lg overflow-hidden"
-      style={{ boxShadow: "var(--shadow-ambient)" }}
       data-testid="two-factor-section"
     >
-      <div className="px-6 py-4 border-b border-[var(--color-surface-container)] flex items-center gap-2">
-        <ShieldCheck className="w-4 h-4 text-[var(--color-on-surface-variant)]" />
-        <h2 className="font-display text-base font-semibold text-[var(--color-on-surface)]">Zwei-Faktor-Anmeldung</h2>
-      </div>
-      <div className="px-6 py-6">
+      <h2 className="font-display text-base font-semibold text-[var(--color-on-surface)]">Zwei-Faktor-Anmeldung</h2>
+      <div className="mt-5">
         <InlineError message={loadError} />
         {state && codes && <BackupCodes codes={codes} onDone={() => void back()} />}
         {state && !codes && view === "setup" && (

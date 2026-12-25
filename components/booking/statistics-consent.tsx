@@ -25,7 +25,7 @@ function readAnswer(slug: string, services: string[]): Answer | null {
 }
 
 const BUTTON =
-  "min-h-9 rounded-md bg-[var(--color-surface-container-high)] px-5 text-sm font-medium text-[var(--color-on-surface)] cursor-pointer hover:bg-[var(--color-surface-container-highest)] pointer-coarse:min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]";
+  "min-h-9 rounded-md bg-[var(--color-surface-container-high)] px-5 text-sm font-medium text-[var(--color-on-surface)] cursor-pointer hover:bg-[var(--color-surface-container-highest)] pointer-coarse:min-h-11";
 
 /**
  * Asks once whether the restaurant's statistics services may be used, and

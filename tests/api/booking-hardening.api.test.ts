@@ -855,7 +855,7 @@ describe("the confirmation mail", () => {
     expect((await reserve(restaurant.slug, body)).status).toBe(201);
     const mail = await waitForMail({ to: body.email, subject: "Reservierung bestätigt" });
     expect(mail.html).not.toMatch(/width="600"(?![^>]*role="presentation"><tr><td><!\[endif\])/);
-    expect(mail.html).toContain("max-width:600px");
+    expect(mail.html).toContain("max-width:576px");
     expect(mail.html).toContain('href="tel:+49691234560"');
     expect(mail.html).not.toContain("Frankfurt am Main, Frankfurt am Main");
     expect(mail.html).not.toContain("text-transform:uppercase");

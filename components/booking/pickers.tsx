@@ -58,7 +58,7 @@ export function MonthCalendar({
   const today = todayStr();
   return (
     <>
-      <div className="flex items-center justify-between mb-4">
+      <div className="flex items-center justify-between mb-2">
         <button type="button" aria-label={t.prevMonth} disabled={!canPageBack} onClick={() => onPage(-1)} className={PAGE_BUTTON}>
           <ChevronLeft className="w-4 h-4" />
         </button>
@@ -95,11 +95,7 @@ export function MonthCalendar({
               disabled={!isFree && !(isFull && fullSelectable)}
               onClick={() => onSelect(dateStr)}
               className={cn(
-                // On touch a day is at least 44 px high. The explicit width
-                // keeps it the column's: with only the aspect ratio the
-                // 44 px height would widen it, and the grid would leave a
-                // narrow frame (MA-W17).
-                "aspect-square w-full min-w-0 pointer-coarse:min-h-11 flex items-center justify-center text-sm rounded-md transition-colors",
+                "h-11 w-full min-w-0 flex items-center justify-center text-sm rounded-md transition-colors",
                 isFull && "line-through",
                 isSelected
                   ? "gradient-primary text-[var(--color-on-primary)] font-semibold"

@@ -10,7 +10,6 @@ import {
   Users,
   CreditCard,
   Settings,
-  ChevronRight,
   LayoutGrid,
   ExternalLink,
   LogOut,
@@ -78,7 +77,7 @@ export function PlatformSidebar() {
 
       <aside
         className={cn(
-          "w-60 min-h-screen flex flex-col bg-[var(--color-inverse-surface)] select-none",
+          "w-60 min-h-screen flex flex-col bg-[var(--color-inverse-surface)] select-none [--focus-ring:white]",
           "fixed inset-y-0 left-0 z-50 transition-transform duration-200 ease-out",
           "md:relative md:translate-x-0",
           sidebarOpen ? "translate-x-0" : "-translate-x-full"
@@ -88,7 +87,7 @@ export function PlatformSidebar() {
         <button
           onClick={() => setSidebarOpen(false)}
           aria-label="Menü schließen"
-          className="absolute top-4 right-3 w-8 h-8 pointer-coarse:w-11 pointer-coarse:h-11 pointer-coarse:top-2.5 pointer-coarse:right-1.5 rounded-md flex items-center justify-center text-[var(--color-inverse-on-surface-muted)] hover:bg-white/10 md:hidden"
+          className="absolute top-2.5 right-1.5 w-11 h-11 rounded-md flex items-center justify-center text-[var(--color-inverse-on-surface-muted)] hover:bg-white/10 md:hidden"
         >
           <X className="w-5 h-5" />
         </button>
@@ -96,14 +95,11 @@ export function PlatformSidebar() {
         {/* Logo */}
         <div className="px-5 py-6 border-b border-white/5">
           <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-md gradient-primary flex items-center justify-center flex-shrink-0">
-              <LayoutGrid className="w-4 h-4 text-white" />
-            </div>
             <div>
               <p className="font-display text-sm font-semibold text-[var(--color-inverse-on-surface)] leading-tight">
                 {platformWide ? "Plattform" : "Organisation"}
               </p>
-              <p className="text-[10px] text-[var(--color-inverse-on-surface-muted)] leading-tight mt-0.5">
+              <p className="text-xs text-[var(--color-inverse-on-surface-muted)] leading-tight mt-0.5">
                 platzeo.de
               </p>
             </div>
@@ -120,15 +116,14 @@ export function PlatformSidebar() {
                 href={href}
                 onClick={() => setSidebarOpen(false)}
                 className={cn(
-                  "flex items-center gap-3 px-3 py-2.5 pointer-coarse:min-h-11 rounded-md text-sm transition-all duration-150 group",
+                  "flex items-center gap-3 px-3 py-2.5 pointer-coarse:min-h-11 rounded-md text-sm transition-colors duration-150 group",
                   active
                     ? "bg-white/10 text-[var(--color-inverse-on-surface)]"
                     : "text-[var(--color-inverse-on-surface-muted)] hover:bg-white/5 hover:text-[var(--color-inverse-on-surface)]"
                 )}
               >
-                <Icon className={cn("w-4 h-4 flex-shrink-0 transition-colors", active ? "text-[var(--color-primary-container)]" : "opacity-60 group-hover:opacity-100")} />
+                <Icon className={cn("w-4 h-4 flex-shrink-0 transition-colors", !active && "opacity-60 group-hover:opacity-100")} />
                 <span className="flex-1">{label}</span>
-                {active && <ChevronRight className="w-3 h-3 opacity-40" />}
               </Link>
             );
           })}
@@ -150,7 +145,7 @@ export function PlatformSidebar() {
           )}
           <div className="border-t border-white/5 pt-3">
             <div className="flex items-center gap-3 px-3 py-2 rounded-md">
-              <div className="w-7 h-7 rounded-full gradient-primary flex items-center justify-center flex-shrink-0">
+              <div className="w-7 h-7 rounded-full bg-[var(--color-primary-container)] flex items-center justify-center flex-shrink-0">
                 <span className="text-xs font-bold text-white">
                   {user?.firstName?.[0] ?? "?"}
                 </span>
@@ -159,7 +154,7 @@ export function PlatformSidebar() {
                 <p className="text-xs font-medium text-[var(--color-inverse-on-surface)] truncate">
                   {user ? `${user.firstName} ${user.lastName}` : "..."}
                 </p>
-                <p className="text-[10px] text-[var(--color-inverse-on-surface-muted)] truncate">
+                <p className="text-[11px] text-[var(--color-inverse-on-surface-muted)] truncate">
                   {overview.user.accountRoleLabel}
                 </p>
               </div>

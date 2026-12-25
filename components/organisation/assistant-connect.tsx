@@ -4,9 +4,6 @@ import { useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-const FOCUS =
-  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)] focus-visible:ring-offset-2";
-
 /** The phrase people can start with once the assistant is connected. */
 export const ASSISTANT_STARTER = "Richte mein Restaurant bei Platzeo ein.";
 
@@ -43,10 +40,7 @@ export function AssistantInstructions({ mcpUrl, className }: { mcpUrl: string; c
           <button
             type="button"
             onClick={copy}
-            className={cn(
-              "inline-flex cursor-pointer items-center gap-1.5 text-sm font-medium text-[var(--color-primary)] hover:underline max-sm:min-h-11",
-              FOCUS,
-            )}
+            className="inline-flex cursor-pointer items-center gap-1.5 text-sm font-medium text-[var(--color-primary)] hover:underline max-sm:min-h-11"
           >
             {copied ? <Check className="h-3.5 w-3.5" aria-hidden /> : <Copy className="h-3.5 w-3.5" aria-hidden />}
             {copied ? "Kopiert" : "Kopieren"}

@@ -1199,8 +1199,7 @@ function TagPicker({
 
         {open && (q.length > 0 || unselected.length > 0) && (
           <div
-            className="absolute left-0 right-0 top-full mt-1 z-20 bg-[var(--color-surface-container-lowest)] rounded-lg py-1 max-h-56 overflow-y-auto"
-            style={{ boxShadow: "var(--shadow-ambient), 0 4px 16px rgba(0,0,0,0.12)" }}
+            className="absolute left-0 right-0 top-full mt-1 z-20 bg-[var(--color-surface-container-lowest)] rounded-lg py-1 max-h-56 overflow-y-auto floating"
           >
             {matches.map((t) => (
               <button

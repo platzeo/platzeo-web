@@ -21,7 +21,7 @@ export function PasswordDroppedNotice({ text, linkText }: { text: string; linkTe
     <div
       role="status"
       data-testid="my-password-dropped"
-      className="mb-8 max-w-xl border-l-4 border-[var(--color-primary)] bg-[var(--color-surface-container-low)] px-4 py-3 text-sm"
+      className="mb-8 max-w-xl text-sm"
     >
       <p className="leading-relaxed">{text}</p>
       <p className="mt-2">

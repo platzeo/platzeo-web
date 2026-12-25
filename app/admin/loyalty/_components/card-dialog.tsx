@@ -192,7 +192,7 @@ function CardManage({
         <h4 className="text-sm font-semibold">Karte</h4>
         <p className="text-sm text-[var(--color-on-surface-variant)]">
           Ausgegeben am {dayLabel(card.issuedAt)}
-          {view.guest.hasAccount ? " · mit einem Gastkonto verknüpft" : ""}
+          {view.guest.hasAccount ? ", mit einem Gastkonto verknüpft" : ""}
         </p>
         <div className="flex flex-wrap gap-2">
           {canUpdate && (

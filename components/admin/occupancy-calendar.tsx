@@ -479,7 +479,6 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
           so the heading and the table names stay where they are. */}
       <div
         className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden rounded-lg bg-[var(--color-surface-container-lowest)]"
-        style={{ boxShadow: "var(--shadow-ambient)" }}
       >
         {loading ? (
           <div className="flex items-center justify-center h-64">

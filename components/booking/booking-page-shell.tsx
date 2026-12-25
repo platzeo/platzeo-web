@@ -1,5 +1,5 @@
 // Shared booking page shell: font faces, scoped <style>, hero (all
-// four heroStyle variants), inactive-state card, form card with BookingForm
+// four heroStyle variants), the notice of a closed page, BookingForm
 // and any extra sections (Aktivitäten / Veranstaltungen) passed as children.
 //
 // Deliberately hook-free and without a "use client" directive so it can be
@@ -12,8 +12,8 @@
 // ~46 % width renders exactly what the public page renders at that width.
 
 import type { CSSProperties, ReactNode } from "react";
-import { CalendarX2, MapPin, Phone, UtensilsCrossed } from "lucide-react";
 import { BookingForm, type BookingFormProps } from "@/components/booking/booking-form";
+import { HeroLogo, HeroPhoto } from "@/components/booking/compact-hero";
 import { StatisticsConsent, StatisticsLink } from "@/components/booking/statistics-consent";
 import type { TrackingConfig } from "@/lib/integrations/services";
 import { PoweredByBadge } from "@/components/brand/powered-by-badge";
@@ -100,7 +100,7 @@ const NO_SCRIPT: Record<BookingLang, { text: string; phone: string }> = {
   },
 };
 
-export type BookingShellMode ="page" | "embed" | "preview";
+export type BookingShellMode = "page" | "embed" | "preview";
 export type HeroStyle = "gradient" | "fullwidth" | "compact" | "sidebyside";
 
 export const HERO_STYLES: readonly HeroStyle[] = ["gradient", "fullwidth", "compact", "sidebyside"];
@@ -166,7 +166,7 @@ export interface BookingPageShellProps {
   mode: BookingShellMode;
   /** Hero (logo / title / welcome text / address). Default: shown. */
   showHero?: boolean;
-  /** Transparent page background, no outer card / shadow (embed `seamless=1`). */
+  /** Transparent page background, no side padding (embed `seamless=1`). */
   seamless?: boolean;
   themeOverride?: BookingThemeMode | null;
   /** `#rrggbb`; ignored when invalid. */
@@ -182,7 +182,7 @@ export interface BookingPageShellProps {
   loyaltyHref?: string | null;
   /** The restaurant's statistics services: the page asks the guest first. */
   tracking?: TrackingConfig | null;
-  /** Rendered after the form card — Aktivitäten, Veranstaltungen, bridges. */
+  /** Rendered after the form — Aktivitäten, Veranstaltungen, bridges. */
   children?: ReactNode;
 }
 
@@ -261,17 +261,10 @@ export function BookingPageShell({
     .filter(Boolean)
     .join(" ");
 
-  // Less padding on a narrow container: on a 390 px phone the days of the
-  // calendar are then 40 px wide, and the form fits a 240 px column of a
-  // website without scrolling sideways. Below 384 px (a phone of 360, or a
-  // 390 px phone whose website keeps its own margins around the widget)
-  // page, card and calendar give up most of their padding, so a day stays
-  // about 40 px wide down to 340 px (MA-W17). Seven such days and their
-  // gaps need 292 px; a narrower column cannot have them.
-  const cardClass = seamless
-    ? ""
-    : "bg-[var(--color-surface-container-lowest)] rounded-xl p-3 @sm:p-5 @md:p-8";
-  const cardStyle = seamless ? undefined : { boxShadow: "var(--shadow-ambient)" };
+  // Less padding on a narrow container: seven days of the calendar and their
+  // gaps need 292 px, so the form fits a 340 px column of a website with days
+  // of about 40 px (MA-W17). A narrower column cannot have them.
+  const column = `max-w-xl mx-auto${seamless ? "" : " px-2 @sm:px-4 @md:px-6"}`;
 
   const form = (
     <BookingForm {...bookingFormPropsFor(r, slug, lang)} {...(formProps ?? {})} />
@@ -306,28 +299,16 @@ export function BookingPageShell({
           />
         )}
 
-        {/* Seamless has no card and no page padding; below a hero it still
-            needs air, or the form heading sits on the hero's lower edge. */}
-        <div
-          className={
-            seamless
-              ? `max-w-xl mx-auto${showHero ? " pt-8" : ""}`
-              : "max-w-xl mx-auto px-2 @sm:px-4 @md:px-6 pt-10"
-          }
-        >
+        {/* Below a hero a seamless form needs air too, or its heading sits on
+            the hero's lower edge. */}
+        <div className={`${column}${!seamless || showHero ? " pt-8" : ""}`}>
           {inactive ? (
-            <div
-              className={`${cardClass} flex flex-col items-center text-center${seamless ? " py-4" : ""}`}
-              style={cardStyle}
-            >
-              <div className="w-16 h-16 rounded-full bg-[var(--color-surface-container-high)] flex items-center justify-center mb-4">
-                <CalendarX2 className="w-8 h-8 text-[var(--color-on-surface-variant)]" />
-              </div>
-              <h2 className="font-display text-lg font-semibold text-[var(--color-on-surface)] mb-2">
+            <div className={seamless ? "py-4" : undefined}>
+              <h2 className="font-display text-xl font-semibold text-[var(--color-on-surface)] mb-3">
                 {t.bookingUnavailable}
               </h2>
               {r.deactivationMessage && (
-                <p className="text-sm text-[var(--color-on-surface-variant)] mb-4 max-w-sm">
+                <p className="text-sm text-[var(--color-on-surface-variant)] mb-3">
                   {r.deactivationMessage}
                 </p>
               )}
@@ -342,7 +323,7 @@ export function BookingPageShell({
                 </p>
               )}
               {!r.phone && !closedEmail && (
-                <p className="text-sm text-[var(--color-on-surface-variant)] max-w-sm">
+                <p className="text-sm text-[var(--color-on-surface-variant)]">
                   {t.contactRestaurant}
                   {r.address && (
                     <>
@@ -355,7 +336,6 @@ export function BookingPageShell({
               {r.phone && (
                 // The number is a link: on a phone one tap calls the restaurant.
                 <p className="text-sm text-[var(--color-on-surface-variant)]">
-                  <Phone className="inline w-4 h-4 mr-1.5 align-[-3px]" aria-hidden="true" />
                   {t.phoneAvailable}{" "}
                   <a
                     href={`tel:${r.phone.replace(/[^+\d]/g, "")}`}
@@ -367,7 +347,7 @@ export function BookingPageShell({
               )}
             </div>
           ) : (
-            <div className={cardClass} style={cardStyle}>
+            <div>
               {/* Without scripts the form can load nothing: it used to show
                   "Verfügbarkeit wird geprüft…" for good (S2GP-3). The guest
                   reads why instead, and the phone number where there is one. */}
@@ -399,7 +379,7 @@ export function BookingPageShell({
           {loyaltyHref && !inactive && (
             // The link is 44 px high for a finger; the text stays where it
             // was (12 px of the old padding are now inside the link).
-            <p className="text-sm text-center text-[var(--color-on-surface-variant)] pt-3">
+            <p className="text-sm text-[var(--color-on-surface-variant)] pt-3">
               <a
                 href={loyaltyHref}
                 className="inline-flex min-h-11 items-center underline underline-offset-2 hover:text-[var(--color-on-surface)]"
@@ -415,7 +395,7 @@ export function BookingPageShell({
 
       {/* Last on the page: activities and events used to follow below it. */}
       <div className="@container">
-        <div className={seamless ? "max-w-xl mx-auto" : "max-w-xl mx-auto px-2 @sm:px-4 @md:px-6 pb-10"}>
+        <div className={seamless ? column : `${column} pb-10`}>
           <LegalFooter
             impressumUrl={r.impressumUrl ?? null}
             privacyUrl={r.privacyUrl ?? null}
@@ -436,7 +416,7 @@ function isHttpUrl(value: string | null | undefined): value is string {
   return typeof value === "string" && /^https?:\/\/\S+$/i.test(value.trim());
 }
 
-/** Impressum · Datenschutz links (only those that are set) plus the
+/** Impressum and Datenschutz links (only those that are set) plus the
  *  "Powered by platzeo" badge. Ends the page in every mode. */
 function LegalFooter({
   impressumUrl,
@@ -465,26 +445,13 @@ function LegalFooter({
       }`}
     >
       {(links.length > 0 || statistics) && (
-        <nav className="flex flex-wrap items-center justify-center gap-x-2">
-          {links.map((l, i) => (
-            <span key={l.href} className="flex items-center gap-x-2">
-              {i > 0 && <span aria-hidden="true">·</span>}
-              <a
-                href={l.href}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={link}
-              >
-                {l.label}
-              </a>
-            </span>
+        <nav className="flex flex-wrap items-center justify-center gap-x-5">
+          {links.map((l) => (
+            <a key={l.href} href={l.href} target="_blank" rel="noopener noreferrer" className={link}>
+              {l.label}
+            </a>
           ))}
-          {statistics && (
-            <span className="flex items-center gap-x-2">
-              {links.length > 0 && <span aria-hidden="true">·</span>}
-              <StatisticsLink label={t.statistics} className={link} />
-            </span>
-          )}
+          {statistics && <StatisticsLink label={t.statistics} className={link} />}
         </nav>
       )}
       <PoweredByBadge className="h-8 text-[var(--color-on-surface-variant)]" label={t.poweredBy} />
@@ -507,81 +474,22 @@ interface HeroProps {
   lessLabel: string;
 }
 
-function HeroBackground({ heroImageUrl }: { heroImageUrl: string | null }) {
-  return heroImageUrl ? (
-    <div
-      className="absolute inset-0 bg-cover bg-center"
-      style={{ backgroundImage: `url(${heroImageUrl})` }}
-    >
-      {/* 60 % (HERO_IMAGE_OVERLAY): white text keeps 4.5:1 on a white photo. */}
-      <div className="absolute inset-0 bg-black/60" />
-    </div>
-  ) : (
-    <div
-      className="absolute inset-0 opacity-10"
-      style={{
-        backgroundImage:
-          "radial-gradient(circle at 20% 50%, white 1px, transparent 1px), radial-gradient(circle at 80% 20%, white 1px, transparent 1px)",
-        backgroundSize: "60px 60px",
-      }}
-    />
-  );
-}
-
-function HeroLogo({
-  logoUrl,
-  alt,
-  sizeClass,
-  iconClass,
-}: {
-  logoUrl: string | null;
-  alt: string;
-  sizeClass: string;
-  iconClass: string;
-}) {
-  return (
-    <div
-      className={`${sizeClass} rounded-lg flex items-center justify-center overflow-hidden flex-shrink-0`}
-      style={{ backgroundColor: "var(--hero-glass-bg)" }}
-    >
-      {logoUrl ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={logoUrl} alt={alt} className="w-full h-full object-cover" />
-      ) : (
-        <UtensilsCrossed className={iconClass} style={{ color: "var(--hero-text)" }} />
-      )}
-    </div>
-  );
-}
-
-function HeroAddress({
-  address,
-  className = "flex justify-center",
-}: {
-  address: string;
-  /** Must include the display utility (`flex` / `hidden @md:flex`). */
-  className?: string;
-}) {
+function HeroAddress({ address, className = "" }: { address: string; className?: string }) {
   if (!address) return null;
   return (
-    <div
-      className={`items-center gap-1.5 text-xs ${className}`}
-      style={{ color: "var(--hero-text-faint)" }}
-    >
-      <MapPin className="w-3 h-3 flex-shrink-0" />
-      <span className="truncate">{address}</span>
-    </div>
-  );
+    <p className={`truncate text-xs ${className}`} style={{ color: "var(--hero-text-faint)" }}>
+      {address}
+    </p>  );
 }
 
 function Hero({ style, title, welcome, address, logoUrl, heroImageUrl, logoAlt, moreLabel, lessLabel }: HeroProps) {
   // A long welcome text is cut after three lines with a "mehr" button (G-32).
   const labels = { moreLabel, lessLabel };
-  // Centered content shared by gradient + sidebyside (the current look).
+  // Centered content shared by `gradient` and `sidebyside`.
   const centered = (
     <div className="relative max-w-xl mx-auto px-6 text-center">
       <div className="flex items-center justify-center gap-3 mb-3">
-        <HeroLogo logoUrl={logoUrl} alt={logoAlt} sizeClass="w-9 h-9" iconClass="w-5 h-5" />
+        <HeroLogo logoUrl={logoUrl} alt={logoAlt} className="h-9" />
         <h1
           className="font-display text-2xl @3xl:text-3xl font-bold leading-tight"
           style={{ color: "var(--hero-text)" }}
@@ -629,12 +537,10 @@ function Hero({ style, title, welcome, address, logoUrl, heroImageUrl, logoAlt, 
           heroImageUrl ? "min-h-[320px] @max-[400px]:min-h-0 @3xl:min-h-[420px]" : ""
         }`}
       >
-        <HeroBackground heroImageUrl={heroImageUrl} />
+        <HeroPhoto heroImageUrl={heroImageUrl} />
         <div className={`relative w-full py-16 @3xl:py-20${heroImageUrl ? " @max-[400px]:py-3" : ""}`}>
           <div className="max-w-3xl mx-auto px-6 text-center">
-            <div className="flex justify-center mb-4">
-              <HeroLogo logoUrl={logoUrl} alt={logoAlt} sizeClass="w-14 h-14" iconClass="w-7 h-7" />
-            </div>
+            <HeroLogo logoUrl={logoUrl} alt={logoAlt} className="mx-auto mb-4 h-14" />
             <h1
               className="font-display text-3xl @max-[400px]:text-2xl @3xl:text-5xl font-bold leading-tight mb-4"
               style={{ color: "var(--hero-text)" }}
@@ -662,9 +568,9 @@ function Hero({ style, title, welcome, address, logoUrl, heroImageUrl, logoAlt, 
     // Single thin row: logo + title left-aligned, small welcome text.
     return (
       <div className="gradient-primary relative overflow-hidden">
-        <HeroBackground heroImageUrl={heroImageUrl} />
+        <HeroPhoto heroImageUrl={heroImageUrl} />
         <div className="relative max-w-xl mx-auto px-6 py-4 flex items-center gap-3">
-          <HeroLogo logoUrl={logoUrl} alt={logoAlt} sizeClass="w-8 h-8" iconClass="w-4 h-4" />
+          <HeroLogo logoUrl={logoUrl} alt={logoAlt} className="h-8" />
           <div className="min-w-0 flex-1">
             <h1
               className="font-display text-lg font-bold leading-tight truncate"
@@ -683,22 +589,19 @@ function Hero({ style, title, welcome, address, logoUrl, heroImageUrl, logoAlt, 
               />
             )}
           </div>
-          <HeroAddress address={address} className="hidden @md:flex flex-shrink-0 max-w-[40%] min-w-0" />
+          <HeroAddress address={address} className="hidden @md:block flex-shrink-0 max-w-[40%] min-w-0" />
         </div>
       </div>
     );
   }
 
-  // gradient (default)
+  // `gradient`, the default: the plain colour or the photo. The stored value
+  // is older than the look; the admin calls it "Farbe".
   return (
     <div className="gradient-primary relative overflow-hidden">
-      <HeroBackground heroImageUrl={heroImageUrl} />
+      <HeroPhoto heroImageUrl={heroImageUrl} />
       <div className="py-10">{centered}</div>
     </div>
   );
 }
 
-// The small hero of /manage and /verify (L-12). It lives in a file of its
-// own: those pages import it from there, so their bundle does not take in
-// the booking form this file brings along.
-export { CompactHero } from "@/components/booking/compact-hero";

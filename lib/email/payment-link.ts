@@ -11,7 +11,7 @@ import { feeTexts, formatMoment } from "@/lib/payments/guarantee";
 import { collectedTexts, refundText } from "@/lib/payments/guest-texts";
 import { withRestaurantBrand } from "./brand";
 import type { MailMessage } from "./transport";
-import { TEXT_PRIMARY, headline, layout, linkFallback, paragraph, primaryButton, restaurantContactLine, type EmailLang } from "./templates";
+import { headline, layout, linkFallback, paragraph, primaryButton, restaurantContactLine, type EmailLang } from "./templates";
 
 type Common = {
   restaurantId: string;
@@ -89,7 +89,7 @@ export async function paymentLinkMail(data: PaymentLinkMail): Promise<MailMessag
   const c = copyOf(data);
   const html = layout(
     `
-    ${headline(c.title, TEXT_PRIMARY)}
+    ${headline(c.title)}
     ${paragraph(data.lang === "en" ? `Dear ${h(data.guestName)},` : `Guten Tag ${h(data.guestName)},`)}
     ${c.paragraphs.map((p) => paragraph(h(p))).join("\n")}
     ${data.kind === "refund" || data.kind === "charged" ? "" : `${primaryButton(data.url, c.button)}

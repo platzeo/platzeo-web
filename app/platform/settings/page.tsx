@@ -9,9 +9,6 @@ export default function SettingsPage() {
         <h1 className="font-display text-lg sm:text-xl font-semibold text-[var(--color-on-surface)]">
           Einstellungen
         </h1>
-        <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">
-          Konto- und Sicherheitseinstellungen
-        </p>
       </header>
 
       <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8">

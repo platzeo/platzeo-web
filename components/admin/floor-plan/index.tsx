@@ -1209,7 +1209,7 @@ export function FloorPlanView({
               <div
                 data-fp-selection-bar
                 className={cn(
-                  "absolute left-2 z-30 max-w-[calc(100%-1rem)] rounded-md bg-[var(--color-surface-container-highest)]/95 backdrop-blur px-1.5 py-1 shadow border border-[var(--color-outline-variant)]/40",
+                  "absolute left-2 z-30 max-w-[calc(100%-1rem)] rounded-md bg-[var(--color-surface-container-lowest)] px-1.5 py-1 floating",
                   selectionBarAtBottom ? "bottom-8" : "top-2",
                 )}
               >

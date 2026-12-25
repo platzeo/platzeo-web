@@ -71,7 +71,7 @@ export default async function MyCardDetail({ params }: Props) {
 
       <div
         className="rounded-2xl p-6 mb-6"
-        style={{ background: `linear-gradient(135deg, ${color.fill}, ${color.container})`, color: color.on }}
+        style={{ backgroundColor: color.fill, color: color.on }}
       >
         <div className="flex items-center gap-2">
           {logo && (
@@ -132,7 +132,7 @@ export default async function MyCardDetail({ params }: Props) {
 
       <p className="text-sm text-[var(--color-on-surface-variant)] mt-6">
         {card.redeemedCount > 0 && strings.redeemedTimes(card.redeemedCount)}
-        {card.redeemedCount > 0 && card.expiresAt && usable && " · "}
+        {card.redeemedCount > 0 && card.expiresAt && usable && ", "}
         {card.expiresAt && usable && strings.validUntil(formatGuestDay(card.expiresAt, lang, DEFAULT_TIMEZONE))}
       </p>
       {!running && usable && <p className="text-sm mt-2">{strings.pausedBody}</p>}

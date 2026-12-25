@@ -91,7 +91,6 @@ export function CalendarPicker({ selectedDate, onSelect }: CalendarPickerProps) 
   return (
     <div
       className="w-full bg-[var(--color-surface-container-lowest)] rounded-lg p-4 [@media(pointer:coarse)]:px-1 [@media(pointer:coarse)]:py-2"
-      style={{ boxShadow: "var(--shadow-ambient)" }}
     >
       {/* Month navigation */}
       <div className="flex items-center justify-between mb-3">

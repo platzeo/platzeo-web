@@ -9,14 +9,15 @@ import { PrintDay } from "@/components/admin/print-day";
 import { WaitlistDay } from "@/components/admin/waitlist-day";
 import { GuestFacts } from "@/components/admin/guest-facts";
 import { Button } from "@/components/ui/button";
-import { StatusRibbon } from "@/components/ui/status-ribbon";
+import { SectionSelect } from "@/components/ui/section-select";
+import { StatusLabel } from "@/components/ui/status-label";
 import { useAdminStore, mapApiReservation } from "@/lib/store";
 import { useAccess } from "@/components/access-provider";
 import { api } from "@/lib/api";
 import { adminErrorMessage } from "@/lib/admin-errors";
 import { matchesSearch, parseSearch } from "@/lib/search";
 import { addDaysStr, todayStr } from "@/lib/dates";
-import { formatShortDate, cn } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 import type { Reservation, ReservationStatus } from "@/lib/types";
 import { paymentShort } from "@/lib/payments/words";
 import { specialStatusLabel } from "@/lib/reservation-status";
@@ -58,7 +59,7 @@ function RowStatus({ reservation: r, className }: { reservation: Reservation; cl
   const said = r.changeRequest ? "Möchte ändern" : r.status === "confirmed" && r.guestComingAt ? "Hat zugesagt" : null;
   return (
     <div className={className}>
-      <StatusRibbon status={r.status} label={specialStatusLabel(r)} />
+      <StatusLabel status={r.status} label={specialStatusLabel(r)} />
       {said && <p className="mt-1 text-xs text-[var(--color-on-surface-variant)]">{said}</p>}
     </div>
   );
@@ -147,7 +148,6 @@ export default function ReservationsPage() {
     openReservationDetail(wanted.reservationId);
   }, [reservations, reservationsLoaded, selectedDate, openReservationDetail]);
 
-  const selectedDateObj = new Date(selectedDate + "T00:00:00");
   const query = useMemo(() => parseSearch(search), [search]);
   const searchingAllDays = scope === "all" && !query.empty;
   const areaNames = useMemo(() => new Map(areas.map((a) => [a.id, a.name])), [areas]);
@@ -253,7 +253,6 @@ export default function ReservationsPage() {
     <div className="flex-1 flex flex-col overflow-hidden">
       <AdminHeader
         title="Reservierungen"
-        subtitle={formatShortDate(selectedDateObj)}
         action={
           canCreate ? (
             // The shared header buttons: finger-sized on touch screens.
@@ -322,7 +321,6 @@ export default function ReservationsPage() {
             <div className="flex items-center gap-2 flex-wrap">
               <div
                 className="flex items-center gap-2 bg-[var(--color-surface-container-lowest)] rounded-md px-3 min-h-11 border border-[var(--color-surface-container-high)] flex-1 min-w-[14rem] max-w-md"
-                style={{ boxShadow: "var(--shadow-ambient)" }}
               >
                 <Search className="w-4 h-4 text-[var(--color-outline)] flex-shrink-0" />
                 <input
@@ -355,7 +353,20 @@ export default function ReservationsPage() {
               )}
             </div>
 
-            <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label="Nach Status filtern">
+            <SectionSelect
+              label="Status"
+              className="sm:hidden"
+              value={filterStatus}
+              options={[
+                { id: "all", label: "Alle Status" },
+                ...ALL_STATUSES.map((s) => ({
+                  id: s,
+                  label: `${statusFilterLabel[s]}${s === "pending" && openRequests?.length ? ` (${openRequests.length})` : ""}`,
+                })),
+              ]}
+              onChange={setFilterStatus}
+            />
+            <div className="hidden sm:flex items-center gap-1.5 flex-wrap" role="group" aria-label="Nach Status filtern">
               <button
                 type="button"
                 aria-pressed={filterStatus === "all"}
@@ -388,8 +399,7 @@ export default function ReservationsPage() {
 
           {/* The list: rows as cards in a narrow column, as a table in a wide one */}
           <div
-            className="bg-[var(--color-surface-container-lowest)] rounded-lg flex-shrink-0"
-            style={{ boxShadow: "var(--shadow-ambient)" }}
+            className="-mx-4 sm:-mx-6 flex-shrink-0"
           >
             {/* Header of the wide layout */}
             <div className={cn("hidden px-6 py-3 border-b border-[var(--color-surface-container)]", GRID)}>
@@ -465,11 +475,11 @@ export default function ReservationsPage() {
                                 {name}
                               </p>
                               <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5 break-words">
-                                {acrossDays && `${germanDate(r.date)} · `}
-                                {earlier && `Am Tisch, Reservierung ${earlier} · `}
-                                {r.partySize} Pers. · {table || "kein Tisch"}
-                                {r.occasion ? ` · ${r.occasion}` : ""}
-                                {` · ${SOURCE_LABELS[r.source] ?? r.source}`}
+                                {acrossDays && `${germanDate(r.date)}, `}
+                                {earlier && `Am Tisch, Reservierung ${earlier}, `}
+                                {r.partySize} Pers., {table || "kein Tisch"}
+                                {r.occasion ? `, ${r.occasion}` : ""}
+                                {`, ${SOURCE_LABELS[r.source] ?? r.source}`}
                               </p>
                               <GuestFacts guest={r.guest} className="mt-1" />
                               {r.payment && paymentShort(r.payment) && (
@@ -493,7 +503,7 @@ export default function ReservationsPage() {
                           <p className="text-sm font-medium text-[var(--color-on-surface)] truncate">
                             {name}
                             {r.occasion && (
-                              <span className="font-normal text-[var(--color-on-surface-variant)]"> · {r.occasion}</span>
+                              <span className="font-normal text-[var(--color-on-surface-variant)]">, {r.occasion}</span>
                             )}
                           </p>
                           {(email || (r.payment && paymentShort(r.payment))) && (

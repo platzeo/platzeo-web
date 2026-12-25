@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: "Aktivität" };
 export default function ActivityPage() {
   return (
     <>
-      <AdminHeader title="Aktivität" subtitle="Wer hat was wann geändert" />
+      <AdminHeader title="Aktivität" />
       <AuditLog scope="restaurant" />
     </>
   );

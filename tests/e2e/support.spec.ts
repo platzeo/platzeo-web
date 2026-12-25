@@ -86,7 +86,7 @@ async function flow(browser: Browser, baseURL: string, size: (typeof SIZES)[numb
   await expect(page.getByLabel("Antworten")).toHaveValue("");
 
   await page.getByRole("button", { name: "Hat sich erledigt" }).click();
-  await expect(page.getByText(/· Erledigt/)).toBeVisible();
+  await expect(page.getByText(/, Erledigt/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Hat sich erledigt" })).toHaveCount(0);
 
   await page.getByRole("link", { name: "Alle Anfragen" }).click();

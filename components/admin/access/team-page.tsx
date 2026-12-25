@@ -6,7 +6,6 @@ import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SettingsShell } from "@/components/admin/settings-nav";
 import { useAccess } from "@/components/access-provider";
-import { cn } from "@/lib/utils";
 import { TwoFactorRule } from "@/components/organisation/two-factor-rule";
 import { accessRequest, useAccessAction } from "./request";
 import {
@@ -17,7 +16,7 @@ import {
   type CustomRoleOption,
   type RoleValue,
 } from "./role-picker";
-import { FOCUS, Field, InlineError, InlinePanel, Muted, SectionTitle, Statement, TextAction } from "./ui";
+import { Field, InlineError, InlinePanel, Muted, SectionTitle, Statement, TextAction } from "./ui";
 
 export type TeamMember = {
   userId: string;
@@ -129,7 +128,7 @@ export function TeamPage() {
   }
 
   return (
-    <SettingsShell active="team" subtitle="Team, Rollen und Zugänge">
+    <SettingsShell active="team">
       <div className="max-w-4xl">
         <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
           <div className="min-w-0 max-w-xl">
@@ -139,7 +138,7 @@ export function TeamPage() {
               Restaurant. Was eine Rolle darf, steht unter{" "}
               <Link
                 href="/admin/settings/roles"
-                className={cn("rounded-[2px] text-[var(--color-primary)] underline underline-offset-2", FOCUS)}
+                className="rounded-[2px] text-[var(--color-primary)] underline underline-offset-2"
               >
                 Rollen
               </Link>
@@ -154,7 +153,7 @@ export function TeamPage() {
                 setOpen({ userId: null, what: "invite" });
               }}
               disabled={!data}
-              className={FOCUS}
+             
             >
               Person einladen
             </Button>
@@ -186,7 +185,7 @@ export function TeamPage() {
         {loadError && !data && (
           <div className="mt-8">
             <InlineError message={loadError} />
-            <Button variant="secondary" className={cn("mt-4", FOCUS)} onClick={() => void load()}>
+            <Button variant="secondary" className="mt-4" onClick={() => void load()}>
               Erneut versuchen
             </Button>
           </div>
@@ -399,7 +398,7 @@ function InvitationRow({
             <Button
               variant="destructive"
               disabled={withdraw.pending}
-              className={FOCUS}
+             
               onClick={async () => {
                 const ok = await withdraw.run(() =>
                   accessRequest(`/api/admin/team/invitations/${invitation.id}`, { method: "DELETE" }),
@@ -418,7 +417,7 @@ function InvitationRow({
             <Button
               variant="ghost"
               disabled={withdraw.pending}
-              className={FOCUS}
+             
               onClick={() => {
                 onAsk(false);
                 window.setTimeout(() => withdrawButton.current?.focus(), 0);
@@ -540,7 +539,7 @@ function MemberRow({
           {member.deviceCount > 0 && showDevicesLink ? (
             <Link
               href="/admin/staff-app"
-              className={cn("inline-flex items-center pointer-coarse:min-h-11 rounded-[2px] text-[var(--color-primary)] underline underline-offset-2", FOCUS)}
+              className="inline-flex items-center pointer-coarse:min-h-11 rounded-[2px] text-[var(--color-primary)] underline underline-offset-2"
             >
               {devicesText(member.deviceCount)}
             </Link>
@@ -639,10 +638,10 @@ function ChangeRole({
         )}
         <InlineError message={action.error} className="mt-3" />
         <div className="mt-4 flex flex-wrap gap-2">
-          <Button type="submit" disabled={action.pending || value === current} className={FOCUS}>
+          <Button type="submit" disabled={action.pending || value === current}>
             {action.pending ? "Wird gespeichert …" : "Rolle speichern"}
           </Button>
-          <Button type="button" variant="ghost" disabled={action.pending} onClick={onCancel} className={FOCUS}>
+          <Button type="button" variant="ghost" disabled={action.pending} onClick={onCancel}>
             Abbrechen
           </Button>
         </div>
@@ -684,7 +683,7 @@ function RemoveMember({
         <Button
           variant="destructive"
           disabled={action.pending}
-          className={FOCUS}
+         
           onClick={async () => {
             const ok = await action.run(() =>
               accessRequest(`/api/admin/team/${member.userId}`, { method: "DELETE" }),
@@ -700,7 +699,7 @@ function RemoveMember({
         >
           {action.pending ? "Wird entfernt …" : "Aus dem Team entfernen"}
         </Button>
-        <Button variant="ghost" disabled={action.pending} onClick={onCancel} className={FOCUS}>
+        <Button variant="ghost" disabled={action.pending} onClick={onCancel}>
           Abbrechen
         </Button>
       </div>
@@ -827,10 +826,10 @@ function InviteForm({
         </div>
         <InlineError message={action.error} className="mt-4" />
         <div className="mt-5 flex flex-wrap gap-2">
-          <Button type="submit" disabled={action.pending || nothingAssignable || !role} className={FOCUS}>
+          <Button type="submit" disabled={action.pending || nothingAssignable || !role}>
             {action.pending ? "Wird gesendet …" : "Einladung senden"}
           </Button>
-          <Button type="button" variant="ghost" disabled={action.pending} onClick={onCancel} className={FOCUS}>
+          <Button type="button" variant="ghost" disabled={action.pending} onClick={onCancel}>
             Abbrechen
           </Button>
         </div>

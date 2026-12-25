@@ -64,7 +64,7 @@ export function ContextMenu({
     <div
       ref={ref}
       role="menu"
-      className="fixed z-50 min-w-[200px] max-w-[calc(100vw-16px)] max-h-[calc(100dvh-16px)] overflow-y-auto rounded-lg border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-highest)] py-1 shadow-lg"
+      className="fixed z-50 min-w-[200px] max-w-[calc(100vw-16px)] max-h-[calc(100dvh-16px)] overflow-y-auto rounded-lg bg-[var(--color-surface-container-lowest)] py-1 floating"
       style={{ left: x, top: y }}
       onContextMenu={(e) => e.preventDefault()}
     >

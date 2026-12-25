@@ -1,11 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClass } from "@/components/ui/button";
 import { AccessRequestError, accessRequest, useAccessAction } from "@/components/admin/access/request";
-import { FOCUS, Field, InlineError, InlinePanel, Muted, TextAction, formatDay } from "@/components/admin/access/ui";
+import { Field, InlineError, InlinePanel, Muted, TextAction, formatDay } from "@/components/admin/access/ui";
 import { CHANNEL_LABELS, TEAM_TOPICS, TEAM_TOPIC_LABELS, channelUrlProblem, type ChannelKind, type TeamTopic } from "@/lib/integrations/channels";
-import { cn } from "@/lib/utils";
 import { describeDelivery } from "@/lib/webhook-delivery-text";
 import { CheckRow } from "./controls";
 
@@ -126,10 +125,7 @@ function ChannelForm({ kind, onCancel, onDone }: { kind: ChannelKind; onCancel: 
             href={connect.group}
             target="_blank"
             rel="noreferrer"
-            className={cn(
-              "gradient-primary inline-flex h-10 items-center rounded-[6px] px-5 text-sm font-medium text-[var(--color-on-primary)] pointer-coarse:min-h-11 pointer-coarse:text-base",
-              FOCUS,
-            )}
+            className={buttonClass()}
           >
             Gruppe in Telegram wählen
           </a>
@@ -137,7 +133,7 @@ function ChannelForm({ kind, onCancel, onDone }: { kind: ChannelKind; onCancel: 
             href={connect.private}
             target="_blank"
             rel="noreferrer"
-            className={cn("inline-flex items-center rounded-[4px] text-sm font-medium text-[var(--color-primary)] pointer-coarse:min-h-11", FOCUS)}
+            className="inline-flex items-center rounded-[4px] text-sm font-medium text-[var(--color-primary)] pointer-coarse:min-h-11"
           >
             Nur mir schreiben
           </a>
@@ -186,11 +182,11 @@ function ChannelForm({ kind, onCancel, onDone }: { kind: ChannelKind; onCancel: 
       <Choices topics={topics} includeNames={includeNames} onTopics={setTopics} onNames={setIncludeNames} disabled={action.pending} />
       <InlineError message={action.error} className="mt-3" />
       <div className="mt-4 flex flex-wrap gap-2">
-        <Button type="submit" className={FOCUS} disabled={action.pending || topics.length === 0}>
+        <Button type="submit" disabled={action.pending || topics.length === 0}>
           {kind === "telegram" ? "Weiter" : "Verbinden"}
         </Button>
         {onCancel && (
-          <Button type="button" variant="ghost" className={FOCUS} disabled={action.pending} onClick={onCancel}>
+          <Button type="button" variant="ghost" disabled={action.pending} onClick={onCancel}>
             Abbrechen
           </Button>
         )}
@@ -262,7 +258,7 @@ function ChannelRow({ channel, mayManage, onChanged }: { channel: Channel; mayMa
           <Choices topics={topics} includeNames={includeNames} onTopics={setTopics} onNames={setIncludeNames} disabled={action.pending} />
           <div className="mt-4 flex flex-wrap gap-2">
             <Button
-              className={FOCUS}
+             
               disabled={action.pending || topics.length === 0 || !name.trim()}
               onClick={async () => {
                 const ok = await action.run(() =>
@@ -275,7 +271,7 @@ function ChannelRow({ channel, mayManage, onChanged }: { channel: Channel; mayMa
             >
               Speichern
             </Button>
-            <Button variant="ghost" className={FOCUS} disabled={action.pending} onClick={() => setMode(null)}>
+            <Button variant="ghost" disabled={action.pending} onClick={() => setMode(null)}>
               Abbrechen
             </Button>
           </div>
@@ -286,7 +282,7 @@ function ChannelRow({ channel, mayManage, onChanged }: { channel: Channel; mayMa
         <div className="mt-3 flex flex-wrap gap-2">
           <Button
             variant="destructive"
-            className={FOCUS}
+           
             disabled={action.pending}
             onClick={async () => {
               if ((await action.run(() => accessRequest(`${PATH}/${channel.id}`, { method: "DELETE" }))) !== undefined) await onChanged();
@@ -294,7 +290,7 @@ function ChannelRow({ channel, mayManage, onChanged }: { channel: Channel; mayMa
           >
             Verbindung trennen
           </Button>
-          <Button variant="ghost" className={FOCUS} disabled={action.pending} onClick={() => setMode(null)}>
+          <Button variant="ghost" disabled={action.pending} onClick={() => setMode(null)}>
             Abbrechen
           </Button>
         </div>

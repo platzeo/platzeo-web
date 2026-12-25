@@ -90,7 +90,7 @@ export function NewRequest({ articles }: { articles: Record<string, string> }) {
       </fieldset>
 
       {help.length > 0 && (
-        <section className="flex flex-col gap-2 border-l-2 border-[var(--color-primary-container)] pl-4">
+        <section className="flex flex-col gap-2">
           <p className="text-sm text-[var(--color-on-surface)]">Vielleicht steht die Antwort schon in der Hilfe:</p>
           <ul className="flex flex-col gap-1">
             {help.map((slug) => (

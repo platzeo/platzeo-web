@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Plus,
-  Webhook as WebhookIcon,
   Trash2,
   Play,
   Loader2,
@@ -334,7 +333,6 @@ export default function WebhooksPage() {
     <div className="flex-1 flex flex-col">
       <AdminHeader
         title="Webhooks"
-        subtitle="Ereignisse an Ihre eigenen Endpunkte senden"
         action={
           canManage ? (
             <Button
@@ -379,7 +377,7 @@ export default function WebhooksPage() {
                 Sie können die Webhooks und ihr Zustellprotokoll ansehen. Zum Ändern fehlt Ihrer Rolle die Berechtigung.
               </p>
             )}
-            <div className="space-y-3">
+            <div className="divide-y divide-[var(--color-surface-container)]">
               {hooks.map((h) => (
                 <WebhookCard
                   key={h.id}
@@ -402,9 +400,8 @@ export default function WebhooksPage() {
           </>
         )}
 
-        <div className="mt-10 p-4 rounded-md bg-[var(--color-surface-container-low)]">
-          <h3 className="font-display text-sm font-semibold mb-2 flex items-center gap-2">
-            <WebhookIcon className="w-4 h-4" />
+        <div className="mt-12">
+          <h3 className="font-display text-sm font-semibold mb-2">
             So funktionieren Webhooks
           </h3>
           <ul className="text-xs text-[var(--color-on-surface-variant)] space-y-1.5 leading-relaxed list-disc pl-4">
@@ -574,7 +571,7 @@ const REFERENCE_GROUPS: { title: string; note: string; fields: Record<string, st
 function PayloadReference() {
   return (
     <details className="mt-4 text-xs text-[var(--color-on-surface-variant)]">
-      <summary className="cursor-pointer text-sm pointer-coarse:py-3 font-medium text-[var(--color-primary)] rounded-[4px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]">
+      <summary className="cursor-pointer text-sm pointer-coarse:py-3 font-medium text-[var(--color-primary)] rounded-[4px]">
         Was ein Ereignis enthält (Version {WEBHOOK_PAYLOAD_VERSION})
       </summary>
       <p className="mt-3 leading-relaxed max-w-3xl">
@@ -626,9 +623,6 @@ function DialogFooter({ error, children }: { error?: string | null; children: Re
 function EmptyState({ onCreate }: { onCreate: (() => void) | null }) {
   return (
     <div className="py-16 flex flex-col items-center justify-center text-center">
-      <div className="w-14 h-14 rounded-full bg-[var(--color-surface-container-low)] flex items-center justify-center mb-4">
-        <WebhookIcon className="w-6 h-6 text-[var(--color-on-surface-variant)]" />
-      </div>
       <h3 className="font-display text-base font-semibold text-[var(--color-on-surface)] mb-1">
         Noch keine Webhooks
       </h3>
@@ -785,8 +779,8 @@ function WebhookCard({
   const test = testResult && !testResult.requestError ? describeDelivery(testResult) : null;
 
   return (
-    <div className="rounded-md bg-[var(--color-surface-container-lowest)] border border-[var(--color-surface-container)] overflow-hidden">
-      <div className="p-4 sm:p-5">
+    <div>
+      <div className="py-5">
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 sm:gap-3">
           <div className="flex-1 min-w-0">
             <h3 className="font-display text-sm font-semibold text-[var(--color-on-surface)] break-words">
