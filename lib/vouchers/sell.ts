@@ -10,6 +10,8 @@ import { accountStillThere, openPayment } from "@/lib/payments/booking";
 import type { PaymentAccount } from "@/lib/payments/account";
 import { formatCents, type PaymentLang } from "@/lib/payments/guarantee";
 import type { PaymentLink } from "@/lib/payments/token";
+import { vatText } from "@/lib/payments/vat";
+import { isSmallBusiness } from "@/lib/tickets/settings";
 import { dispatchWebhook } from "@/lib/webhooks";
 import { book, entityOf, type Voucher } from "./ledger";
 import { deliver } from "./mail";
@@ -34,6 +36,7 @@ export async function sellOnline(
 ): Promise<{ voucher: Voucher; link: PaymentLink } | null> {
   const { restaurant, cents, lang, now } = order;
   if (!(await accountStillThere(tx, order.account))) return null;
+  const smallBusiness = await isSmallBusiness(restaurant.orgId, tx);
   const [voucher] = await tx
     .insert(vouchers)
     .values({
@@ -44,6 +47,7 @@ export async function sellOnline(
       soldBy: "online",
       recipientName: order.recipientName,
       message: order.message,
+      smallBusiness,
       buyerEmail: order.buyerEmail,
       deliverTo: order.deliver?.to ?? null,
       deliverOn: order.deliver?.on ?? null,
@@ -66,7 +70,8 @@ export async function sellOnline(
       amount: cents,
       request: false,
       lang,
-      text: voucherTerms(validUntil(dateStrInTz(now)), lang),
+      smallBusiness,
+      text: [voucherTerms(validUntil(dateStrInTz(now)), lang), ...(smallBusiness ? [vatText(true, lang)] : [])].join(" "),
       button: lang === "en" ? `Pay ${amount}` : `${amount} bezahlen`,
     },
     account: order.account,
@@ -137,6 +142,7 @@ export async function sellOverTheCounter(
           paidWith: order.paidWith,
           recipientName: order.recipientName,
           message: order.message,
+          smallBusiness: await isSmallBusiness(order.orgId, tx),
           buyerEmail: order.buyerEmail,
           lang: order.lang,
           createdBy: order.userId,

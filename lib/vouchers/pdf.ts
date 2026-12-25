@@ -15,6 +15,7 @@ import PDFDocument from "pdfkit";
 import QRCode from "qrcode";
 import { mailAccentColor } from "@/lib/email/brand";
 import { formatCents, type PaymentLang } from "@/lib/payments/guarantee";
+import { vatText } from "@/lib/payments/vat";
 import { restaurantImagePath } from "@/lib/restaurant-image";
 import { appBaseUrl } from "@/lib/security";
 import { showCode } from "./code";
@@ -30,6 +31,8 @@ export type VoucherSheet = {
   value: number;
   recipientName: string;
   message: string;
+  /** The seller charges no VAT, and says so. */
+  smallBusiness: boolean;
   validUntil: string;
   lang: PaymentLang;
 };
@@ -249,6 +252,7 @@ export async function voucherPdf(sheet: VoucherSheet): Promise<Buffer> {
     if (draws) drawCode(doc, redeemAddress(sheet.code), (HALF - square) / 2, top, square);
     let y = write(showCode(sheet.code), 0, top + square + 18, { face: "text", size: 19, color: INK, bold: true, spacing: 1 });
     y = write(voucherTerms(sheet.validUntil, lang), 0, y + 10, { face: "text", size: 10.5, color: INK });
+    if (sheet.smallBusiness) y = write(vatText(true, lang), 0, y + 4, { face: "text", size: 9, color: QUIET });
     y = write(restaurant.name, 0, y + 26, { face: "text", size: 10.5, color: INK, bold: true }, { lines: 2 });
     for (const line of sheet.where) y = write(line, 0, y, { face: "text", size: 10, color: QUIET }, { lines: 2 });
     if (sheet.alsoIn.length === 0) return y;

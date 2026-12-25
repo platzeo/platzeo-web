@@ -3616,6 +3616,8 @@ export const vouchers = pgTable(
     paidWith: varchar("paid_with", { length: 8 }).$type<"cash" | "card">(),
     recipientName: varchar("recipient_name", { length: 100 }).notNull().default(""),
     message: varchar("message", { length: 300 }).notNull().default(""),
+    /** The seller charged no VAT on the day of the sale (lib/payments/vat.ts). */
+    smallBusiness: boolean("small_business").notNull().default(false),
     buyerEmail: varchar("buyer_email", { length: 255 }),
     /** Whom it is for, and the day they get it. */
     deliverTo: varchar("deliver_to", { length: 255 }),

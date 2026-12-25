@@ -18,7 +18,7 @@ import { request, type CookieJar } from "../helpers/http";
 import { mailsTo, waitForMail } from "../helpers/mailpit";
 import { addMember } from "../helpers/roles";
 
-const { deliverDue } = await import("@/lib/vouchers/mail");
+const { deliverDue, sheetOf } = await import("@/lib/vouchers/mail");
 const { forgetOldVouchers } = await import("@/lib/vouchers/people");
 
 const { vouchers, voucherEntries, voucherSettings } = schema;
@@ -194,6 +194,18 @@ describe("bought online", () => {
     const sheet = await request(`/api/booking/${home.restaurant.slug}/voucher?token=${encodeURIComponent(one.token)}`);
     expect(sheet.headers["content-type"]).toBe("application/pdf");
     expect(sheet.buffer.subarray(0, 5).toString()).toBe("%PDF-");
+  });
+
+  it("says that a small business charges no VAT, and still does when that has changed", async () => {
+    const small = (smallBusiness: boolean) => db.update(schema.organisations).set({ smallBusiness }).where(eq(schema.organisations.id, home.orgId));
+    await small(true);
+    const [online, counter] = [await ordered(5000), await sold(5000)];
+    await small(false);
+    const view = await request(`/api/booking/${home.restaurant.slug}/payment?token=${encodeURIComponent(online.token)}`);
+    expect(view.json<Json>()).toMatchObject({ text: expect.stringContaining("UStG"), ticket: { vat: null } });
+    const after = await sold(5000);
+    const said = async (id: string) => (await sheetOf((await db.select().from(vouchers).where(eq(vouchers.id, id)))[0])).smallBusiness;
+    expect([await said(online.id), await said(counter.id), await said(after.id)]).toEqual([true, true, false]);
   });
 
   it("is nothing when nobody pays in time", async () => {

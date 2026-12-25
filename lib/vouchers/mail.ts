@@ -51,6 +51,7 @@ export async function sheetOf(voucher: Voucher): Promise<VoucherSheet> {
     value: voucher.value,
     recipientName: voucher.recipientName,
     message: voucher.message,
+    smallBusiness: voucher.smallBusiness,
     validUntil: voucher.validUntil!,
     lang: voucher.lang,
   };

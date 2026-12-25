@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS "vouchers" (
   "paid_with" varchar(8),
   "recipient_name" varchar(100) DEFAULT '' NOT NULL,
   "message" varchar(300) DEFAULT '' NOT NULL,
+  "small_business" boolean DEFAULT false NOT NULL,
   "buyer_email" varchar(255),
   "deliver_to" varchar(255),
   "deliver_on" date,
