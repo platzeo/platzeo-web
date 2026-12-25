@@ -7,8 +7,8 @@ import { claimGuestRecords } from "../../_lib/link-records";
  * GET /api/my/account/export
  *
  * The signed-in guest's own data as a JSON file: the account and, per
- * restaurant, reservations, loyalty cards with their history, event sign-ups
- * and activity bookings (see app/api/my/_lib/account-export.ts for what is
+ * restaurant, reservations, loyalty cards with their history, event sign-ups,
+ * activity bookings, places on the waitlist and payments (see app/api/my/_lib/account-export.ts for what is
  * and is not in it). Keys and file name are German, or English for an
  * account whose language is English.
  */

@@ -284,7 +284,7 @@ describe("two records of one guest", () => {
   it("become one with reservations, card, notes and no-shows", async () => {
     const org = await createOrganisation("Doppelt GmbH");
     const rows = await createFullRestaurant(org.id, "doppelt");
-    home = await createOwnedRestaurant({ orgId: org.id });
+    home = await createOwnedRestaurant({ orgId: org.id, waitlistEnabled: true });
     jar = await sessionOf(home.owner);
     const restaurantId = home.restaurant.id;
     const [program] = await db
@@ -303,6 +303,21 @@ describe("two records of one guest", () => {
     const [visit] = await db
       .insert(schema.reservations)
       .values({ restaurantId, guestId: gone.id, date: DAY, time: "19:00", partySize: 2, status: "confirmed" })
+      .returning();
+    // Both wait for one day, the second record longer, and it alone for the next.
+    const waits = { restaurantId, timeFrom: "19:00", timeTo: "19:00", partySize: 2, firstName: "Anna", lastName: "Schmidt" };
+    const waiting = await db
+      .insert(schema.waitlistEntries)
+      .values([
+        { ...waits, email: kept.email, date: DAY },
+        { ...waits, email: gone.email, date: DAY, createdAt: new Date(Date.now() - 3_600_000) },
+        { ...waits, email: gone.email, date: addDaysStr(DAY, 1) },
+      ])
+      .returning();
+
+    const [voucher] = await db
+      .insert(schema.vouchers)
+      .values({ restaurantId, code: "MERGETEST234", value: 5000, soldBy: "online", buyerEmail: gone.email })
       .returning();
 
     // What names the second record elsewhere: a webhook that was sent, one
@@ -355,6 +370,11 @@ describe("two records of one guest", () => {
     });
     const [moved] = await db.select().from(schema.reservations).where(eq(schema.reservations.id, visit.id));
     expect(moved.guestId).toBe(kept.id);
+    const [bought] = await db.select().from(schema.vouchers).where(eq(schema.vouchers.id, voucher.id));
+    expect(bought.buyerEmail).toBe(kept.email);
+    const places = await db.select().from(schema.waitlistEntries).where(eq(schema.waitlistEntries.restaurantId, restaurantId));
+    expect(places.map((p) => p.email)).toEqual([kept.email, kept.email]);
+    expect(places.map((p) => p.id).sort()).toEqual([waiting[1].id, waiting[2].id].sort());
     const left = await db.select().from(schema.loyaltyCards).where(eq(schema.loyaltyCards.programId, program.id));
     expect(left).toMatchObject([{ id: cards[0].id, guestId: kept.id, stampCount: 7 }]);
     const history = await db.select().from(schema.loyaltyTransactions).where(eq(schema.loyaltyTransactions.cardId, cards[0].id));

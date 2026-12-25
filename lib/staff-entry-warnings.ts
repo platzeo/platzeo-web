@@ -54,6 +54,12 @@ export type OnlineLimits = {
   startLimit?: { time: string; limit: number; guests: number } | null;
 };
 
+/** More guests at one start time than the restaurant takes online. */
+export function startLimitWarning(limit: OnlineLimits["startLimit"], partySize: number): string | null {
+  if (!limit || limit.guests + partySize <= limit.limit) return null;
+  return `Um ${limit.time} Uhr kommen damit ${limit.guests + partySize} Gäste. Online sind höchstens ${limit.limit} je Startzeit möglich.`;
+}
+
 function limitWarnings(limits: OnlineLimits, date: string, now: Date): string[] {
   const { partySize, minPartySize, sameDayCutoff, startLimit } = limits;
   const out: string[] = [];
@@ -63,11 +69,8 @@ function limitWarnings(limits: OnlineLimits, date: string, now: Date): string[] 
   if (minPartySize && partySize < minPartySize) {
     out.push(`Online sind Reservierungen erst ab ${minPartySize} Personen möglich.`);
   }
-  if (startLimit && startLimit.guests + partySize > startLimit.limit) {
-    out.push(
-      `Um ${startLimit.time} Uhr kommen damit ${startLimit.guests + partySize} Gäste. Online sind höchstens ${startLimit.limit} je Startzeit möglich.`,
-    );
-  }
+  const full = startLimitWarning(startLimit, partySize);
+  if (full) out.push(full);
   return out;
 }
 

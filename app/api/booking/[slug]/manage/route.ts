@@ -449,7 +449,8 @@ export async function POST(
   }
   if (action === "change") return changeBooking(restaurant.id, reservation.id, body, lang);
   if (action === "withdraw_change") {
-    await withdrawChangeRequest(restaurant.id, reservation.id);
+    // The restaurant was faster: the page shows what it answered.
+    if (!(await withdrawChangeRequest(restaurant.id, reservation.id))) return bookingErrorResponse("CHANGE_STALE", 409, lang);
     return Response.json({ status: "withdrawn" });
   }
   if (action === "coming") {

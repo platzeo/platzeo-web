@@ -669,6 +669,16 @@ export function startTimeHasRoom(
   return guestsArriving(shift, dayReservations, slotMinutes, slotIntervalMinutes) + partySize <= shift.guestsPerStart;
 }
 
+/** The shift that is open at this minute of the day. */
+export function shiftAt<S extends ShiftLike>(dayShifts: readonly S[], minute: number): S | null {
+  return (
+    dayShifts.find((shift) => {
+      const { start, end } = shiftWindow(shift);
+      return minute >= start && minute < end;
+    }) ?? null
+  );
+}
+
 /**
  * The limit that applies at a time staff picked, with the guests who arrive
  * at that start time already. null when there is no limit then. Staff may go

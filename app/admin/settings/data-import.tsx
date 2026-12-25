@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Download, Loader2, Upload } from "lucide-react";
+import { useAccess } from "@/components/access-provider";
 import { Segmented } from "@/components/admin/calendar-parts";
 import { Button } from "@/components/ui/button";
 import { api, type DescribedImport, type ImportCheck, type UploadedImport } from "@/lib/api";
@@ -90,9 +91,13 @@ function Rows({ title, rows, total, action }: { title: string; rows: ImportCheck
 
 /**
  * Settings tab "Datenimport": guests and coming reservations from another
- * system. File, columns, check, import; the rules are in lib/import.
+ * system. File, columns, check, import; the rules are in lib/import. Without
+ * the right to enter reservations it is about guests only.
  */
 export function DataImport() {
+  const { can } = useAccess();
+  const mayReserve = can("reservations.create");
+  const mayRun = (kind: string) => kind !== "reservations" || mayReserve;
   const [step, setStep] = useState<Step>({ at: "file" });
   const [past, setPast] = useState<DescribedImport[]>([]);
   const [busy, setBusy] = useState(false);
@@ -164,7 +169,8 @@ export function DataImport() {
   const upload = (file: File) =>
     run(async () => {
       const uploaded = await api.admin.uploadImport(file);
-      setStep({ at: "columns", file: uploaded, kind: uploaded.kind, mapping: uploaded.mappings[uploaded.kind] });
+      const kind = mayRun(uploaded.kind) ? uploaded.kind : "guests";
+      setStep({ at: "columns", file: uploaded, kind, mapping: uploaded.mappings[kind] });
     }, "Die Datei konnte nicht hochgeladen werden.");
 
   const discard = (id: string) => {
@@ -196,6 +202,7 @@ export function DataImport() {
 
   const undo = (job: DescribedImport) =>
     job.undoUntil &&
+    mayRun(job.kind) &&
     (asking === job.id ? (
       <span className="flex flex-wrap items-center gap-2">
         <Button size="sm" variant="destructive" disabled={busy} onClick={() => void again(job.id, "undoImport")}>
@@ -228,15 +235,17 @@ export function DataImport() {
             {file.preset === "resmio" ? ", Format von resmio" : ""}
           </p>
         </div>
-        <Segmented
-          label="Inhalt der Datei"
-          options={[
-            { value: "guests", label: "Gäste" },
-            { value: "reservations", label: "Reservierungen" },
-          ]}
-          value={kind}
-          onChange={(next) => setStep({ ...step, kind: next, mapping: file.mappings[next] })}
-        />
+        {mayReserve && (
+          <Segmented
+            label="Inhalt der Datei"
+            options={[
+              { value: "guests", label: "Gäste" },
+              { value: "reservations", label: "Reservierungen" },
+            ]}
+            value={kind}
+            onChange={(next) => setStep({ ...step, kind: next, mapping: file.mappings[next] })}
+          />
+        )}
         <ul>
           {file.columns.map((column, i) => (
             <li
@@ -406,7 +415,7 @@ export function DataImport() {
         {alert}
         {!isBusy(job) && (
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            {job.status === "failed" && (
+            {job.status === "failed" && mayRun(job.kind) && (
               <Button disabled={busy} onClick={() => void again(job.id, "startImport")}>
                 Fortsetzen
               </Button>
@@ -436,7 +445,7 @@ export function DataImport() {
   return (
     <section ref={top} className="max-w-3xl space-y-10 max-md:scroll-mt-32" data-testid="data-import">
       <div className="space-y-4">
-        <h3 className={HEADING}>Gäste und Reservierungen importieren</h3>
+        <h3 className={HEADING}>{mayReserve ? "Gäste und Reservierungen importieren" : "Gäste importieren"}</h3>
         <p className="max-w-lg text-sm leading-relaxed text-[var(--color-on-surface-variant)]">
           Eine Excel-Datei (.xlsx) oder CSV aus Ihrem bisherigen System oder eine eigene Liste.
         </p>

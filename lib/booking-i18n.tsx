@@ -114,6 +114,7 @@ export interface BookingStrings {
   requestNotice: string;
   /** Label of the last button for such a request. */
   requestNow: string;
+  menuLink: string;
   /** Link under the booking form to the loyalty sign-up page. */
   loyaltyLink: string;
   voucherLink: string;
@@ -236,6 +237,7 @@ const STRINGS: Record<"de" | "en", BookingStrings> = {
     requestNotice:
       "Für diese Reservierung senden Sie eine Anfrage. Das Restaurant prüft sie und bestätigt Ihnen den Tisch per E-Mail.",
     requestNow: "Anfrage senden",
+    menuLink: "Speisekarte",
     loyaltyLink: "Treuekarte anfordern",
     voucherLink: "Gutschein verschenken",
     statistics: "Statistik",
@@ -344,6 +346,7 @@ const STRINGS: Record<"de" | "en", BookingStrings> = {
     requestNotice:
       "This reservation is a request. The restaurant will review it and confirm your table by email.",
     requestNow: "Send request",
+    menuLink: "Menu",
     loyaltyLink: "Get a loyalty card",
     voucherLink: "Give a voucher",
     statistics: "Statistics",

@@ -203,7 +203,8 @@ async function buildReservation(row: OutboxRow, restaurant: NoticeRestaurant): P
 
 /** Somebody on the waitlist whose table is free. Entries that are gone or served are left out. */
 async function buildWaitlist(row: OutboxRow, restaurant: NoticeRestaurant): Promise<Built> {
-  const { date, entryIds } = row.payload as { date?: unknown; entryIds?: unknown };
+  const { date, entryIds, seatsOnly } = row.payload as { date?: unknown; entryIds?: unknown; seatsOnly?: unknown };
+  const withoutTable = new Set(Array.isArray(seatsOnly) ? seatsOnly : []);
   const ids = Array.isArray(entryIds) ? entryIds.filter((id): id is string => typeof id === "string") : [];
   if (typeof date !== "string" || ids.length === 0) return { skip: "gone" };
   const rows = await db
@@ -228,6 +229,7 @@ async function buildWaitlist(row: OutboxRow, restaurant: NoticeRestaurant): Prom
         guestName: noticeGuest(e).name,
         time: (e.fitsAt ?? e.timeFrom).slice(0, 5),
         partySize: e.partySize,
+        seatsOnly: withoutTable.has(e.id),
       })),
       adminUrl: adminOpenUrl(row.restaurantId, { date }),
     }),

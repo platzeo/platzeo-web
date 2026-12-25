@@ -76,7 +76,7 @@ const wait = (email: string, json: Json = {}) =>
     json: { date: DATE, timeFrom: "18:00", timeTo: "18:00", partySize: 2, firstName: "Willi", lastName: "Wartet", email, ...json },
   });
 const entryOf = async (email: string) => (await db.select().from(waitlistEntries).where(eq(waitlistEntries.email, email)))[0];
-const offer = (id: string) => request(`/api/admin/waitlist/${id}/offer`, { method: "POST", jar: owner });
+const offer = (id: string, json: Json = {}) => request(`/api/admin/waitlist/${id}/offer`, { method: "POST", jar: owner, json });
 
 /** Somebody waits for 18:00, and then the reservation at `freed` is cancelled. */
 async function waitingWithFreeTable() {
@@ -172,6 +172,54 @@ describe("a guest changes a reservation", () => {
     expect(await load(mine.id)).toMatchObject({ partySize: 3, time: "18:00:00", tableId: T2 });
   });
 
+  it("is taken back or accepted, never both", async () => {
+    await fillEvening();
+    const mine = await reservation({ time: "20:00" });
+    expect((await change(mine.token, { asRequest: true })).json()).toEqual({ status: "requested" });
+    await db.update(reservations).set({ status: "cancelled" }).where(and(eq(reservations.tableId, T2), eq(reservations.time, "18:00")));
+
+    // Whoever holds the table stops the yes where the reservation moves to it.
+    const gate = await sql.reserve();
+    const waiting = async (n: number) => {
+      const [{ now }] = await sql<{ now: number }[]>`
+        select count(*)::int as now from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`;
+      return now >= n;
+    };
+    let accepted, withdrawn;
+    try {
+      await gate`begin`;
+      await gate`select id from tables where id = ${T2} for update`;
+      const yes = request(`/api/admin/reservations/${mine.id}/change-request`, { jar: owner, json: { answer: "accept" } });
+      await expect.poll(() => waiting(1), { timeout: 10_000 }).toBe(true);
+      let done = false;
+      const back = manage({ token: mine.token, action: "withdraw_change" }).finally(() => (done = true));
+      await expect.poll(async () => done || (await waiting(2)), { timeout: 10_000 }).toBe(true);
+      await gate`commit`;
+      [accepted, withdrawn] = await Promise.all([yes, back]);
+    } finally {
+      gate.release();
+    }
+    expect([accepted.status, withdrawn.json<Json>().code]).toEqual([200, "CHANGE_STALE"]);
+    expect(await load(mine.id)).toMatchObject({ time: "18:00:00", tableId: T2 });
+    expect((await db.select().from(reservationChangeRequests).where(eq(reservationChangeRequests.reservationId, mine.id)))[0].status).toBe("accepted");
+  });
+
+  it("keeps the limit per start time when it is too late to book then", async () => {
+    const house = eq(schema.restaurants.id, home.restaurant.id);
+    const shifts = eq(schema.shifts.restaurantId, home.restaurant.id);
+    await db.update(schema.restaurants).set({ minAdvanceHours: 24 * 8 }).where(house);
+    await db.update(schema.shifts).set({ guestsPerStart: 4 }).where(shifts);
+    try {
+      await reservation();
+      const mine = await reservation({ tableId: T2 });
+      expect((await change(mine.token, { partySize: 3 })).json()).toMatchObject({ canRequest: true });
+      expect(await load(mine.id)).toMatchObject({ partySize: 2, status: "confirmed" });
+    } finally {
+      await db.update(schema.restaurants).set({ minAdvanceHours: 0 }).where(house);
+      await db.update(schema.shifts).set({ guestsPerStart: null }).where(shifts);
+    }
+  });
+
   it("is over at the deadline of the restaurant", async () => {
     await db.update(schema.restaurants).set({ guestChangeHours: 336 }).where(eq(schema.restaurants.id, home.restaurant.id));
     const mine = await reservation();
@@ -241,6 +289,29 @@ describe("the waitlist", () => {
     expect(await db.select().from(schema.guests).where(eq(schema.guests.email, email))).toEqual([]);
     expect(await entryOf(email)).toMatchObject({ status: "waiting", reservationId: null });
     expect((await book()).status).toBe(201);
+  });
+
+  it("offers seats without a table for the group only with the tables staff pick", async () => {
+    const house = eq(schema.restaurants.id, home.restaurant.id);
+    const email = uniqueEmail("gruppe");
+    await db.update(schema.restaurants).set({ maxPartySize: 9, requestModeAbovePartySize: 6 }).where(house);
+    try {
+      const gone = await reservation({ tableId: T3, partySize: 6 });
+      expect((await wait(email, { partySize: 9 })).status).toBe(201);
+      await db.update(reservations).set({ status: "cancelled" }).where(eq(reservations.id, gone.id));
+      const { id } = await entryOf(email);
+
+      expect((await offer(id)).json()).toMatchObject({ code: "WAITLIST_PICK_TABLES" });
+      expect(await entryOf(email)).toMatchObject({ status: "waiting", reservationId: null });
+
+      const picked = await offer(id, { time: "18:00", tableIds: [T2, T3] });
+      expect(picked.status, picked.body).toBe(200);
+      const held = await load((await entryOf(email)).reservationId!);
+      expect([held.tableId, held.combinedTableIds]).toEqual([T2, [T2, T3]]);
+      expect((await book({ partySize: 4 })).status).toBe(409);
+    } finally {
+      await db.update(schema.restaurants).set({ maxPartySize: 6, requestModeAbovePartySize: home.restaurant.requestModeAbovePartySize }).where(house);
+    }
   });
 
   it("is not accepted for the guest by confirming it, only by the action made for that, and stays without a name in the log", async () => {

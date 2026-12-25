@@ -4,6 +4,7 @@ import { restaurants } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import { apiError, validationError } from "@/lib/api-errors";
+import { isPdf, storeMenu } from "@/lib/menu-file";
 import { isRasterPicture } from "@/lib/picture-upload";
 import { recordEvent } from "@/lib/events";
 import { mkdir, unlink, writeFile } from "fs/promises";
@@ -56,6 +57,25 @@ export async function POST(request: NextRequest) {
 
   if (!(file instanceof File) || typeof type !== "string") {
     return refuse("Bitte wählen Sie eine Bilddatei aus.");
+  }
+
+  if (type === "menu") {
+    if (file.size > MAX_SIZE) return refuse("Die Datei ist zu groß (höchstens 5 MB).");
+    const content = Buffer.from(await file.arrayBuffer());
+    if (!isPdf(content)) return refuse("Bitte wählen Sie eine PDF-Datei.");
+    const url = await storeMenu(ctx.restaurantId, content);
+    const [updated] = await db
+      .update(restaurants)
+      .set({ menuUrl: url, updatedAt: new Date() })
+      .where(eq(restaurants.id, ctx.restaurantId))
+      .returning();
+    if (updated) {
+      await recordEvent(ctx, {
+        action: "settings.menu.uploaded",
+        entity: { type: "restaurant", id: ctx.restaurantId, label: "Speisekarte" },
+      });
+    }
+    return Response.json({ url, restaurant: updated });
   }
 
   if (!isImageType(type)) {

@@ -87,3 +87,76 @@ export function tokenTextLayout(input: TokenTextInput): TokenText {
   const ring = hPx - 2 * ringPad >= nameSize;
   return { nameSize, subSize, sub: smaller >= MIN_FOR_MINUTES ? "below" : "none", gap: 0, ring, ringWidth };
 }
+
+/** Width of a name in em, by its letters: "Stammtisch" is not ten times an "m". */
+export function nameWidth(name: string): number {
+  let em = 0;
+  for (const c of name) {
+    em += /[ijl.,:;'|!\u2019]/.test(c) ? 0.34 : /[frt \-()/]/.test(c) ? 0.46 : /[mwMW@]/.test(c) ? 0.98 : /[A-ZÄÖÜ0-9&]/.test(c) ? 0.74 : 0.64;
+  }
+  return em;
+}
+
+/** The ways a name can stand: on one line, or broken after a space or a hyphen. */
+function waysToWrite(name: string): string[][] {
+  const words = name.trim().split(/(?<=-)|\s+/).filter(Boolean);
+  const join = (part: string[]) => part.reduce((line, word) => (line === "" || line.endsWith("-") ? line + word : `${line} ${word}`), "");
+  const ways = [[join(words)]];
+  for (let i = 1; i < words.length; i++) {
+    ways.push([join(words.slice(0, i)), join(words.slice(i))]);
+    for (let j = i + 1; j < words.length; j++) ways.push([join(words.slice(0, i)), join(words.slice(i, j)), join(words.slice(j))]);
+  }
+  return ways;
+}
+
+/** Under this nobody reads a name; what does not fit then is cut. */
+const SMALLEST_NAME = 5;
+const NAME_SPACE = 3;
+
+export type NameText = {
+  lines: string[];
+  size: number;
+  /** Not even the smallest size fits: the name is cut to this width. */
+  cutTo?: number;
+};
+
+/**
+ * The name inside its table: as large as `size` where it fits, else broken
+ * into lines or written smaller, whichever is larger. `below` is the height
+ * of what stands under it (a second line, an icon above counts the same).
+ * On a round table every corner of a line stays inside the circle.
+ */
+export function fitName(
+  name: string,
+  box: { wPx: number; hPx: number; round: boolean },
+  size: number,
+  below = 0,
+): NameText {
+  const w = box.wPx - 2 * NAME_SPACE;
+  const h = box.hPx - 2 * NAME_SPACE;
+  const radius = Math.min(w, h) / 2;
+  const inside = (lines: string[], at: number) => {
+    const total = lines.length * at + below;
+    if (total > h) return false;
+    return lines.every((line, i) => {
+      const half = (nameWidth(line) * at) / 2;
+      if (2 * half > w) return false;
+      if (!box.round) return true;
+      const top = i * at - total / 2;
+      return half ** 2 + Math.max(Math.abs(top), Math.abs(top + at)) ** 2 <= radius ** 2;
+    });
+  };
+  let best: NameText | null = null;
+  for (const lines of waysToWrite(name)) {
+    for (let at = size; at >= SMALLEST_NAME; at -= 0.5) {
+      if (!inside(lines, at)) continue;
+      // A line more has to make it clearly larger.
+      if (!best || at > best.size * 1.15) best = { lines, size: at };
+      break;
+    }
+  }
+  if (best) return best;
+  const reach = (SMALLEST_NAME + below) / 2;
+  const cutTo = box.round ? Math.min(w, 2 * Math.sqrt(Math.max(0, radius ** 2 - reach ** 2))) : w;
+  return { lines: [name], size: SMALLEST_NAME, cutTo: Math.max(0, cutTo) };
+}

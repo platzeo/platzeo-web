@@ -93,6 +93,7 @@ export const API_ERRORS = {
   OFFER_WAITS_FOR_GUEST: { status: 409, error: "Dieser Tisch ist einem Gast von der Warteliste angeboten und wartet auf dessen Antwort. Sie können das Angebot nur stornieren. Hat der Gast telefonisch zugesagt, nehmen Sie den Tisch im Admin für ihn an." },
   OFFER_EXPIRED: { status: 409, error: "Die Zeit zum Annehmen ist abgelaufen. Der Gast steht wieder auf der Warteliste." },
   WAITLIST_NO_TABLE: { status: 409, error: "Inzwischen ist in dieser Zeit kein Tisch mehr frei." },
+  WAITLIST_PICK_TABLES: { status: 409, error: "Es sind genug Plätze frei, aber kein Tisch, der für diese Gruppe passt. Bitte wählen Sie die Tische aus oder bieten Sie die Plätze ohne Tisch an." },
   WAITLIST_NO_QUOTA: { status: 409, error: "Ihr Tarif lässt gerade keine weitere Online-Reservierung zu. Legen Sie die Reservierung selbst an oder buchen Sie ein Paket dazu." },
   CHANGE_REQUEST_GONE: { status: 409, error: "Der Gast hat diese Änderung zurückgenommen, oder sie ist schon beantwortet." },
   CHANGE_REQUEST_PAST: { status: 409, error: "Die Zeit, die der Gast sich gewünscht hat, ist schon vorbei." },

@@ -5,8 +5,9 @@
  * number, or the same name with another address. People decide.
  *
  * `mergeGuests` keeps one record and moves everything of the other to it, in
- * one transaction: reservations, activity bookings, event sign-ups, the
- * loyalty card with its history, notes and the no-show count. What the kept
+ * one transaction: reservations with the changes asked for, activity
+ * bookings, event sign-ups, places on the waitlist, vouchers, the loyalty card
+ * with its history, notes and the no-show count. What the kept
  * record has stays; gaps are filled, and an address or a number that is left
  * over goes into the notes. The consent to the newsletter and the guest
  * account belong to an address: they come along only when the address does.
@@ -22,6 +23,8 @@ import { markCardUpdatedAndNotify } from "@/lib/loyalty/apns";
 import { leaveWallets, scheduleEmptyingWallets } from "@/lib/loyalty/wallet-retire";
 import type { RestaurantContext } from "@/lib/permissions/authorize";
 import { handOverReservations } from "@/lib/reservation-change";
+import { moveVouchers } from "@/lib/vouchers/people";
+import { announceClosed, moveEntries, type WaitlistEntry } from "@/lib/waitlist";
 import { dispatchWebhook } from "@/lib/webhooks";
 import { deletedOf } from "./deleted-bookings";
 
@@ -130,6 +133,7 @@ export async function mergeGuests(ctx: RestaurantContext, keptId: string, otherI
   const restaurantId = ctx.restaurantId;
   if (keptId === otherId) return null;
   const cardsToRefresh: string[] = [];
+  let waited: WaitlistEntry[] = [];
 
   const merged = await db.transaction(async (tx) => {
     // Locked in one order, so two merges at once do not wait for each other.
@@ -202,6 +206,9 @@ export async function mergeGuests(ctx: RestaurantContext, keptId: string, otherI
             inArray(eventSignups.eventId, tx.select({ id: events.id }).from(events).where(eq(events.restaurantId, restaurantId))),
           ),
         );
+      // So do vouchers and places on the waitlist.
+      await moveVouchers(tx, restaurantId, other.email, address);
+      waited = await moveEntries(tx, restaurantId, other.email.toLowerCase(), address.toLowerCase(), ctx, now);
     }
 
     // A mail that waits and has its facts in itself (the booking is deleted
@@ -251,6 +258,7 @@ export async function mergeGuests(ctx: RestaurantContext, keptId: string, otherI
   if (!merged) return null;
   for (const id of cardsToRefresh) void markCardUpdatedAndNotify(id);
   scheduleEmptyingWallets();
+  announceClosed(waited);
   dispatchWebhook({ restaurantId, event: "guest.updated", data: { guest: merged } });
   return merged;
 }

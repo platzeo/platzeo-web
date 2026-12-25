@@ -228,6 +228,17 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        // A menu as a PDF (lib/menu-file.ts), for guests to read in the
+        // browser. Chrome's viewer does not open in a sandbox. The type is
+        // fixed to application/pdf and `nosniff` holds, so it is never a page;
+        // a name written with escapes keeps the rule above.
+        source: "/uploads/:restaurant/menu.pdf",
+        headers: [
+          { key: "Content-Security-Policy", value: "default-src 'none'; object-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+        ],
+      },
+      {
         // Attachments of support requests, passed through from the helpdesk
         // (app/api/admin/support/.../attachments): files somebody else
         // wrote, so the same policy as an upload. The route sets it too,

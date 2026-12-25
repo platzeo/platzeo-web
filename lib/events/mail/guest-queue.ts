@@ -316,6 +316,8 @@ export function queueWaitlistMail(
   options: {
     moment?: Date | string | null;
     withdrawn?: boolean;
+    /** The reservation this offer is: a later one has a mail of its own. */
+    offerId?: string;
     /** The entry is deleted in the same step: what the mail needs to know. */
     snapshot?: boolean;
     now?: Date;
@@ -329,6 +331,7 @@ export function queueWaitlistMail(
     moment: options.moment,
     payload: {
       ...(options.withdrawn ? { withdrawn: true } : {}),
+      ...(options.offerId ? { offerId: options.offerId } : {}),
       ...(options.snapshot ? { snapshot: waitlistSnapshot(entry) } : {}),
     },
     now: options.now,

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { useAccess } from "@/components/access-provider";
 import { ErrorLine } from "@/components/admin/error-line";
+import { useTableAvailability } from "@/components/admin/table-picker";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import type { WaitlistAnswer } from "@/lib/api-types";
@@ -24,6 +25,58 @@ function untilText(until: string): string {
   return `${day === todayStr() ? "" : `${germanDayMonth(day)}, `}${timeStrInTz(at)} Uhr`;
 }
 
+/**
+ * Seats are free, but no table that fits the whole group: the tables to hold
+ * for the offer, or none.
+ */
+function PickTables({
+  entry,
+  time,
+  disabled,
+  onOffer,
+  onCancel,
+}: {
+  entry: Entry;
+  time: string;
+  disabled: boolean;
+  onOffer: (tableIds: string[]) => void;
+  onCancel: () => void;
+}) {
+  const [picked, setPicked] = useState<string[]>([]);
+  const { tables, loading } = useTableAvailability({ active: true, date: entry.date, time, partySize: entry.partySize });
+  const free = tables.filter((t) => !t.isBooked && t.status !== "maintenance");
+  const chosen = free.filter((t) => picked.includes(t.id)).map((t) => t.id);
+  return (
+    <div className="basis-full space-y-3">
+      <fieldset>
+        <legend className="text-sm text-[var(--color-on-surface-variant)]">
+          Kein Tisch passt für {entry.partySize} Personen. Welche Tische sollen um {time} Uhr gehalten werden?
+        </legend>
+        <div className="mt-1 flex flex-wrap gap-x-5">
+          {free.map((table) => (
+            <label key={table.id} className="flex items-center gap-2 min-h-11 text-sm text-[var(--color-on-surface)] cursor-pointer">
+              <input
+                type="checkbox"
+                className="h-5 w-5 flex-shrink-0 accent-[var(--color-primary)]"
+                checked={picked.includes(table.id)}
+                disabled={disabled}
+                onChange={(e) => setPicked((p) => (e.target.checked ? [...p, table.id] : p.filter((id) => id !== table.id)))}
+              />
+              {table.name}, {table.maxCapacity} {table.maxCapacity === 1 ? "Platz" : "Plätze"}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <div className="flex flex-wrap gap-2">
+        <Button disabled={disabled || loading} onClick={() => onOffer(chosen)}>
+          {chosen.length === 0 ? "Ohne Tisch anbieten" : chosen.length === 1 ? "Mit 1 Tisch anbieten" : `Mit ${chosen.length} Tischen anbieten`}
+        </Button>
+        <Button variant="secondary" disabled={disabled} onClick={onCancel}>Abbrechen</Button>
+      </div>
+    </div>
+  );
+}
+
 export function WaitlistDay({ date }: { date: string }) {
   const { reservations, refetchReservations, showNotice } = useAdminStore();
   const { can } = useAccess();
@@ -35,6 +88,8 @@ export function WaitlistDay({ date }: { date: string }) {
   const [showAll, setShowAll] = useState(false);
   /** Another free time than the suggested one, by entry. */
   const [picked, setPicked] = useState<Record<string, string>>({});
+  /** The entry whose tables are being picked. */
+  const [picking, setPicking] = useState<string | null>(null);
 
   const load = useCallback(
     () =>
@@ -57,6 +112,7 @@ export function WaitlistDay({ date }: { date: string }) {
       await action();
       showNotice({ text: done });
       setRemoving(null);
+      setPicking(null);
     } catch (err) {
       setError(adminErrorMessage(err));
     } finally {
@@ -94,6 +150,13 @@ export function WaitlistDay({ date }: { date: string }) {
           const name = `${entry.firstName} ${entry.lastName}`.trim();
           const working = busy === entry.id;
           const time = entry.freeTimes.includes(picked[entry.id]) ? picked[entry.id] : entry.fitsAt;
+          const seatsOnly = !!time && entry.seatsOnly.includes(time);
+          const offer = (at: string, tableIds?: string[]) =>
+            run(
+              entry,
+              () => api.admin.offerWaitlistTable(entry.id, at, tableIds),
+              `${tableIds?.length === 0 ? "Plätze" : "Tisch"} um ${at} Uhr angeboten. ${name} hat eine E-Mail erhalten.`,
+            );
           return (
             <li
               key={entry.id}
@@ -162,18 +225,17 @@ export function WaitlistDay({ date }: { date: string }) {
                           ))}
                         </select>
                       )}
-                      <Button
-                        disabled={working}
-                        onClick={() =>
-                          run(entry, () => api.admin.offerWaitlistTable(entry.id, time), `Tisch um ${time} Uhr angeboten. ${name} hat eine E-Mail erhalten.`)
-                        }
-                      >
-                        {entry.freeTimes.length > 1 ? "Tisch anbieten" : `Tisch um ${time} anbieten`}
-                      </Button>
+                      {!(seatsOnly && picking === entry.id) && (
+                        <Button disabled={working} onClick={() => (seatsOnly ? setPicking(entry.id) : offer(time))}>
+                          {entry.freeTimes.length > 1
+                            ? `${seatsOnly ? "Plätze" : "Tisch"} anbieten`
+                            : `${seatsOnly ? "Plätze" : "Tisch"} um ${time} anbieten`}
+                        </Button>
+                      )}
                     </>
                   ) : (
                     <span className="text-sm text-[var(--color-on-surface-variant)]">
-                      {entry.fitsAt ? `Tisch frei um ${entry.fitsAt}` : "Kein Tisch frei"}
+                      {entry.fitsAt ? `${seatsOnly ? "Plätze" : "Tisch"} frei um ${entry.fitsAt}` : "Kein Tisch frei"}
                     </span>
                   )}
                   {can("reservations.update") && (
@@ -188,6 +250,16 @@ export function WaitlistDay({ date }: { date: string }) {
                     </button>
                   )}
                 </div>
+              )}
+              {time && seatsOnly && picking === entry.id && removing !== entry.id && can("reservations.create") && (
+                <PickTables
+                  key={time}
+                  entry={entry}
+                  time={time}
+                  disabled={working}
+                  onOffer={(tableIds) => offer(time, tableIds)}
+                  onCancel={() => setPicking(null)}
+                />
               )}
             </li>
           );

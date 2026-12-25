@@ -22,7 +22,7 @@ import {
   isRequestMode,
   onlineTableOptions,
   relativeToDate,
-  startTimeHasRoom,
+  startLimitAt,
   timeToMinutes,
   wholeHouseBlocked,
   type DaySlot,
@@ -56,7 +56,7 @@ export type Seating = {
   time: string;
   partySize: number;
   durationMinutes: number;
-  /** The start time belongs to it (`resolveBookableSlot`); without one its limit is not asked. */
+  /** The start time belongs to it (`resolveBookableSlot`, `shiftAt`); without one its limit is not asked. */
   shift?: ShiftLike;
   /** Tables the party has already. It keeps them where they are free and fit. */
   own?: readonly string[];
@@ -175,9 +175,9 @@ export async function loadBookingDays(restaurant: Restaurant, from: string, to: 
       const start = timeToMinutes(time);
       const slot = { start, end: start + durationMinutes + bufferMinutes };
       if (wholeHouseBlocked(blocks, slot)) return { ok: false };
-      if (shift && !startTimeHasRoom(shift, start, partySize, reservations, restaurant.slotIntervalMinutes)) {
-        return { ok: false };
-      }
+      // Counted from the start time it belongs to: staff may have entered 19:10.
+      const limit = shift && startLimitAt([shift], start, reservations, restaurant.slotIntervalMinutes);
+      if (limit && limit.guests + partySize > limit.limit) return { ok: false };
       // A party that stays keeps its tables, also ones a guest cannot book.
       const ownTables = houseTables.filter((t) => own.includes(t.id));
       const isFree = (t: TableRow) =>
@@ -197,6 +197,18 @@ export async function loadBookingDays(restaurant: Restaurant, from: string, to: 
         return { ok: true, tables: [] };
       }
       return { ok: false };
+    },
+
+    /** Why staff cannot give a party the tables they picked; null: they can. */
+    pickedProblem(ids: readonly string[], { date, time, durationMinutes }: Pick<Seating, "date" | "time" | "durationMinutes">) {
+      const { reservations } = day(date);
+      const start = timeToMinutes(time);
+      const slot = { start, end: start + durationMinutes + bufferMinutes };
+      const picked = houseTables.filter((t) => ids.includes(t.id));
+      if (picked.length !== ids.length || picked.some((t) => t.status === "maintenance")) return "invalid_table" as const;
+      // One by one: an event does not stop staff, as anywhere else.
+      const allFree = picked.every((t) => findFreeTable([t], slot, reservations, [], bufferMinutes, null, taken(date)) !== null);
+      return allFree ? null : ("table_taken" as const);
     },
   };
 }

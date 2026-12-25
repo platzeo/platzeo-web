@@ -11,7 +11,7 @@ import { EntryRow } from "@/components/directory/entry-row";
 import { TimeLinks } from "@/components/directory/time-links";
 import { marketingPageClass } from "@/components/marketing/page-shell";
 import { Button } from "@/components/ui/button";
-import { Input, Select } from "@/components/ui/input";
+import { Select } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
 import type { AdminRestaurant } from "@/lib/api-types";
@@ -150,17 +150,6 @@ export function DirectorySettings({
       </div>
 
       <Pictures draft={profile} setField={setField} error={errors.directoryImages} canEdit={canEdit} readableError={readableError} />
-
-      <Input
-        label="Link zur Speisekarte"
-        type="url"
-        inputMode="url"
-        value={draft.menuUrl ?? ""}
-        placeholder="https://www.beispiel.de/speisekarte"
-        disabled={!canEdit}
-        onChange={(e) => setField("menuUrl", e.target.value.trim())}
-        error={errors.menuUrl}
-      />
     </section>
   );
 }
