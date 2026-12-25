@@ -20,6 +20,7 @@
  * (GET /api/cron/events, every minute).
  */
 import { and, eq, inArray, ne, or, sql, type SQL } from "drizzle-orm";
+import type { Broken } from "@/lib/cron";
 import { db, type Database } from "@/lib/db";
 import { auditLog, connections, newsletterContacts, restaurants } from "@/lib/db/schema";
 import { guestOrigin } from "@/lib/custom-domain/active";
@@ -175,7 +176,7 @@ export async function leaveNewsletter(conn: Tx, guest: Guest & { consented: bool
   return true;
 }
 
-export type NewsletterReport = { rows: number; done: number; retried: number; failed: number };
+export type NewsletterReport = { rows: number; done: number; retried: number; failed: number } & Broken;
 
 type Claimed = typeof newsletterContacts.$inferSelect;
 
@@ -218,6 +219,7 @@ export async function drainNewsletter(options: { now?: Date } = {}): Promise<New
       );
     }
   } catch (err) {
+    report.broken = true;
     console.error("[newsletter] drain failed:", err);
   }
   return report;

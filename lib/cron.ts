@@ -87,6 +87,34 @@ export async function runCronJob<T>(
   }
 }
 
+/** Set in the report of a part that catches its own errors, when it could not do its work. */
+export type Broken = { broken?: true };
+
+/** One part of a job: its result, or null and a report when it failed. The others go on. */
+export async function attempt<T>(job: CronJob, what: string, run: () => Promise<T>): Promise<T | null> {
+  try {
+    return await run();
+  } catch (err) {
+    reportError(err, { source: "cron", job, note: what });
+    console.error(`[cron/${job}] ${what} failed:`, err);
+    return null;
+  }
+}
+
+const isBroken = (part: unknown) => part === null || (typeof part === "object" && (part as Broken).broken === true);
+
+const allDone = (report: object): boolean => !Object.values(report).some(isBroken);
+
+/**
+ * Runs a job of several parts and answers with its report. One that failed
+ * makes it a failed run and the answer a 500, which the script that called
+ * writes into its log.
+ */
+export async function answerJob(job: CronJob, run: () => Promise<object>): Promise<Response> {
+  const report = await runCronJob(job, run, allDone);
+  return Response.json(report, { status: allDone(report) ? 200 : 500 });
+}
+
 // ── Health ────────────────────────────────────────────────────────
 
 type JobHealth = {

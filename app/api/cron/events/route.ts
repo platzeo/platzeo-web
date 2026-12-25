@@ -2,7 +2,7 @@ import { pruneAccountTokens } from "@/lib/account-retention";
 import { pruneBookingEvents } from "@/lib/analytics/booking-events-retention";
 import { pruneRateLimits } from "@/lib/api-rate-limit";
 import { pruneApiIdempotencyKeys } from "@/lib/api-v1-idempotency";
-import { cronRefusal, runCronJob } from "@/lib/cron";
+import { answerJob, attempt, cronRefusal } from "@/lib/cron";
 import { checkDueDomains } from "@/lib/custom-domain";
 import { drainRestaurantMail } from "@/lib/events/mail/drain";
 import { drainGuestMail } from "@/lib/events/mail/guest-drain";
@@ -46,13 +46,15 @@ import { drainWebhookOutbox, pruneWebhooks } from "@/lib/webhooks";
  *    services (lib/integrations/newsletter.ts).
  *  - `domains`: where the restaurants' own names point (lib/custom-domain).
  *  - `waitlist`: offers that ran out, and tables that became free for
- *    somebody who waits (lib/waitlist). First, so its mails leave at once.
+ *    somebody who waits (lib/waitlist).
+ *  - Changes guests asked for whose time has come (lib/guest-change).
  *  - `payments`: what is left to ask of Stripe for guests' payments: holds
  *    whose 15 minutes are over, refunds, cards to remove (lib/payments/work.ts).
  *  - An import whose process is gone goes on (lib/import/job.ts).
  *  - `noShows`: reservations nobody came for (lib/no-shows.ts).
- * All but the first run next to each other: a webhook receiver that is slow
- * or a long import holds up no mail.
+ * All run next to each other: many waitlists, a webhook receiver that is slow
+ * or a long import hold up nothing else. A part that fails counts as null or
+ * `broken` in the answer, and the run as failed (500).
  *
  * prune (nightly): asks the newsletter services who unsubscribed there
  * (lib/integrations/unsubscribes.ts), makes the next dates of reservations that
@@ -75,43 +77,45 @@ export async function GET(request: Request) {
   if (refusal) return refusal;
 
   const job = new URL(request.url).searchParams.get("job") ?? "push";
-  if (job === "push") return Response.json(await runCronJob("push", push));
-  if (job === "prune") {
-    return Response.json(await runCronJob("prune", prune, (report) => !Object.values(report).includes(null)));
-  }
+  if (job === "push") return answerJob("push", push);
+  if (job === "prune") return answerJob("prune", prune);
   return Response.json({ error: "Unknown job" }, { status: 400 });
 }
 
 async function push() {
-  const report = await drainPushOutbox();
-  // The drains catch their own errors.
-  const waitlist = await checkWaitlists();
-  await attempt("change requests", () => outdateChangeRequests());
-  await attempt("vouchers", () => deliverDue());
-  const [guestMail, guestTexts, webhooks, mail, domains, newsletter, payments, noShows] = await Promise.all([
+  // None needs what another one does: what it misses it finds in a minute.
+  const [sent, waitlist, changeRequests, vouchers, guestMail, guestTexts, webhooks, mail, domains, newsletter, payments, noShows, imports] = await Promise.all([
+    // The drains and the waitlists catch their own errors.
+    drainPushOutbox(),
+    checkWaitlists(),
+    attempt("push", "change requests", () => outdateChangeRequests()),
+    attempt("push", "vouchers", () => deliverDue()),
     drainGuestMail(),
     drainGuestTexts(),
     drainWebhookOutbox(),
     drainRestaurantMail({ summaries: true }),
     checkDueDomains(),
     drainNewsletter(),
-    workOnPayments().catch((err: unknown) => {
-      console.error("[cron/events] could not work on payments:", err);
-      return null;
-    }),
-    attempt("no-shows", () => markNoShows()),
-    attempt("imports", () => resumeImports()),
+    attempt("push", "payments", () => workOnPayments()),
+    attempt("push", "no-shows", () => markNoShows()),
+    attempt("push", "imports", () => resumeImports()),
   ]);
-  return { job: "push", ...report, webhooks, mail, guestMail, guestTexts, domains, newsletter, waitlist, payments, noShows };
+  const { broken, ...push } = sent;
+  return {
+    job: "push",
+    ...push,
+    ...(broken ? { push: { broken } } : {}),
+    webhooks, mail, guestMail, guestTexts, domains, newsletter, waitlist, changeRequests, vouchers, payments, noShows, imports,
+  };
 }
 
 async function prune() {
   // Before the guests: who unsubscribed is no longer kept for the newsletter.
-  const unsubscribes = await attempt("unsubscribes", () => takeOverUnsubscribes());
+  const unsubscribes = await attempt("prune", "unsubscribes", () => takeOverUnsubscribes());
   // Guests next: the entry this writes is younger than anything pruned.
-  const guestRetention = await runGuestRetention();
+  const guestRetention = await attempt("prune", "guest retention", () => guestsPastRetention());
   const events = await pruneEvents();
-  const webhooks = await attempt("webhooks", () => pruneWebhooks());
+  const webhooks = await attempt("prune", "webhooks", () => pruneWebhooks());
   return {
     job: "prune",
     ...events,
@@ -119,17 +123,23 @@ async function prune() {
     guestRetention,
     webhookOutbox: webhooks?.webhookOutbox ?? null,
     webhookDeliveries: webhooks?.webhookDeliveries ?? null,
-    rateLimits: await attempt("rate limits", () => pruneRateLimits()),
-    idempotencyKeys: await attempt("idempotency keys", () => pruneIdempotencyKeys()),
-    apiIdempotencyKeys: await attempt("API idempotency keys", () => pruneApiIdempotencyKeys()),
-    accountTokens: await attempt("account tokens", () => pruneAccountTokens()),
-    bookingEvents: await attempt("booking events", () => pruneBookingEvents()),
-    imports: await attempt("imports", () => pruneImports()),
-    waitlist: await attempt("waitlist", () => pruneWaitlist()),
-    vouchers: await attempt("vouchers", () => forgetOldVouchers()),
-    series: await attempt("series", () => nextOfSeries()),
-    unansweredTexts: await attempt("unanswered texts", () => settleUnansweredTexts()),
+    rateLimits: await attempt("prune", "rate limits", () => pruneRateLimits()),
+    idempotencyKeys: await attempt("prune", "idempotency keys", () => pruneIdempotencyKeys()),
+    apiIdempotencyKeys: await attempt("prune", "API idempotency keys", () => pruneApiIdempotencyKeys()),
+    accountTokens: await attempt("prune", "account tokens", () => pruneAccountTokens()),
+    bookingEvents: await attempt("prune", "booking events", () => pruneBookingEvents()),
+    imports: await attempt("prune", "imports", () => pruneImports()),
+    waitlist: await attempt("prune", "waitlist", () => pruneWaitlist()),
+    vouchers: await attempt("prune", "vouchers", () => forgetOldVouchers()),
+    series: await attempt("prune", "series", () => nextOfSeries()),
+    unansweredTexts: await attempt("prune", "unanswered texts", () => settleUnansweredTexts()),
   };
+}
+
+/** A guest that could not be anonymised is tried again tomorrow, and the run counts as failed. */
+async function guestsPastRetention() {
+  const report = await runGuestRetention();
+  return report.failed > 0 ? { ...report, broken: true as const } : report;
 }
 
 async function nextOfSeries() {
@@ -137,14 +147,4 @@ async function nextOfSeries() {
   for (const one of created) dispatchCreated(one);
   if (failed > 0) throw new Error(`${failed} series could not be continued`);
   return { created: created.length };
-}
-
-/** The result, or null and a log line when it failed. */
-async function attempt<T>(what: string, run: () => Promise<T>): Promise<T | null> {
-  try {
-    return await run();
-  } catch (err) {
-    console.error(`[cron/events] ${what} failed:`, err);
-    return null;
-  }
 }

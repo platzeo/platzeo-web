@@ -16,6 +16,7 @@
  * leaves, or when staff remove them.
  */
 import { and, asc, eq, inArray, isNull, lt, lte, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
+import type { Broken } from "@/lib/cron";
 import { db } from "@/lib/db";
 import { guests, reservations, restaurants, waitlistEntries } from "@/lib/db/schema";
 import { adjacentDates, bookingLock, turnoverMinutesFor } from "@/lib/availability";
@@ -427,7 +428,10 @@ async function payForOffer(entry: WaitlistEntry, reservationId: string, guarante
 
 // ─── The cron ───────────────────────────────────────────────────────
 
-export type WaitlistReport = { offersEnded: number; told: number };
+/** Lists looked at next to each other. Each needs several connections of the pool, which has ten for everybody. */
+const LISTS_AT_ONCE = 3;
+
+export type WaitlistReport = { offersEnded: number; told: number } & Broken;
 
 /** Every minute: end offers that ran out, look who a free table fits, close lists nobody waits on for good. Never throws. */
 export async function checkWaitlists(now: Date = new Date()): Promise<WaitlistReport> {
@@ -450,6 +454,7 @@ export async function checkWaitlists(now: Date = new Date()): Promise<WaitlistRe
       try {
         if (await endOffer(entry.restaurantId, entry.id, { system: "cron" }, { expiredBy: now, now })) report.offersEnded++;
       } catch (err) {
+        report.broken = true;
         console.error("[waitlist] could not end an offer", { entryId: entry.id, err });
       }
     }
@@ -471,14 +476,18 @@ export async function checkWaitlists(now: Date = new Date()): Promise<WaitlistRe
       const key = `${row.restaurant.id} ${row.entry.date}`;
       lists.set(key, [...(lists.get(key) ?? []), row]);
     }
-    for (const list of lists.values()) {
+    const look = async (list: typeof waiting) => {
       try {
         if (await lookForTables(list[0].restaurant, list.map((r) => r.entry), now)) report.told++;
       } catch (err) {
+        report.broken = true;
         console.error("[waitlist] could not look for free tables", { restaurantId: list[0].restaurant.id, err });
       }
-    }
+    };
+    const all = [...lists.values()];
+    for (let i = 0; i < all.length; i += LISTS_AT_ONCE) await Promise.all(all.slice(i, i + LISTS_AT_ONCE).map(look));
   } catch (err) {
+    report.broken = true;
     console.error("[waitlist] check failed:", err);
   }
   return report;

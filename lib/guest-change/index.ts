@@ -6,6 +6,11 @@
  * is made at once. Otherwise, and where the restaurant confirms by hand, the
  * guest can send it as a request: the reservation stays as it is, with its
  * table, until the restaurant says yes (`acceptChangeRequest`).
+ *
+ * So does a change that no-show protection asks a card or a deposit for,
+ * while the reservation has none. The guest reads the terms before asking;
+ * with the yes the reservation waits for the payment, and lapses without it
+ * (lib/payments/after-yes.ts).
  */
 import { and, eq, inArray, lt, lte, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
@@ -29,6 +34,8 @@ import { dateStrInTz, timeStrInTz, zonedDateTime } from "@/lib/dates";
 import { hoursOfDay } from "@/lib/opening-hours";
 import { recordEvent, type EventBy, type Tx } from "@/lib/events";
 import { queueReservationMail } from "@/lib/events/mail/guest-queue";
+import { guaranteeOf, holdForPayment, type Guarantee } from "@/lib/payments/booking";
+import { termsId, type PaymentKind, type PaymentLang } from "@/lib/payments/guarantee";
 import { reservationLabel } from "@/lib/events/reservations";
 import { shortDate } from "@/lib/events/diff";
 import { awaitsVerification, changeReservationIn, type Reservation } from "@/lib/reservation-change";
@@ -43,9 +50,13 @@ export type { ChangeWish } from "./rules";
 export type GuestChangeResult =
   | { kind: "changed"; before: Reservation; after: Reservation }
   | { kind: "requested" }
-  /** Not possible at once; the guest can send it as a request. */
-  | { kind: "ask"; reason: "full" | "by_hand" }
+  /** Not possible at once; the guest can send it as a request. `terms`: what a yes then asks for. */
+  | { kind: "ask"; reason: AskReason; terms?: ChangeTerms }
   | { kind: "refused"; code: BookingErrorCode; params?: BookingErrorParams };
+
+export type AskReason = "full" | "by_hand" | "payment";
+/** `hours`: how long the guest has for the card or the deposit after the yes. */
+export type ChangeTerms = { id: string; kind: PaymentKind; text: string; hours: number };
 
 const refused = (code: BookingErrorCode, params?: BookingErrorParams): GuestChangeResult => ({ kind: "refused", code, params });
 
@@ -81,17 +92,21 @@ export async function changeByGuest(
   reservationId: string,
   wish: ChangeWish,
   options: {
+    lang: PaymentLang;
     asRequest?: boolean;
+    /** The terms the guest has read (`ChangeTerms.id`). */
+    termsRead?: string;
     /** The revision the guest saw: what staff changed since is not undone. */
     revision?: number;
     now?: Date;
-  } = {},
+  },
 ): Promise<GuestChangeResult> {
   const now = options.now ?? new Date();
   // A group above the online maximum changes like it asked: the restaurant
   // answers. The size has to be one it takes such requests for.
   const isGroup = wish.partySize > restaurant.maxPartySize;
   const largest = isGroup ? await largestGroup(restaurant) : null;
+  const guarantee = await guaranteeOf(restaurant, { ...wish, request: false, lang: options.lang }, now);
   const opening = await loadOpening(restaurant, wish.date);
   const { table: gate } = await loadBookingGate(restaurant, now);
   // A used-up allowance closes the page for new bookings. This one is
@@ -126,6 +141,18 @@ export async function changeByGuest(
     return slot.shift;
   };
 
+  /** What protects the changed reservation and is missing. An open request of a group is asked with its yes anyway. */
+  const missing = (current: Reservation): Guarantee | null => {
+    const fewer = !movesTo(current, wish) && wish.partySize < current.partySize;
+    return fewer || (isGroup && current.status === "pending") ? null : guarantee;
+  };
+  const ask = (reason: AskReason, due: Guarantee | null) =>
+    new Answer({
+      kind: "ask",
+      reason,
+      ...(due?.usable ? { terms: { id: termsId(due.terms), kind: due.terms.kind, text: due.terms.text, hours: restaurant.guaranteePayHours } } : {}),
+    });
+
   try {
     return await db.transaction(async (tx): Promise<GuestChangeResult> => {
       // Nobody else takes a table on these days while this looks for one.
@@ -158,12 +185,13 @@ export async function changeByGuest(
           const moves = movesTo(current, wish);
           if (!moves && current.partySize === wish.partySize) throw new Answer(refused("CHANGE_NOTHING"));
           const shift = checkRules(current);
+          const due = missing(current);
 
           const byHand =
             current.status === "confirmed" &&
             !fewer &&
             (restaurant.confirmationMode === "request" || isRequestMode(restaurant, wish.partySize));
-          if (byHand) throw new Answer({ kind: "ask", reason: "by_hand" });
+          if (byHand) throw ask("by_hand", due);
 
           const durationMinutes = durationFor(restaurant, current, wish.partySize);
           const own = reservationTableIds(current);
@@ -174,11 +202,15 @@ export async function changeByGuest(
           if (fewer && !seated.ok) return { partySize: wish.partySize };
           // A confirmed reservation never loses its table to a change.
           if (!seated.ok || (seated.tables.length === 0 && current.status === "confirmed")) {
-            throw new Answer({ kind: "ask", reason: "full" });
+            throw ask("full", due);
           }
+          if (due?.usable) throw ask("payment", due);
           return { ...wish, durationMinutes, ...tableColumns(seated.tables) };
         },
         also: async (_tx, { before, after }) => {
+          // The account takes nothing at the moment: as with a booking it goes through, and the row says so.
+          const due = missing(before);
+          if (due) await holdForPayment(tx, { reservation: after, guarantee: due, now });
           // A wish the restaurant has not answered is settled with this.
           await tx
             .update(reservationChangeRequests)
@@ -200,6 +232,8 @@ export async function changeByGuest(
   } catch (err) {
     if (!(err instanceof Answer)) throw err;
     if (err.result.kind !== "ask" || !options.asRequest) return err.result;
+    // Read first, then asked.
+    if (err.result.terms && err.result.terms.id !== options.termsRead) return err.result;
     return askRestaurant(restaurant, reservationId, wish, now);
   }
 }
@@ -297,7 +331,8 @@ export type AnswerResult =
 /**
  * Yes: the reservation moves, to a table of the restaurant that is free
  * then. Tables that are kept for the phone count as well. Without one
- * nothing changes, and staff move it themselves.
+ * nothing changes, and staff move it themselves. Where a card or a deposit
+ * is due, `after` waits for it (`waitingFor`), with the new table.
  */
 export async function acceptChangeRequest(
   restaurant: typeof restaurants.$inferSelect,
@@ -339,6 +374,7 @@ export async function acceptChangeRequest(
       id: reservationId,
       by,
       now,
+      guestAsked: true,
       patch: async (current) => {
         if (current.status !== "pending" && current.status !== "confirmed") return null;
         // The guest may have taken it back since staff saw it.
@@ -354,6 +390,8 @@ export async function acceptChangeRequest(
         return { ...wish, status: "confirmed", durationMinutes, ...tableColumns(seated.tables) };
       },
       also: async (_tx, { before, after }) => {
+        // The mail with the link to the payment says the rest.
+        if (after.waitingFor === "payment") return;
         await queueReservationMail(tx, before.status === "pending" ? "reservation.confirmed" : "reservation.changed", after, {
           moment: after.updatedAt,
           ...(before.status === "pending" ? {} : { previous: before, byGuest: true }),

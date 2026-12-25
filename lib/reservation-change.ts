@@ -104,6 +104,8 @@ export type ReservationChangeInput = {
    * Anybody else can only cancel a reservation that waits for its payment.
    */
   settlesPayment?: boolean;
+  /** The restaurant says yes to a change the guest asked for: a card or a deposit may be due with it (lib/payments/after-yes.ts). */
+  guestAsked?: boolean;
   /** Cancelled by the restaurant after the deadline: keep the deposit or the right to a fee. */
   keepPayment?: boolean;
   /** No no-show after all, or cancelled: give back the fee that was collected. Left out, it stays. */
@@ -381,10 +383,10 @@ export async function changeReservationIn(tx: Tx, input: ReservationChangeInput)
   }
 
   const now = input.now ?? new Date();
-  // Yes to a group that has to leave a card or a deposit: it waits for that.
+  // Yes to a group, or to a change, that has to leave a card or a deposit: it waits for that.
   const invitation =
-    before.status === "pending" && next.status === "confirmed" && !input.settlesPayment
-      ? await invitationFor(tx, before, next, input.by, now)
+    (before.status === "pending" || input.guestAsked) && next.status === "confirmed" && !input.settlesPayment
+      ? await invitationFor(tx, before, next, { by: input.by, now, guestAsked: input.guestAsked })
       : null;
   if (invitation?.guarantee.usable) {
     patch = { ...patch, status: "pending", waitingFor: "payment" };
@@ -441,7 +443,7 @@ export async function changeReservationIn(tx: Tx, input: ReservationChangeInput)
   // After a yes both sides know of it. Told as the request it was before; one
   // whose guest is just booking has been heard of by nobody.
   const told: Reservation = before.waitingFor === "payment" && (await wasInvited(tx, "reservation", id)) ? { ...before, waitingFor: "request" } : before;
-  if (invitation) await invite(tx, invitation, after, input.by, now);
+  if (invitation) await invite(tx, invitation, after, { by: input.by, now, guestAsked: input.guestAsked });
   await paymentFollows(tx, { before, after, by: input.by, keep: input.keepPayment, refundFee: input.refundFee, now });
 
   // Billing (decision B4): a reservation that was counted against the plan
