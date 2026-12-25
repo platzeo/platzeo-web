@@ -41,8 +41,8 @@ import { redirectOldSlugOrNotFound } from "@/lib/slug-redirects";
  * sent by ./embed-bridge.tsx):
  *   {type:"platzeo:ready", id, lang, title, slug}   once, before the others
  *   {type:"platzeo:resize", id, height}
- *   {type:"platzeo:booking-confirmed", id, status}   status ∈ confirmed|pending|unverified
- *   {type:"platzeo:step-changed", id, step}   step ∈ datetime|guest|confirm|done;
+ *   {type:"platzeo:booking-confirmed", id, status, partySize}   status ∈ confirmed|pending|unverified
+ *   {type:"platzeo:step-changed", id, step, partySize}   step ∈ datetime|guest|confirm|done;
  *                                             none while booking is closed
  *   {type:"platzeo:escape", id}               Escape pressed in the frame and not
  *                                             used there (an overlay may close)
@@ -102,7 +102,8 @@ export default async function EmbedPage({ params, searchParams }: Props) {
       themeOverride={theme}
       primaryOverride={usablePrimary(opts.primary, theme ?? normalizeThemeMode(r.themeMode))}
       langOverride={opts.lang}
-      formProps={opts.selection ? { initialSelection: opts.selection } : undefined}
+      // A card is entered in a window of our own, never in a frame.
+      formProps={{ paymentPlace: "window", ...(opts.selection ? { initialSelection: opts.selection } : {}) }}
     >
       {opts.activities && (
         <ActivitiesSection slug={slug} lang={lang} privacyUrl={r.privacyUrl} restaurantName={r.name} embedded seamless={look.seamless} />

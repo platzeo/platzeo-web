@@ -68,6 +68,8 @@ export const API_ERRORS = {
   WEBHOOK_PAUSED: { status: 409, error: "Dieser Webhook ist pausiert. Bitte aktivieren Sie ihn zuerst." },
   WEBHOOK_DELIVERY_RUNNING: { status: 409, error: "Diese Zustellung wird gerade gesendet. Das Ergebnis steht gleich im Verlauf." },
   CALENDAR_NEEDS_MEMBER: { status: 409, error: "Ein Kalender-Abo richtet jede Person des Teams selbst ein, angemeldet im Browser." },
+  SERVICE_UNAVAILABLE: { status: 502, error: "Der Dienst antwortet gerade nicht. Bitte versuchen Sie es in ein paar Minuten erneut." },
+  NEWSLETTER_CONNECTED: { status: 409, error: "Es ist schon ein anderer Newsletter-Dienst verbunden." },
   CHANNEL_LIMIT: { status: 409, error: "Mehr als 20 Kanäle sind nicht möglich." },
   WEBHOOK_EVENT_UNKNOWN: { status: 400, error: "Dieses Ereignis gibt es nicht." },
 
@@ -90,6 +92,8 @@ export const API_ERRORS = {
   SERIES_DATE_OVER: { status: 409, error: "Dieser Termin ist vorbei, storniert oder der Gast sitzt schon. Bitte wählen Sie einen kommenden Termin der Serie." },
   SERIES_CLOSED: { status: 409, error: "Zu dieser Zeit ist das Restaurant nicht geöffnet. Es wurde nichts geändert." },
   ALREADY_ENTERED: { status: 409, error: "Diese Reservierung wurde gerade schon angelegt." },
+  GUARANTEE_NEEDS_ACCOUNT: { status: 409, error: "Dafür braucht es ein Stripe-Konto, das Zahlungen annehmen kann." },
+  RESERVATION_AWAITS_PAYMENT: { status: 409, error: "Der Gast bezahlt gerade. Bis dahin können Sie diese Reservierung nur stornieren." },
   NO_MAIL_MISSING: { status: 409, error: "Für diese Reservierung fehlt keine E-Mail an den Gast." },
   TABLE_OCCUPIED: { status: 409, error: "An diesem Tisch sitzt noch eine Gruppe. Die Reservierung muss zuerst abgeschlossen werden." },
 
@@ -122,6 +126,7 @@ export const API_ERRORS = {
   // ── Platform (app/api/platform) ───────────────────────────────────
   PLAN_FOLLOWS_SUBSCRIPTION: { status: 409, error: "Diese Organisation hat ein laufendes Abonnement. Der Tarif folgt dem Abonnement und wird auf der Abrechnungsseite der Organisation gewechselt." },
   PLAN_BELONGS_TO_ORGANISATION: { status: 409, error: "Der Tarif gehört zur Organisation des Restaurants und wird dort geändert." },
+  ORGANISATION_HAS_PAYMENTS: { status: 409, error: "Es gibt noch hinterlegte Karten, Anzahlungen oder Rückerstattungen von Gästen. Bitte schließen Sie diese zuerst ab." },
   ORGANISATION_HAS_SUBSCRIPTION: { status: 409, error: "Die Organisation hat ein laufendes Abonnement. Bitte beenden Sie zuerst das Abonnement." },
   ORGANISATION_NAME_MISMATCH: { status: 400, error: "Bitte geben Sie zur Bestätigung den Namen der Organisation genau so ein, wie er oben steht." },
   RESTAURANT_LIMIT_REACHED: { status: 409, error: "Der Tarif der Organisation umfasst kein weiteres Restaurant." },

@@ -116,6 +116,11 @@ export interface BookingStrings {
   requestNow: string;
   /** Link under the booking form to the loyalty sign-up page. */
   loyaltyLink: string;
+  statistics: string;
+  /** `ads`: one of the services measures ads too, which the guest has to know. */
+  statisticsAsk: (services: string, ads: boolean) => string;
+  statisticsYes: string;
+  statisticsNo: string;
   /** Button under a long welcome text in the hero that shows the rest (G-32). */
   welcomeMore: string;
   /** The same button once the whole text shows. */
@@ -231,6 +236,11 @@ const STRINGS: Record<"de" | "en", BookingStrings> = {
       "Für diese Reservierung senden Sie eine Anfrage. Das Restaurant prüft sie und bestätigt Ihnen den Tisch per E-Mail.",
     requestNow: "Anfrage senden",
     loyaltyLink: "Treuekarte anfordern",
+    statistics: "Statistik",
+    statisticsAsk: (services, ads) =>
+      `Dürfen wir mit ${services} zählen, wie diese Seite genutzt wird${ads ? " und ob Anzeigen bei Facebook und Instagram zu Reservierungen führen" : ""}?`,
+    statisticsYes: "Ja",
+    statisticsNo: "Nein",
     welcomeMore: "mehr",
     welcomeLess: "weniger",
     stepDone: "erledigt",
@@ -333,6 +343,11 @@ const STRINGS: Record<"de" | "en", BookingStrings> = {
       "For this reservation you send a request. The restaurant will check it and confirm your table by e-mail.",
     requestNow: "Send request",
     loyaltyLink: "Get a loyalty card",
+    statistics: "Statistics",
+    statisticsAsk: (services, ads) =>
+      `May we use ${services} to count how this page is used${ads ? " and whether ads on Facebook and Instagram lead to reservations" : ""}?`,
+    statisticsYes: "Yes",
+    statisticsNo: "No",
     welcomeMore: "more",
     welcomeLess: "less",
     stepDone: "done",

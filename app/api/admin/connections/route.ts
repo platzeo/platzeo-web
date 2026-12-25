@@ -1,9 +1,26 @@
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { apiKeys, calendarFeeds, restaurants, webhooks } from "@/lib/db/schema";
+import { guestOrigin } from "@/lib/custom-domain/active";
+import { canStoreSecrets, shownConnections } from "@/lib/integrations/connections";
+import { guestLegalLinks, isGeneratedPrivacyUrl } from "@/lib/legal/links";
 import { listConnectedApplications } from "@/lib/oauth/grants";
 import { authorize } from "@/lib/permissions/authorize";
 import { channelsOf, offeredChannels, shownChannel } from "./channels/_lib";
+
+/** Do the guests read the privacy notice Platzeo writes? It names the connected services by itself. */
+async function usesGeneratedNotice(restaurantId: string): Promise<boolean> {
+  const [r] = await db
+    .select({
+      slug: restaurants.slug,
+      impressum: restaurants.impressum,
+      impressumUrl: restaurants.impressumUrl,
+      privacyUrl: restaurants.privacyUrl,
+    })
+    .from(restaurants)
+    .where(eq(restaurants.id, restaurantId));
+  return !!r && isGeneratedPrivacyUrl(guestLegalLinks(r).privacyUrl);
+}
 
 /**
  * GET /api/admin/connections: the state of every connection for the page
@@ -23,7 +40,7 @@ export async function GET() {
   const own = ctx.actor.kind === "session" && (ctx.via === "membership" || ctx.via === "organisation");
   const seesHooks = ctx.can("webhooks.read");
 
-  const [feed, channels, hooks, keys, applications, restaurant] = await Promise.all([
+  const [feed, channels, hooks, keys, applications, restaurant, services] = await Promise.all([
     own && ctx.can("reservations.read")
       ? db
           .select({ createdAt: calendarFeeds.createdAt, lastReadAt: calendarFeeds.lastReadAt })
@@ -54,6 +71,7 @@ export async function GET() {
     ctx.can("settings.booking_page")
       ? db.select({ active: restaurants.bookingPageActive }).from(restaurants).where(eq(restaurants.id, restaurantId))
       : null,
+    seesHooks ? shownConnections(restaurantId) : null,
   ]);
 
   const now = new Date();
@@ -75,7 +93,13 @@ export async function GET() {
         lastUsedAt: alive.reduce<Date | null>((last, k) => (k.lastUsedAt && (!last || k.lastUsedAt > last) ? k.lastUsedAt : last), null),
       },
       applications,
-      bookingPage: restaurant && { active: restaurant[0]?.active === true },
+      bookingPage: restaurant && { active: restaurant[0]?.active === true, url: await guestOrigin(ctx.restaurant.slug) },
+      services: services && {
+        list: services,
+        newsletterOffered: canStoreSecrets(),
+        restaurantName: ctx.restaurant.name,
+        ownPrivacyNotice: !(await usesGeneratedNotice(restaurantId)),
+      },
     },
     { headers: { "Cache-Control": "no-store" } },
   );

@@ -23,6 +23,7 @@ import {
 import { relations, sql } from "drizzle-orm";
 import type { ImpressumData } from "../legal/impressum";
 import type { SpecialHours } from "../calendar-closures";
+import type { AcceptedTerms } from "../payments/guarantee";
 
 // ─── Enums ──────────────────────────────────────────────────────────
 
@@ -254,6 +255,15 @@ export const restaurants = pgTable(
     // Read by nothing since 0080. The next migration can drop it, once the
     // version without it is live (see 0071 for why not sooner).
     capacityUnit: capacityUnitEnum("capacity_unit").notNull().default("covers"),
+    /**
+     * No-show protection (0079, lib/payments/guarantee.ts): "off", "card" (a
+     * card on file) or "deposit", in cents per person, from a party size on,
+     * free to cancel until so many hours before the visit.
+     */
+    guaranteeMode: varchar("guarantee_mode", { length: 10 }).$type<"off" | "card" | "deposit">().notNull().default("off"),
+    guaranteeCentsPerPerson: integer("guarantee_cents_per_person").notNull().default(2000),
+    guaranteeFromPartySize: smallint("guarantee_from_party_size").notNull().default(6),
+    guaranteeDeadlineHours: smallint("guarantee_deadline_hours").notNull().default(24),
     tableWarningMinutes: smallint("table_warning_minutes").notNull().default(30),
     /** From this many no-shows on staff see a warning at the guest (0086, lib/no-shows). */
     noShowWarnAfter: smallint("no_show_warn_after").notNull().default(2),
@@ -346,6 +356,13 @@ export const restaurants = pgTable(
       .where(sql`${t.customDomain} IS NOT NULL`),
     index("restaurants_org_idx").on(t.orgId),
     index("restaurants_status_idx").on(t.status),
+    check(
+      "restaurants_guarantee",
+      sql`${t.guaranteeMode} IN ('off', 'card', 'deposit')
+        AND ${t.guaranteeCentsPerPerson} BETWEEN 100 AND 50000
+        AND ${t.guaranteeFromPartySize} >= 1
+        AND ${t.guaranteeDeadlineHours} BETWEEN 0 AND 336`,
+    ),
     index("restaurants_directory_idx").on(t.name).where(sql`${t.directoryListed}`),
   ]
 );
@@ -722,6 +739,12 @@ export const reservations = pgTable(
     partySize: smallint("party_size").notNull(),
     durationMinutes: smallint("duration_minutes").notNull().default(90),
     status: reservationStatusEnum("status").notNull().default("pending"),
+    /**
+     * What a pending reservation waits for (0079): the guest's payment, the
+     * guest's e-mail confirmation or the restaurant's answer. A trigger
+     * empties it for every other status and fills in "request".
+     */
+    waitingFor: varchar("waiting_for", { length: 16 }).$type<"payment" | "verification" | "request">(),
     occasion: varchar("occasion", { length: 100 }),
     notes: text("notes"),
     // `id` of the answered field; absent on reservations made before fields had ids.
@@ -1438,8 +1461,6 @@ export const stripeEvents = pgTable(
   },
   (t) => [
     primaryKey({ name: "stripe_events_pkey", columns: [t.accountId, t.id] }),
-    // For the version before 0077, which writes ON CONFLICT (id).
-    uniqueIndex("stripe_events_id_idx").on(t.id),
     index("stripe_events_waiting_idx")
       .on(t.accountId, t.waitingFor)
       .where(sql`${t.waitingFor} IS NOT NULL`),
@@ -1466,8 +1487,6 @@ export const stripeObjects = pgTable(
   },
   (t) => [
     primaryKey({ name: "stripe_objects_pkey", columns: [t.accountId, t.objectId] }),
-    // For the version before 0077, which writes ON CONFLICT (object_id).
-    uniqueIndex("stripe_objects_object_id_idx").on(t.objectId),
     index("stripe_objects_org_idx").on(t.orgId),
   ],
 );
@@ -3139,3 +3158,388 @@ export const smsSettings = pgTable("sms_settings", {
   fromNumber: boolean("from_number").notNull().default(false),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+// ─── Payments by guests (0079, lib/payments) ────────────────────────
+
+/** The Stripe account of an organisation that its guests pay to. */
+export const paymentAccounts = pgTable(
+  "payment_accounts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id").references(() => organisations.id, { onDelete: "set null" }),
+    /** Empty until Stripe has answered the first request. */
+    stripeAccountId: varchar("stripe_account_id", { length: 255 }),
+    livemode: boolean("livemode").notNull(),
+    idempotencyKey: varchar("idempotency_key", { length: 64 }).notNull(),
+    chargesEnabled: boolean("charges_enabled").notNull().default(false),
+    /** Stripe's capability: active | pending | inactive */
+    cardPayments: varchar("card_payments", { length: 16 }).notNull().default("inactive"),
+    payoutsEnabled: boolean("payouts_enabled").notNull().default(false),
+    detailsSubmitted: boolean("details_submitted").notNull().default(false),
+    disabledReason: varchar("disabled_reason", { length: 64 }),
+    /** What Stripe wants to know now, in its own words. */
+    requirements: jsonb("requirements").$type<string[]>().notNull().default([]),
+    /** Where payouts go: "DE•• 4321". */
+    payoutTo: varchar("payout_to", { length: 40 }),
+    /** Hosts Apple Pay and Google Pay are registered for. */
+    domains: jsonb("domains").$type<string[]>().notNull().default([]),
+    /** When its payouts were read (lib/payments/payouts.ts). */
+    payoutsSyncedAt: timestamp("payouts_synced_at", { withTimezone: true }),
+    /** When the state above was read from Stripe or came with an event. */
+    syncedAt: timestamp("synced_at", { withTimezone: true }),
+    /** Stripe did not answer for this account: the worker leaves it alone until then, longer each time. */
+    awayUntil: timestamp("away_until", { withTimezone: true }),
+    awayCount: smallint("away_count").notNull().default(0),
+    disconnectedAt: timestamp("disconnected_at", { withTimezone: true }),
+    /** Our access was taken away at Stripe and the owner started another one: this one only keeps its payments. */
+    replacedAt: timestamp("replaced_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("payment_accounts_org_idx").on(t.orgId, t.livemode).where(sql`${t.replacedAt} IS NULL`),
+    uniqueIndex("payment_accounts_stripe_idx").on(t.stripeAccountId),
+  ],
+);
+
+export type GuestPaymentStatus = "open" | "secured" | "paid" | "expired" | "cancelled" | "released" | "skipped";
+
+/** One thing a guest pays or gives a card for. Changed under a lock on its row (lib/payments/settle.ts). */
+export const guestPayments = pgTable(
+  "guest_payments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    restaurantId: uuid("restaurant_id").references(() => restaurants.id, { onDelete: "set null" }),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => paymentAccounts.id, { onDelete: "restrict" }),
+    kind: varchar("kind", { length: 16 }).$type<"card" | "deposit">().notNull(),
+    subjectType: varchar("subject_type", { length: 16 }).$type<"reservation">().notNull(),
+    subjectId: uuid("subject_id").notNull(),
+    guestId: uuid("guest_id").references(() => guests.id, { onDelete: "set null" }),
+    currency: varchar("currency", { length: 3 }).notNull().default("eur"),
+    /** The most the guest agreed to, in cents. */
+    amount: integer("amount").notNull(),
+    /** Kept by triggers from the attempts and refunds: being taken or paid, paid, given back. */
+    taken: integer("taken").notNull().default(0),
+    paid: integer("paid").notNull().default(0),
+    refunded: integer("refunded").notNull().default(0),
+    /**
+     * open: waits for the guest. secured: card on file. paid: money arrived.
+     * expired, cancelled: ended before it was paid (money that comes later
+     * goes back). released: the card was removed. skipped: the restaurant's
+     * account could not take payments, the reservation went through without.
+     */
+    status: varchar("status", { length: 16 }).$type<GuestPaymentStatus>().notNull().default("open"),
+    /** The table is held until then; Stripe is asked to end the payment. */
+    holdUntil: timestamp("hold_until", { withTimezone: true }),
+    /** From then on the table goes, whatever Stripe says. */
+    giveUpAt: timestamp("give_up_at", { withTimezone: true }),
+    overdueReportedAt: timestamp("overdue_reported_at", { withTimezone: true }),
+    /** Of the random key the booking form sent: only the same browser gets the payment again. */
+    browserKeyHash: varchar("browser_key_hash", { length: 64 }),
+    /** One customer per payment, made before the first intent: a lost intent is found through it. */
+    stripeCustomerId: varchar("stripe_customer_id", { length: 255 }),
+    stripePaymentMethodId: varchar("stripe_payment_method_id", { length: 255 }),
+    cardRemovedAt: timestamp("card_removed_at", { withTimezone: true }),
+    /** Somebody is removing the card at Stripe (lib/payments/lease.ts). */
+    leasedUntil: timestamp("leased_until", { withTimezone: true }),
+    /** A card on file: a fee can be collected until then. */
+    chargeableUntil: timestamp("chargeable_until", { withTimezone: true }),
+    /** A deposit: taken off the bill, and by whom. */
+    deductedAt: timestamp("deducted_at", { withTimezone: true }),
+    deductedBy: uuid("deducted_by").references(() => users.id, { onDelete: "set null" }),
+    /** Card saved or money arrived. */
+    settledAt: timestamp("settled_at", { withTimezone: true }),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("guest_payments_live_idx")
+      .on(t.subjectType, t.subjectId)
+      .where(sql`${t.status} IN ('open', 'secured', 'paid')`),
+    index("guest_payments_subject_idx").on(t.subjectType, t.subjectId),
+    index("guest_payments_restaurant_idx").on(t.restaurantId, t.createdAt),
+    index("guest_payments_account_idx").on(t.accountId, t.status),
+    index("guest_payments_guest_idx").on(t.guestId),
+    index("guest_payments_deducted_by_idx").on(t.deductedBy),
+    index("guest_payments_open_idx").on(t.holdUntil).where(sql`${t.status} = 'open'`),
+    check("guest_payments_kind", sql`${t.kind} IN ('card', 'deposit')`),
+    check(
+      "guest_payments_status",
+      sql`${t.status} IN ('open', 'secured', 'paid', 'expired', 'cancelled', 'released', 'skipped')`,
+    ),
+    check(
+      "guest_payments_taken",
+      sql`${t.amount} > 0 AND ${t.taken} BETWEEN 0 AND ${t.amount}`,
+    ),
+    check("guest_payments_refunded", sql`${t.refunded} BETWEEN 0 AND ${t.paid}`),
+  ],
+);
+
+/** What the guest accepted, word for word. Rows are only added. */
+export const paymentTerms = pgTable(
+  "payment_terms",
+  {
+    paymentId: uuid("payment_id")
+      .notNull()
+      .references(() => guestPayments.id, { onDelete: "cascade" }),
+    version: smallint("version").notNull().default(1),
+    terms: jsonb("terms").$type<AcceptedTerms>().notNull(),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ name: "payment_terms_pkey", columns: [t.paymentId, t.version] })],
+);
+
+/** A payout of a connected account to the restaurant's bank, as Stripe has it (0085). */
+export const paymentPayouts = pgTable(
+  "payment_payouts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => paymentAccounts.id, { onDelete: "cascade" }),
+    stripePayoutId: varchar("stripe_payout_id", { length: 255 }).notNull(),
+    amount: integer("amount").notNull(),
+    /** Stripe's: pending | in_transit | paid | failed | canceled */
+    status: varchar("status", { length: 16 }).notNull(),
+    arrivesOn: date("arrives_on").notNull(),
+    /** The payments in it know it. */
+    paymentsRead: boolean("payments_read").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    uniqueIndex("payment_payouts_stripe_idx").on(t.stripePayoutId),
+    index("payment_payouts_account_idx").on(t.accountId, t.arrivesOn),
+  ],
+);
+
+/** Every SetupIntent and PaymentIntent, written before Stripe is asked for it. */
+export const paymentAttempts = pgTable(
+  "payment_attempts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    paymentId: uuid("payment_id")
+      .notNull()
+      .references(() => guestPayments.id, { onDelete: "cascade" }),
+    /** setup: card on file. pay: the guest pays. collect: a fee from the card on file. */
+    purpose: varchar("purpose", { length: 16 }).$type<"setup" | "pay" | "collect">().notNull(),
+    amount: integer("amount").notNull().default(0),
+    /** Our share of it, in cents. */
+    fee: integer("fee").notNull().default(0),
+    /** What went back of our share, as Stripe counts it; unread: something changed since it was read. */
+    feeReturned: integer("fee_returned").notNull().default(0),
+    feeUnread: boolean("fee_unread").notNull().default(false),
+    /** What Stripe keeps of it; empty until it was read. */
+    stripeFee: integer("stripe_fee"),
+    /** The payout it went to the restaurant's bank with. */
+    payoutId: uuid("payout_id").references(() => paymentPayouts.id, { onDelete: "set null" }),
+    idempotencyKey: varchar("idempotency_key", { length: 64 }).notNull(),
+    stripeIntentId: varchar("stripe_intent_id", { length: 255 }),
+    /** creating: Stripe has not answered yet. failed: Stripe refused to make it. */
+    state: varchar("state", { length: 16 })
+      .$type<"creating" | "open" | "processing" | "succeeded" | "canceled" | "failed">()
+      .notNull()
+      .default("creating"),
+    errorCode: varchar("error_code", { length: 64 }),
+    /** Somebody is asking Stripe about it (lib/payments/lease.ts). */
+    leasedUntil: timestamp("leased_until", { withTimezone: true }),
+    /** A collection that waits for the guest is given up then. */
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    /** The guest was sent the link to finish it: once. */
+    guestAskedAt: timestamp("guest_asked_at", { withTimezone: true }),
+    /** A collection nobody wants any more, for good: it is ended, and what it brings in goes back. */
+    withdrawnAt: timestamp("withdrawn_at", { withTimezone: true }),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("payment_attempts_one_open_idx")
+      .on(t.paymentId)
+      .where(sql`${t.state} IN ('creating', 'open', 'processing')`),
+    uniqueIndex("payment_attempts_key_idx").on(t.idempotencyKey),
+    uniqueIndex("payment_attempts_intent_idx").on(t.stripeIntentId),
+    index("payment_attempts_payment_idx").on(t.paymentId),
+    index("payment_attempts_created_by_idx").on(t.createdBy),
+    index("payment_attempts_payout_idx").on(t.payoutId),
+    check("payment_attempts_purpose", sql`${t.purpose} IN ('setup', 'pay', 'collect')`),
+    check(
+      "payment_attempts_state",
+      sql`${t.state} IN ('creating', 'open', 'processing', 'succeeded', 'canceled', 'failed')`,
+    ),
+    check(
+      "payment_attempts_amount",
+      sql`${t.fee} BETWEEN 0 AND ${t.amount} AND (${t.purpose} = 'setup') = (${t.amount} = 0)`,
+    ),
+  ],
+);
+
+/** What went back of our share, entry by entry as Stripe has them (0085): for the monthly statement. */
+export const paymentFeeReturns = pgTable(
+  "payment_fee_returns",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    attemptId: uuid("attempt_id")
+      .notNull()
+      .references(() => paymentAttempts.id, { onDelete: "cascade" }),
+    stripeId: varchar("stripe_id", { length: 255 }).notNull(),
+    amount: integer("amount").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    uniqueIndex("payment_fee_returns_stripe_idx").on(t.stripeId),
+    index("payment_fee_returns_attempt_idx").on(t.attemptId),
+  ],
+);
+
+export const paymentRefunds = pgTable(
+  "payment_refunds",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    paymentId: uuid("payment_id")
+      .notNull()
+      .references(() => guestPayments.id, { onDelete: "cascade" }),
+    attemptId: uuid("attempt_id")
+      .notNull()
+      .references(() => paymentAttempts.id, { onDelete: "cascade" }),
+    amount: integer("amount").notNull(),
+    /** staff | cancelled | declined | late | corrected | stripe */
+    reason: varchar("reason", { length: 24 }).notNull(),
+    note: varchar("note", { length: 500 }),
+    idempotencyKey: varchar("idempotency_key", { length: 64 }).notNull(),
+    stripeRefundId: varchar("stripe_refund_id", { length: 255 }),
+    /** requested: not with Stripe yet. While a dispute is open it stays there, the bank decides first. */
+    state: varchar("state", { length: 16 })
+      .$type<"requested" | "pending" | "succeeded" | "failed" | "canceled">()
+      .notNull()
+      .default("requested"),
+    errorCode: varchar("error_code", { length: 64 }),
+    /** Somebody is sending it (lib/payments/lease.ts). */
+    leasedUntil: timestamp("leased_until", { withTimezone: true }),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("payment_refunds_key_idx").on(t.idempotencyKey),
+    uniqueIndex("payment_refunds_stripe_idx").on(t.stripeRefundId),
+    index("payment_refunds_payment_idx").on(t.paymentId),
+    index("payment_refunds_attempt_idx").on(t.attemptId),
+    index("payment_refunds_created_by_idx").on(t.createdBy),
+    check("payment_refunds_amount", sql`${t.amount} > 0`),
+    check("payment_refunds_state", sql`${t.state} IN ('requested', 'pending', 'succeeded', 'failed', 'canceled')`),
+  ],
+);
+
+export const paymentDisputes = pgTable(
+  "payment_disputes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    paymentId: uuid("payment_id")
+      .notNull()
+      .references(() => guestPayments.id, { onDelete: "cascade" }),
+    attemptId: uuid("attempt_id")
+      .notNull()
+      .references(() => paymentAttempts.id, { onDelete: "cascade" }),
+    stripeDisputeId: varchar("stripe_dispute_id", { length: 255 }).notNull(),
+    amount: integer("amount").notNull(),
+    reason: varchar("reason", { length: 64 }),
+    /** Stripe's status: needs_response, under_review, won, lost, warning_… */
+    state: varchar("state", { length: 32 }).notNull(),
+    /** Evidence has to be there until then. */
+    dueBy: timestamp("due_by", { withTimezone: true }),
+    /** Lost: the restaurant has our share of it back. */
+    feeSettled: boolean("fee_settled").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("payment_disputes_stripe_idx").on(t.stripeDisputeId),
+    index("payment_disputes_payment_idx").on(t.paymentId),
+    index("payment_disputes_attempt_idx").on(t.attemptId),
+  ],
+);
+
+/** What the daily comparison with Stripe found (lib/payments/compare.ts). */
+export const paymentDifferences = pgTable(
+  "payment_differences",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => paymentAccounts.id, { onDelete: "cascade" }),
+    /** The object at Stripe or here that differs. */
+    about: varchar("about", { length: 255 }).notNull(),
+    /** German, for the platform's billing page. */
+    detail: varchar("detail", { length: 500 }).notNull(),
+    firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull().defaultNow(),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("payment_differences_open_idx")
+      .on(t.accountId, t.about)
+      .where(sql`${t.resolvedAt} IS NULL`),
+  ],
+);
+
+/** What a restaurant is connected with (0090, lib/integrations/connections.ts). */
+export const connections = pgTable(
+  "connections",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    restaurantId: uuid("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    /** brevo | mailchimp | cleverreach | ga4 | matomo | meta */
+    kind: varchar("kind", { length: 16 }).notNull(),
+    /** The key the restaurant entered, sealed (lib/integrations/sealed.ts). */
+    secret: text("secret"),
+    settings: jsonb("settings").$type<Record<string, string>>().notNull().default({}),
+    lastSuccessAt: timestamp("last_success_at", { withTimezone: true }),
+    /** A German sentence for the page "Verbindungen". */
+    lastError: text("last_error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("connections_kind_idx").on(t.restaurantId, t.kind),
+    uniqueIndex("connections_newsletter_idx")
+      .on(t.restaurantId)
+      .where(sql`${t.kind} IN ('brevo', 'mailchimp', 'cleverreach')`),
+  ],
+);
+
+/** What is wanted for one address at the newsletter service, and whether it knows (0090, lib/integrations/newsletter.ts). */
+export const newsletterContacts = pgTable(
+  "newsletter_contacts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    connectionId: uuid("connection_id")
+      .notNull()
+      .references(() => connections.id, { onDelete: "cascade" }),
+    guestId: uuid("guest_id").references(() => guests.id, { onDelete: "set null" }),
+    email: varchar("email", { length: 255 }).notNull(),
+    firstName: varchar("first_name", { length: 100 }).notNull().default(""),
+    lastName: varchar("last_name", { length: 100 }).notNull().default(""),
+    wanted: varchar("wanted", { length: 8 }).$type<"on" | "off" | "erased">().notNull(),
+    status: varchar("status", { length: 8 }).$type<"pending" | "done" | "failed">().notNull().default("pending"),
+    /** The list the address was put on; the chosen list can change later. */
+    listId: varchar("list_id", { length: 64 }),
+    /** Goes up with every change of `wanted`: an answer to an older wish settles nothing. */
+    version: integer("version").notNull().default(1),
+    attempts: integer("attempts").notNull().default(0),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull().defaultNow(),
+    leasedUntil: timestamp("leased_until", { withTimezone: true }),
+    wantedAt: timestamp("wanted_at", { withTimezone: true }).notNull().defaultNow(),
+    lastError: text("last_error"),
+  },
+  (t) => [
+    uniqueIndex("newsletter_contacts_email_idx").on(t.connectionId, t.email),
+    index("newsletter_contacts_guest_idx").on(t.guestId),
+    index("newsletter_contacts_due_idx").on(t.nextAttemptAt).where(sql`${t.status} = 'pending'`),
+  ],
+);

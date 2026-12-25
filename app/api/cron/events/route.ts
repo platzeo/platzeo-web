@@ -9,7 +9,9 @@ import { drainGuestMail } from "@/lib/events/mail/guest-drain";
 import { drainPushOutbox } from "@/lib/events/push/drain";
 import { pruneEvents } from "@/lib/events/retention";
 import { runGuestRetention } from "@/lib/guests/retention";
+import { workOnPayments } from "@/lib/payments/work";
 import { pruneImports, resumeImports } from "@/lib/import/job";
+import { drainNewsletter } from "@/lib/integrations/newsletter";
 import { markNoShows } from "@/lib/no-shows";
 import { pruneIdempotencyKeys } from "@/lib/loyalty/idempotency";
 import { outdateChangeRequests } from "@/lib/guest-change";
@@ -36,9 +38,13 @@ import { drainWebhookOutbox, pruneWebhooks } from "@/lib/webhooks";
  *    (lib/events/mail/drain.ts).
  *  - `guestMail`: mails to guests (lib/events/mail/guest-drain.ts).
  *  - `guestTexts`: text messages to them (lib/sms/drain.ts).
+ *  - `newsletter`: sign-ups and withdrawals for the connected newsletter
+ *    services (lib/integrations/newsletter.ts).
  *  - `domains`: where the restaurants' own names point (lib/custom-domain).
  *  - `waitlist`: offers that ran out, and tables that became free for
  *    somebody who waits (lib/waitlist). First, so its mails leave at once.
+ *  - `payments`: what is left to ask of Stripe for guests' payments: holds
+ *    whose 15 minutes are over, refunds, cards to remove (lib/payments/work.ts).
  *  - An import whose process is gone goes on (lib/import/job.ts).
  *  - `noShows`: reservations nobody came for (lib/no-shows.ts).
  * All but the first run next to each other: a webhook receiver that is slow
@@ -76,16 +82,21 @@ async function push() {
   // The drains catch their own errors.
   const waitlist = await checkWaitlists();
   await attempt("change requests", () => outdateChangeRequests());
-  const [guestMail, guestTexts, webhooks, mail, domains, noShows] = await Promise.all([
+  const [guestMail, guestTexts, webhooks, mail, domains, newsletter, payments, noShows] = await Promise.all([
     drainGuestMail(),
     drainGuestTexts(),
     drainWebhookOutbox(),
     drainRestaurantMail({ summaries: true }),
     checkDueDomains(),
+    drainNewsletter(),
+    workOnPayments().catch((err: unknown) => {
+      console.error("[cron/events] could not work on payments:", err);
+      return null;
+    }),
     attempt("no-shows", () => markNoShows()),
     attempt("imports", () => resumeImports()),
   ]);
-  return { job: "push", ...report, webhooks, mail, guestMail, guestTexts, domains, waitlist, noShows };
+  return { job: "push", ...report, webhooks, mail, guestMail, guestTexts, domains, newsletter, waitlist, payments, noShows };
 }
 
 async function prune() {

@@ -17,6 +17,11 @@
  * date. A correction that takes away, and the expiry of a balance, are not
  * a use.
  *
+ * A guest who gets the newsletter keeps the row with name, address and
+ * consent, because the newsletter goes on (owner, 2026-12-25). Everything
+ * else goes like that of any other guest, the visits too. After they
+ * unsubscribed the next run takes the rest.
+ *
  * Kept, whatever their age:
  *  - guests linked to a guest account (/my): the account is the person's
  *    own and keeps their history together,
@@ -41,6 +46,7 @@ import { db } from "@/lib/db";
 import {
   eventSignups,
   events,
+  guestPayments,
   guests,
   loyaltyCards,
   loyaltyTransactions,
@@ -50,6 +56,7 @@ import {
 } from "@/lib/db/schema";
 import { dateStrInTz } from "@/lib/dates";
 import { recordEvent } from "@/lib/events";
+import { newsletterAskedAt } from "@/lib/integrations/newsletter";
 import {
   DELETED_GUEST_EMAIL,
   DELETED_GUEST_FIRST_NAME,
@@ -81,6 +88,24 @@ export function retentionCutoff(now: Date = new Date()): RetentionCutoff {
   return { at, day: dateStrInTz(at), now: new Date(now.getTime()) };
 }
 
+/** Gets the newsletter, or was sent to the service to confirm it. */
+const subscribed = sql<boolean>`(${guests.marketingConsent} OR ${newsletterAskedAt} IS NOT NULL)`;
+
+/** Does the row, or anything that belongs to it, say more than a subscription needs? */
+const holdsMore = sql`(
+  coalesce(${guests.phone}, '') <> '' OR coalesce(${guests.notes}, '') <> '' OR coalesce(${guests.allergies}, '') <> ''
+  OR ${guests.vip} OR ${guests.noShowCount} <> 0 OR ${guests.reviewAskedAt} IS NOT NULL
+  OR EXISTS (SELECT 1 FROM ${reservations} WHERE ${reservations.guestId} = ${guests.id})
+  OR EXISTS (SELECT 1 FROM ${resourceBookings} WHERE ${resourceBookings.guestId} = ${guests.id})
+  OR EXISTS (SELECT 1 FROM ${loyaltyCards} WHERE ${loyaltyCards.guestId} = ${guests.id})
+  OR EXISTS (SELECT 1 FROM ${guestPayments} WHERE ${guestPayments.guestId} = ${guests.id})
+  OR EXISTS (
+    SELECT 1 FROM ${eventSignups}
+    JOIN ${events} ON ${events.id} = ${eventSignups.eventId}
+    WHERE ${events.restaurantId} = ${guests.restaurantId} AND lower(${eventSignups.email}) = lower(${guests.email})
+  )
+)`;
+
 /**
  * True for a guest row whose last sign of life is before the cutoff and that
  * nothing keeps. Written against `guests`, for a WHERE clause.
@@ -90,6 +115,7 @@ export function pastRetention(cutoff: RetentionCutoff): SQL {
   return sql`(
     ${guests.createdAt} < ${at}
     AND ${guests.accountId} IS NULL
+    AND (NOT ${subscribed} OR ${holdsMore})
     AND ${guests.email} <> ${DELETED_GUEST_EMAIL}
     AND ${guests.email} <> ${WALKIN_GUEST_EMAIL}
     AND ${guests.email} NOT LIKE ${"%@walkin.platzeo.de"}
@@ -132,6 +158,8 @@ export function pastRetention(cutoff: RetentionCutoff): SQL {
 export type RetentionReport = AnonymisedCounts & {
   /** Guests anonymised in this run. */
   guests: number;
+  /** Guests who get the newsletter: only name, address and consent are left. */
+  subscribers: number;
   /** Restaurants those guests belonged to. */
   restaurants: number;
   /** Event signups blanked that belonged to no guest row. */
@@ -149,13 +177,15 @@ export type RetentionOptions = {
   maxPerRun?: number;
 };
 
+type RestaurantCounts = { guests: number; subscribers: number; signups: number };
+
 function countFor(
-  perRestaurant: Map<string, { guests: number; signups: number }>,
+  perRestaurant: Map<string, RestaurantCounts>,
   restaurantId: string,
-): { guests: number; signups: number } {
+): RestaurantCounts {
   let entry = perRestaurant.get(restaurantId);
   if (!entry) {
-    entry = { guests: 0, signups: 0 };
+    entry = { guests: 0, subscribers: 0, signups: 0 };
     perRestaurant.set(restaurantId, entry);
   }
   return entry;
@@ -177,7 +207,7 @@ async function anonymiseSignupsWithoutGuest(
   now: Date,
   batchSize: number,
   budget: number,
-  perRestaurant: Map<string, { guests: number; signups: number }>,
+  perRestaurant: Map<string, RestaurantCounts>,
 ): Promise<{ count: number; more: boolean }> {
   const at = sql`${cutoff.at.toISOString()}::timestamptz`;
   let count = 0;
@@ -246,8 +276,9 @@ export async function runGuestRetention(
 
   const totals: AnonymisedCounts = { ...NO_COUNTS };
   const restaurantIds = new Set<string>();
-  const perRestaurant = new Map<string, { guests: number; signups: number }>();
+  const perRestaurant = new Map<string, RestaurantCounts>();
   let anonymised = 0;
+  let trimmed = 0;
   let failed = 0;
   let looked = 0;
   let more = false;
@@ -283,18 +314,25 @@ export async function runGuestRetention(
               lastName: guests.lastName,
               email: guests.email,
               accountId: guests.accountId,
+              marketingConsent: guests.marketingConsent,
+              subscribed,
             })
             .from(guests)
             .where(and(eq(guests.id, id), due))
             .limit(1)
             .for("update");
           if (!guest) return null;
-          return { restaurantId: guest.restaurantId, counts: await anonymiseGuest(tx, guest, now) };
+          return {
+            restaurantId: guest.restaurantId,
+            subscribed: guest.subscribed,
+            counts: await anonymiseGuest(tx, guest, now, guest.subscribed),
+          };
         });
         if (!done) continue;
-        anonymised += 1;
+        if (done.subscribed) trimmed += 1;
+        else anonymised += 1;
         restaurantIds.add(done.restaurantId);
-        countFor(perRestaurant, done.restaurantId).guests += 1;
+        countFor(perRestaurant, done.restaurantId)[done.subscribed ? "subscribers" : "guests"] += 1;
         for (const key of Object.keys(totals) as (keyof AnonymisedCounts)[]) {
           totals[key] += done.counts[key];
         }
@@ -313,6 +351,7 @@ export async function runGuestRetention(
 
   const report: RetentionReport = {
     guests: anonymised,
+    subscribers: trimmed,
     restaurants: restaurantIds.size,
     signupsWithoutGuest: signups.count,
     ...totals,
@@ -328,7 +367,7 @@ export async function runGuestRetention(
       action: "guest.retention",
       restaurantId: null,
       organisationId: null,
-      summary: retentionSummary(anonymised, signups.count),
+      summary: retentionSummary(anonymised, signups.count, trimmed),
       meta: { ...report, retentionMonths: GUEST_RETENTION_MONTHS },
     },
   );
@@ -348,9 +387,10 @@ export async function runGuestRetention(
           action: "guest.retention",
           restaurantId,
           organisationId: orgOf.get(restaurantId) ?? null,
-          summary: retentionSummary(counts.guests, counts.signups),
+          summary: retentionSummary(counts.guests, counts.signups, counts.subscribers),
           meta: {
             guests: counts.guests,
+            subscribers: counts.subscribers,
             signupsWithoutGuest: counts.signups,
             cutoff: cutoff.day,
             retentionMonths: GUEST_RETENTION_MONTHS,
@@ -364,8 +404,8 @@ export async function runGuestRetention(
 }
 
 /** The line of the audit entry. Pure. */
-export function retentionSummary(guestCount: number, signupCount = 0): string {
-  if (guestCount === 0 && signupCount === 0) {
+export function retentionSummary(guestCount: number, signupCount = 0, subscriberCount = 0): string {
+  if (guestCount === 0 && signupCount === 0 && subscriberCount === 0) {
     return `Aufbewahrungsfrist geprüft: keine Gästedaten älter als ${GUEST_RETENTION_MONTHS} Monate`;
   }
   const n = (value: number) => new Intl.NumberFormat("de-DE").format(value);
@@ -374,5 +414,11 @@ export function retentionSummary(guestCount: number, signupCount = 0): string {
   if (signupCount > 0) {
     parts.push(signupCount === 1 ? "1 Anmeldung zu einer Veranstaltung" : `${n(signupCount)} Anmeldungen zu Veranstaltungen`);
   }
-  return `${parts.join(" und ")} nach ${GUEST_RETENTION_MONTHS} Monaten ohne Besuch anonymisiert`;
+  const lines: string[] = [];
+  if (parts.length > 0) lines.push(`${parts.join(" und ")} nach ${GUEST_RETENTION_MONTHS} Monaten ohne Besuch anonymisiert`);
+  if (subscriberCount > 0) {
+    const who = subscriberCount === 1 ? "1 Gast" : `${n(subscriberCount)} Gäste`;
+    lines.push(`${who} mit Newsletter nach ${GUEST_RETENTION_MONTHS} Monaten ohne Besuch auf Name, E-Mail-Adresse und Einwilligung gekürzt`);
+  }
+  return lines.join(", ");
 }

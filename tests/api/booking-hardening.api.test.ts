@@ -6,6 +6,7 @@ import { and, eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { addDaysStr, dayOfWeekStr, todayStr, zonedDateTime } from "@/lib/dates";
 import { apiKeyRequest, login } from "../helpers/auth";
+import { connectNewsletter } from "../helpers/connections";
 import { db, resetDb, schema } from "../helpers/db";
 import { uniqueEmail, uniqueId } from "../helpers/env";
 import {
@@ -90,6 +91,7 @@ describe("what a booking gives away and what it changes", () => {
   let home: BookableRestaurant;
   beforeAll(async () => {
     home = await createBookableRestaurant({ newsletterEnabled: true });
+    await connectNewsletter(home.restaurant.id);
   });
 
   it("answers with what the confirmation screen needs and nothing internal", async () => {
@@ -697,7 +699,7 @@ describe("verification and self-service links", () => {
     const token = tokenOf(toTestUrl(mailLink(mail, "/manage?token=")));
     const res = await request(`/api/booking/${restaurant.slug}/manage`, { json: { token, action: "cancel" } });
     expect(res.status, res.body).toBe(200);
-    expect(res.json()).toEqual({ status: "cancelled", reservation: { id: expect.any(String), status: "cancelled" } });
+    expect(res.json()).toEqual({ status: "cancelled", reservation: { id: expect.any(String), status: "cancelled" }, payment: null });
     const cancelMail = await waitForMail({ to: body.email, subject: "Reservierung storniert" });
     // G-14: "18:00 Uhr", not "18:00:00 Uhr".
     expect(cancelMail.html).toContain("18:00 Uhr");

@@ -14,7 +14,7 @@
  */
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { auditLog, eventSignups, events, guestMailOutbox, guests, loyaltyCards, loyaltyTransactions, reservationSeries, resourceBookings } from "@/lib/db/schema";
+import { auditLog, eventSignups, events, guestMailOutbox, guestPayments, guests, loyaltyCards, loyaltyTransactions, newsletterContacts, reservationSeries, resourceBookings } from "@/lib/db/schema";
 import { recordEvent, shortGuestName } from "@/lib/events";
 import { displayEmail, isPlaceholderEmail, isSharedGuestEmail } from "@/lib/guest-placeholder";
 import { foldName, phoneKey } from "@/lib/import/values";
@@ -154,6 +154,8 @@ export async function mergeGuests(ctx: RestaurantContext, keptId: string, otherI
       .where(and(eq(resourceBookings.guestId, other.id), eq(resourceBookings.restaurantId, restaurantId)));
 
     await tx.update(reservationSeries).set({ guestId: kept.id, updatedAt: now }).where(eq(reservationSeries.guestId, other.id));
+    // What the guest has paid stays with their reservations.
+    await tx.update(guestPayments).set({ guestId: kept.id }).where(eq(guestPayments.guestId, other.id));
 
     // One card per programme: a second one hands its balance over.
     const cards = await tx
@@ -219,6 +221,7 @@ export async function mergeGuests(ctx: RestaurantContext, keptId: string, otherI
     await waiting("guestId", other.id, kept.id);
     if (!isPlaceholderEmail(other.email) && address !== other.email) await waiting("email", other.email, address);
 
+    await tx.update(newsletterContacts).set({ guestId: kept.id }).where(eq(newsletterContacts.guestId, other.id));
     await tx.delete(guests).where(eq(guests.id, other.id));
     const [row] = await tx
       .update(guests)

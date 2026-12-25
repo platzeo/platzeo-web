@@ -12,6 +12,7 @@ import Link from "next/link";
  *   *italic*         inline italic
  *   `code`           inline code
  *   [text](url)      links (absolute or /-relative only)
+ *   ![text](/path)   a picture of this site, on a line of its own
  *   blank line       paragraph break
  *
  * All output is React — no dangerouslySetInnerHTML, so any user text is
@@ -22,9 +23,10 @@ type Block =
   | { kind: "h"; level: 1 | 2 | 3; text: string }
   | { kind: "p"; text: string }
   | { kind: "ul"; items: string[] }
-  | { kind: "ol"; items: string[] }
+  | { kind: "ol"; start: number; items: string[] }
   | { kind: "quote"; text: string }
-  | { kind: "code"; text: string };
+  | { kind: "code"; text: string }
+  | { kind: "image"; src: string; alt: string };
 
 function parseBlocks(src: string): Block[] {
   const lines = src.replace(/\r\n/g, "\n").split("\n");
@@ -50,6 +52,13 @@ function parseBlocks(src: string): Block[] {
       }
       if (i < lines.length) i++; // skip closing fence
       blocks.push({ kind: "code", text: buf.join("\n") });
+      continue;
+    }
+
+    const image = /^!\[([^\]]*)\]\((\/[^/\s)][^\s)]*)\)$/.exec(line.trim());
+    if (image) {
+      blocks.push({ kind: "image", alt: image[1], src: image[2] });
+      i++;
       continue;
     }
 
@@ -91,11 +100,13 @@ function parseBlocks(src: string): Block[] {
     // Numbered list
     if (/^\d+\.\s+/.test(line)) {
       const items: string[] = [];
+      // A list goes on after a picture with the number that is written there.
+      const start = parseInt(line, 10);
       while (i < lines.length && /^\d+\.\s+/.test(lines[i])) {
         items.push(lines[i].replace(/^\d+\.\s+/, ""));
         i++;
       }
-      blocks.push({ kind: "ol", items });
+      blocks.push({ kind: "ol", start, items });
       continue;
     }
 
@@ -229,7 +240,7 @@ export function DocContent({ source, title }: { source: string; title?: string }
             );
           case "ol":
             return (
-              <ol key={i} className="list-decimal space-y-1.5 pl-6">
+              <ol key={i} start={b.start} className="list-decimal space-y-1.5 pl-6">
                 {b.items.map((it, j) => (
                   <li key={j}>{renderInline(it)}</li>
                 ))}
@@ -240,6 +251,11 @@ export function DocContent({ source, title }: { source: string; title?: string }
               <blockquote key={i} className="pl-5 font-medium text-[var(--color-on-surface)]">
                 {renderInline(b.text)}
               </blockquote>
+            );
+          case "image":
+            return (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img key={i} src={b.src} alt={b.alt} loading="lazy" className="h-auto w-full max-w-sm rounded-md border border-[var(--color-outline-variant)]" />
             );
           case "code":
             return (

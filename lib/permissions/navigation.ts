@@ -15,6 +15,9 @@ export type NavEntry = {
   anyOf: readonly Permission[];
 };
 
+/** Only in the menu once the organisation has a Stripe account (components/admin/sidebar.tsx). */
+export const PAYMENTS_PAGE = "/admin/payments";
+
 export const ADMIN_NAV: readonly NavEntry[] = [
   { href: "/admin/dashboard", label: "Dashboard", anyOf: ["reservations.read"] },
   { href: "/admin/calendar", label: "Kalender", anyOf: ["reservations.read"] },
@@ -28,6 +31,7 @@ export const ADMIN_NAV: readonly NavEntry[] = [
   { href: "/admin/loyalty", label: "Treueprogramm", anyOf: ["loyalty.read"] },
   { href: "/admin/staff-app", label: "Staff App", anyOf: ["devices.read"] },
   { href: "/admin/billing", label: "Abrechnung", anyOf: ["billing.read"] },
+  { href: PAYMENTS_PAGE, label: "Zahlungen", anyOf: ["payments.read"] },
   { href: "/admin/activity", label: "Aktivität", anyOf: ["audit.read"] },
   // Always there: "Mein Konto" lives on this page. Its other tabs are gated
   // one by one (ADMIN_SETTINGS_TABS).

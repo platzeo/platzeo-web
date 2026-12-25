@@ -1,0 +1,144 @@
+/**
+ * What the mails about payments to a restaurant's owner say, read when they
+ * are sent (lib/events/mail/drain.ts), and which are due in the morning.
+ */
+import { and, asc, eq, gt, inArray, isNull, lte, notExists, sql, type SQL } from "drizzle-orm";
+import { db } from "@/lib/db";
+import { guestPayments, guests, paymentAttempts, paymentDisputes, paymentRefunds, reservations, restaurantMailOutbox } from "@/lib/db/schema";
+import { dateStrInTz, minuteOfDayInTz } from "@/lib/dates";
+import { disputeNotice, feeDueNotice, refundFailedNotice } from "@/lib/email/payment-notices";
+import type { NoticeMail } from "@/lib/email/restaurant-notices";
+import { reservationStart } from "@/lib/manage-links";
+import { paymentsConfigured } from "./config";
+import { formatMoment } from "./guarantee";
+import { OPEN_DISPUTES, stillOwed, termsOf } from "./store";
+
+type Built = { mail: NoticeMail; day?: string } | { skip: string };
+type Reservation = typeof reservations.$inferSelect;
+
+/** "Müller, 8 Personen, Fr., 8.1., 19:00 Uhr" */
+export function aboutReservation(r: Pick<Reservation, "date" | "time" | "partySize">, lastName: string | null | undefined): string {
+  const party = r.partySize === 1 ? "1 Person" : `${r.partySize} Personen`;
+  return [lastName?.trim(), party, formatMoment(reservationStart(r), "de")].filter(Boolean).join(", ");
+}
+
+export async function buildDisputeMail(
+  disputeId: string,
+  restaurant: { id: string; name: string },
+  linkTo: (target: Record<string, string>) => string,
+): Promise<Built> {
+  const [row] = await db
+    .select({ dispute: paymentDisputes, reservation: reservations, lastName: guests.lastName })
+    .from(paymentDisputes)
+    .innerJoin(guestPayments, eq(guestPayments.id, paymentDisputes.paymentId))
+    .innerJoin(reservations, eq(reservations.id, guestPayments.subjectId))
+    .leftJoin(guests, eq(guests.id, reservations.guestId))
+    .where(and(eq(paymentDisputes.id, disputeId), eq(guestPayments.restaurantId, restaurant.id)));
+  if (!row) return { skip: "gone" };
+  if (!OPEN_DISPUTES.includes(row.dispute.state)) return { skip: "outdated" };
+  const accepted = await termsOf(db, row.dispute.paymentId);
+  return {
+    mail: disputeNotice({
+      restaurant: restaurant.name,
+      cents: row.dispute.amount,
+      inquiry: row.dispute.state.startsWith("warning_"),
+      about: aboutReservation(row.reservation, row.lastName),
+      terms: accepted && { text: accepted.terms.text, acceptedAt: accepted.acceptedAt },
+      dueBy: row.dispute.dueBy,
+      adminUrl: linkTo({ reservation: row.reservation.id }),
+    }),
+  };
+}
+
+export async function buildRefundFailedMail(
+  refundId: string,
+  restaurant: { id: string; name: string },
+  linkTo: (target: Record<string, string>) => string,
+): Promise<Built> {
+  const [row] = await db
+    .select({ refund: paymentRefunds, reservation: reservations, lastName: guests.lastName })
+    .from(paymentRefunds)
+    .innerJoin(guestPayments, eq(guestPayments.id, paymentRefunds.paymentId))
+    .innerJoin(reservations, eq(reservations.id, guestPayments.subjectId))
+    .leftJoin(guests, eq(guests.id, reservations.guestId))
+    .where(and(eq(paymentRefunds.id, refundId), eq(guestPayments.restaurantId, restaurant.id)));
+  if (!row) return { skip: "gone" };
+  const all = await db.select().from(paymentRefunds).where(eq(paymentRefunds.attemptId, row.refund.attemptId));
+  if (!stillOwed(row.refund, all)) return { skip: "outdated" };
+  return {
+    mail: refundFailedNotice({
+      restaurant: restaurant.name,
+      cents: row.refund.amount,
+      about: aboutReservation(row.reservation, row.lastName),
+      emptyBalance: row.refund.errorCode === "balance_insufficient" || row.refund.errorCode === "insufficient_funds",
+      adminUrl: linkTo({ reservation: row.reservation.id }),
+    }),
+  };
+}
+
+/** Missed or cancelled too late, begun, with a card nobody has charged yet, and time left to do it. */
+const feeStillPossible = (now: Date): SQL | undefined =>
+  and(
+    eq(guestPayments.kind, "card"),
+    eq(guestPayments.status, "secured"),
+    isNull(guestPayments.endedAt),
+    isNull(guestPayments.cardRemovedAt),
+    gt(guestPayments.chargeableUntil, now),
+    // The visit has begun: 24 hours before the end of the time to collect.
+    lte(guestPayments.chargeableUntil, new Date(now.getTime() + 24 * 3_600_000)),
+    inArray(reservations.status, ["no_show", "cancelled"]),
+    notExists(
+      db
+        .select({ id: paymentAttempts.id })
+        .from(paymentAttempts)
+        .where(and(eq(paymentAttempts.paymentId, guestPayments.id), eq(paymentAttempts.purpose, "collect"))),
+    ),
+  );
+
+export async function buildFeeDueMail(
+  restaurant: { id: string; name: string },
+  linkTo: (target: Record<string, string>) => string,
+  now: Date,
+): Promise<Built> {
+  const rows = await db
+    .select({ payment: guestPayments, reservation: reservations, lastName: guests.lastName })
+    .from(guestPayments)
+    .innerJoin(reservations, eq(reservations.id, guestPayments.subjectId))
+    .leftJoin(guests, eq(guests.id, reservations.guestId))
+    .where(and(eq(guestPayments.restaurantId, restaurant.id), feeStillPossible(now)))
+    .orderBy(asc(guestPayments.chargeableUntil));
+  if (rows.length === 0) return { skip: "outdated" };
+  const [first] = rows;
+  return {
+    mail: feeDueNotice({
+      restaurant: restaurant.name,
+      rows: rows.map((r) => ({
+        about: aboutReservation(r.reservation, r.lastName),
+        most: r.payment.amount - r.payment.taken,
+        until: r.payment.chargeableUntil!,
+      })),
+      adminUrl: linkTo(rows.length === 1 ? { reservation: first.reservation.id } : { date: first.reservation.date }),
+    }),
+  };
+}
+
+/** Between these times of day, once per restaurant and day (the cron). */
+const FROM_MINUTE = 8 * 60;
+const UNTIL_MINUTE = 12 * 60;
+
+export async function queueFeeDueMails(now: Date = new Date()): Promise<number> {
+  const minute = minuteOfDayInTz(now);
+  if (!paymentsConfigured() || minute < FROM_MINUTE || minute >= UNTIL_MINUTE) return 0;
+  const due = await db
+    .selectDistinct({ restaurantId: guestPayments.restaurantId })
+    .from(guestPayments)
+    .innerJoin(reservations, eq(reservations.id, guestPayments.subjectId))
+    .where(and(sql`${guestPayments.restaurantId} IS NOT NULL`, feeStillPossible(now)));
+  if (due.length === 0) return 0;
+  const queued = await db
+    .insert(restaurantMailOutbox)
+    .values(due.map((d) => ({ restaurantId: d.restaurantId!, kind: "payment.fee_due", dedupeKey: `payment.fee_due:${dateStrInTz(now)}`, payload: {} })))
+    .onConflictDoNothing({ target: [restaurantMailOutbox.restaurantId, restaurantMailOutbox.dedupeKey] })
+    .returning({ id: restaurantMailOutbox.id });
+  return queued.length;
+}

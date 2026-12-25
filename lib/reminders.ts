@@ -287,9 +287,10 @@ export async function queueReminders(now: Date = new Date()): Promise<number> {
 // ─── Job 3: requests nobody answered ────────────────────────────────
 
 export async function nudgeUnansweredRequests(now: Date = new Date()): Promise<number> {
-  // Pending for two reasons: the restaurant has not answered, or the guest
-  // has not confirmed the e-mail address. Only the first is chased here; the
-  // second has its own mail and its own deadline (job 1).
+  // Pending for three reasons: the restaurant has not answered, the guest
+  // has not confirmed the e-mail address, or has not paid. Only the first is
+  // chased here; the second has its own mail and its own deadline (job 1),
+  // the third ends within the hour (lib/payments/work.ts).
   const unverified = await db
     .select({ id: bookingVerifications.reservationId })
     .from(bookingVerifications)
@@ -299,8 +300,13 @@ export async function nudgeUnansweredRequests(now: Date = new Date()): Promise<n
   const due = await findDue(
     "pending",
     now,
-    // A table offered to the waitlist waits for the guest (lib/waitlist).
-    (r) => !r.offeredUntil && !waitingForGuest.has(r.id) && r.createdAt.getTime() <= now.getTime() - REQUEST_NUDGE_MIN_AGE_HOURS * HOUR,
+    // A table offered to the waitlist waits for the guest (lib/waitlist), and
+    // so does one whose guest is still paying.
+    (r) =>
+      !r.offeredUntil &&
+      r.waitingFor !== "payment" &&
+      !waitingForGuest.has(r.id) &&
+      r.createdAt.getTime() <= now.getTime() - REQUEST_NUDGE_MIN_AGE_HOURS * HOUR,
   );
   let nudged = 0;
   await claimDue(due, now, async (tx, { reservation, email }) => {

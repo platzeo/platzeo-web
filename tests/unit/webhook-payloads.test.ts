@@ -76,6 +76,9 @@ const cardRow = {
 };
 
 const NEVER_SENT = [
+  "STRIPE-CUSTOMER",
+  "STRIPE-CARD",
+  "BROWSER-KEY",
   "QR-TOKEN-SECRET",
   "APPLE-SERIAL",
   "GOOGLE-OBJECT",
@@ -105,6 +108,10 @@ function rawFor(event: WebhookEvent): Record<string, unknown> {
       entry: { ...guestRow, date: "2026-04-20", timeFrom: "19:00:00", timeTo: "20:00:00", partySize: 2, status: "waiting" },
       ...(offered ? { reservation: reservationRow } : {}),
     };
+  }
+  if (event.startsWith("payment.")) {
+    const internal = { stripeCustomerId: "STRIPE-CUSTOMER", stripePaymentMethodId: "STRIPE-CARD", browserKeyHash: "BROWSER-KEY" };
+    return { payment: { id: "pay-1", kind: "card", status: "paid", subjectType: "reservation", subjectId: "res-1", amount: 4000, paid: 4000, refunded: 0, currency: "eur", ...internal }, amount: 4000, guest: guestRow };
   }
   return { card: cardRow, delta: 1, reward: { id: "rw-1", title: "Kaffee", kind: "threshold", internal: "x" } };
 }
@@ -139,6 +146,9 @@ describe("payloads", () => {
         expect(Object.keys(data.booking), event).toEqual(Object.keys(WEBHOOK_FIELDS.booking));
         expect(Object.keys(data.resource), event).toEqual(Object.keys(WEBHOOK_FIELDS.resource));
         expect("cancelledBy" in data, event).toBe(event === "resource_booking.cancelled");
+      } else if (event.startsWith("payment.")) {
+        expect(Object.keys(data.payment), event).toEqual(Object.keys(WEBHOOK_FIELDS.payment));
+        expect(Object.keys(data), event).toEqual(["payment", "amount", "guest"]);
       } else {
         expect(Object.keys(data.card), event).toEqual(Object.keys(WEBHOOK_FIELDS.card));
         expect("delta" in data, event).toBe(event !== "loyalty.card.created");

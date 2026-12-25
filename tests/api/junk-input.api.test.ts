@@ -345,7 +345,7 @@ describe("a NUL character in a JSON body, on every route (VG-06)", () => {
     const wrong: string[] = [];
     for (const { method, path } of routes) {
       // The payment provider's events are judged by their signature first.
-      if (path === "/api/billing/webhook") continue;
+      if (path === "/api/billing/webhook" || path === "/api/payments/webhook") continue;
       for (const jar of [undefined, ownerJar]) {
         const res = await request(path, { method, json, jar });
         const answer = res.status === 400 ? (JSON.parse(res.body) as { code?: string; error?: string }) : {};

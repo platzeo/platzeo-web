@@ -56,9 +56,10 @@ import {
 import { sendMail } from "@/lib/email/transport";
 import { reportError } from "@/lib/error-report";
 import { isDeletedGuestEmail, isPlaceholderEmail } from "@/lib/guest-placeholder";
+import { buildDisputeMail, buildFeeDueMail, buildRefundFailedMail, queueFeeDueMails } from "@/lib/payments/owner-mails";
 import type { SeriesOutcome } from "@/lib/series/make";
-import { wantsMail, type RestaurantMailKind } from "./kinds";
-import { loadNotificationSettings, resolveRecipients } from "./settings";
+import { goesToOwner, wantsMail, type RestaurantMailKind } from "./kinds";
+import { loadNotificationSettings, resolveOwners, resolveRecipients } from "./settings";
 
 /** A mail that could not be sent within this time is given up. */
 export const MAIL_MAX_AGE_MS = 24 * 60 * 60_000;
@@ -345,6 +346,8 @@ async function buildSummary(row: OutboxRow, restaurant: NoticeRestaurant, now: D
         eq(reservations.restaurantId, row.restaurantId),
         eq(reservations.date, date),
         inArray(reservations.status, ["pending", "confirmed", "seated"]),
+        // A guest who is still paying has no reservation yet.
+        sql`${reservations.waitingFor} IS DISTINCT FROM 'payment'`,
       ),
     )
     .orderBy(asc(reservations.time), asc(reservations.createdAt));
@@ -370,6 +373,20 @@ async function buildSummary(row: OutboxRow, restaurant: NoticeRestaurant, now: D
   };
 }
 
+async function buildPayment(row: OutboxRow, restaurant: NoticeRestaurant, now: Date): Promise<Built> {
+  const about = { id: row.restaurantId, name: restaurant.name };
+  const linkTo = (target: Record<string, string>) => adminOpenUrl(row.restaurantId, target);
+  const built =
+    row.kind === "payment.fee_due"
+      ? await buildFeeDueMail(about, linkTo, now)
+      : !row.entityId
+        ? { skip: "gone" }
+        : row.kind === "payment.refund_failed"
+          ? await buildRefundFailedMail(row.entityId, about, linkTo)
+          : await buildDisputeMail(row.entityId, about, linkTo);
+  return "skip" in built ? built : { mail: built.mail, replyTo: null };
+}
+
 function build(row: OutboxRow, restaurant: NoticeRestaurant, now: Date): Promise<Built> {
   switch (row.kind as RestaurantMailKind) {
     case "reservation.request":
@@ -390,6 +407,10 @@ function build(row: OutboxRow, restaurant: NoticeRestaurant, now: Date): Promise
       return buildActivityBooking(row, restaurant);
     case "summary.daily":
       return buildSummary(row, restaurant, now);
+    case "payment.dispute":
+    case "payment.refund_failed":
+    case "payment.fee_due":
+      return buildPayment(row, restaurant, now);
     default:
       return Promise.resolve({ skip: "unknown_kind" });
   }
@@ -495,7 +516,9 @@ async function sendRow(row: OutboxRow, send: MailSender, now: Date, report: Mail
     row.kind === "reservation.request" && (row.payload as { reminder?: unknown } | null)?.reminder === true;
   if (!unansweredNudge && !wantsMail(row.kind as RestaurantMailKind, settings)) return skip("setting");
 
-  const recipients = await resolveRecipients(row.restaurantId, settings, restaurant.email);
+  const recipients = goesToOwner(row.kind)
+    ? await resolveOwners(row.restaurantId)
+    : await resolveRecipients(row.restaurantId, settings, restaurant.email);
   if (recipients.addresses.length === 0) return skip("no_recipient");
 
   const built = await build(
@@ -572,6 +595,11 @@ export async function drainRestaurantMail(
         report.summariesQueued = await queueDailySummaries(options.now ?? new Date());
       } catch (err) {
         console.error("[mail] could not queue the daily summaries:", err);
+      }
+      try {
+        await queueFeeDueMails(options.now ?? new Date());
+      } catch (err) {
+        console.error("[mail] could not queue the mails about fees:", err);
       }
     }
     for (let round = 0; round < 25; round++) {

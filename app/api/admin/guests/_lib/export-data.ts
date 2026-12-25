@@ -25,6 +25,8 @@ import {
   tables,
 } from "@/lib/db/schema";
 import { isSharedGuestEmail } from "@/lib/guest-placeholder";
+import { newsletterAskedAt, newsletterAskedKind } from "@/lib/integrations/newsletter";
+import { SERVICE_LABELS, isServiceKind } from "@/lib/integrations/services";
 import { signupsOfGuest } from "@/lib/guests/signups";
 import type { GuestExport } from "./export-format";
 
@@ -49,6 +51,11 @@ export async function loadGuestExport(restaurantId: string, guestId: string): Pr
     .where(and(eq(guests.id, guestId), eq(guests.restaurantId, restaurantId)))
     .limit(1);
   if (!guest || isSharedGuestEmail(guest.email)) return null;
+
+  const [asked] = await db
+    .select({ at: newsletterAskedAt, kind: newsletterAskedKind })
+    .from(guests)
+    .where(eq(guests.id, guest.id));
 
   const [restaurant] = await db
     .select({ name: restaurants.name })
@@ -114,6 +121,7 @@ export async function loadGuestExport(restaurantId: string, guestId: string): Pr
       marketingConsent: guest.marketingConsent,
       marketingConsentAt: guest.marketingConsentAt,
       marketingConsentText: guest.marketingConsentText,
+      newsletterAsked: asked?.at && isServiceKind(asked.kind) ? { at: asked.at, service: SERVICE_LABELS[asked.kind] } : null,
       noShowCount: guest.noShowCount,
       hasAccount: guest.accountId !== null,
       createdAt: guest.createdAt,

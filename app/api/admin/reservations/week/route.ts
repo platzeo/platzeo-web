@@ -1,5 +1,6 @@
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
+import { withPayments } from "@/lib/payments/summary";
 import { reservations, guests, tables as tablesSchema, shifts } from "@/lib/db/schema";
 import { eq, and, gte, lte } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
@@ -74,5 +75,5 @@ export async function GET(request: NextRequest) {
     };
   });
 
-  return Response.json({ reservations: result, shifts: shiftRows });
+  return Response.json({ reservations: await withPayments(result), shifts: shiftRows });
 }

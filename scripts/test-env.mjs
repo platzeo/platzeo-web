@@ -60,6 +60,10 @@ export const MAILPIT_SMTP_PORT = 1025;
 // The helpdesk (Zammad): tests/helpers/fake-zammad.ts listens here when a
 // test starts it; otherwise calls to it fail at once, which the app handles.
 export const FAKE_ZAMMAD_PORT = 3291 + 10 * TEST_SLOT;
+// Stripe for guest payments: tests/helpers/fake-stripe-connect.ts listens here
+// when a test starts it; otherwise nobody answers.
+export const FAKE_STRIPE_PORT = 3293 + 10 * TEST_SLOT;
+export const TEST_CONNECT_WEBHOOK_SECRET = "whsec_test_only_connect";
 export const FAKE_ZAMMAD_TOKEN = "test-only-zammad-token";
 
 // Error reports: tests/helpers/fake-glitchtip.ts listens here when a test
@@ -71,11 +75,15 @@ export const FAKE_GLITCHTIP_PORT = 3292 + 10 * TEST_SLOT;
 // check learns nothing and changes nothing.
 export const FAKE_DNS_PORT = 3293 + 10 * TEST_SLOT;
 
+// Brevo, Mailchimp and CleverReach: tests/helpers/fake-newsletter.ts listens
+// here when a test starts it; otherwise a call fails at once and is repeated.
+export const FAKE_NEWSLETTER_PORT = 3294 + 10 * TEST_SLOT;
+
 export const CERTIFICATE_SECRET = "test-only-certificate-secret";
 
 // Text messages: tests/helpers/fake-seven.ts listens here when a test starts
 // it; otherwise a text fails at once and waits, which holds up no mail.
-export const FAKE_SEVEN_PORT = 3294 + 10 * TEST_SLOT;
+export const FAKE_SEVEN_PORT = 3295 + 10 * TEST_SLOT;
 export const FAKE_SEVEN_SIGNING_KEY = "test-only-seven-signing-key";
 
 /** Every address the tests create ends in this domain, so the shared Mailpit
@@ -126,6 +134,12 @@ const FIXED_ENV = {
   STRIPE_SECRET_KEY: "",
   STRIPE_PUBLISHABLE_KEY: "",
   STRIPE_WEBHOOK_SECRET: "",
+  // Guest payments are on, against the stand-in on this machine. No key of
+  // Stripe looks like these.
+  STRIPE_CONNECT_SECRET_KEY: "sk_test_fake",
+  STRIPE_CONNECT_PUBLISHABLE_KEY: "pk_test_fake",
+  STRIPE_CONNECT_WEBHOOK_SECRET: TEST_CONNECT_WEBHOOK_SECRET,
+  STRIPE_CONNECT_API_URL: `http://127.0.0.1:${FAKE_STRIPE_PORT}`,
   STRIPE_PRICE_STARTER: "",
   STRIPE_PRICE_PRO: "",
   STRIPE_PRICE_KETTE: "",
@@ -197,6 +211,9 @@ const FIXED_ENV = {
   SEVEN_SENDERS_AT: "",
   SEVEN_API_URL: `http://127.0.0.1:${FAKE_SEVEN_PORT}`,
   ERROR_REPORT_DSN: `http://test-only-key@127.0.0.1:${FAKE_GLITCHTIP_PORT}/7`,
+  BREVO_API_URL: `http://127.0.0.1:${FAKE_NEWSLETTER_PORT}/brevo`,
+  MAILCHIMP_API_URL: `http://127.0.0.1:${FAKE_NEWSLETTER_PORT}/mailchimp`,
+  CLEVERREACH_API_URL: `http://127.0.0.1:${FAKE_NEWSLETTER_PORT}/cleverreach`,
   RESTAURANT_TIMEZONE: "",
   // 25 seconds in production, too long to wait for in a test.
   STREAM_HEARTBEAT_MS: "1000",

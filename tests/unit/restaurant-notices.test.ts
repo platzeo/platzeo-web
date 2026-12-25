@@ -89,6 +89,9 @@ describe("which setting switches which mail", () => {
       "series.gaps",
       "event.signup",
       "resource.booking",
+      "payment.dispute",
+      "payment.refund_failed",
+      "payment.fee_due",
     ]);
   });
 });

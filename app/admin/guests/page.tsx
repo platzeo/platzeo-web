@@ -193,15 +193,57 @@ function SectionHeading({ children, id }: { children: React.ReactNode; id?: stri
 
 /**
  * The guest ticked the newsletter box at an online booking but is not
- * subscribed: the address is not confirmed (V2A-301). Staff can ask at the
- * visit.
+ * subscribed in our record (V2A-301): the newsletter service asks them to
+ * confirm, and only it knows the answer.
  */
-function NewsletterWish({ at }: { at: string | null }) {
+function NewsletterWish({ at, onWithdraw }: { at: string | null; onWithdraw?: () => Promise<void> }) {
   if (!at) return null;
   return (
-    <p className="flex items-start gap-2 text-sm text-[var(--color-on-surface-variant)]">
+    <div className="flex items-start gap-2 text-sm text-[var(--color-on-surface-variant)]">
       <Mail className="w-4 h-4 mt-0.5 flex-shrink-0" aria-hidden />
-      <span>Newsletter bei der Buchung am {dayOf(at)} gewünscht, Adresse nicht bestätigt</span>
+      <div className="min-w-0">
+        <p>Newsletter bei der Buchung am {dayOf(at)} gewünscht</p>
+        {onWithdraw && <Unsubscribe onWithdraw={onWithdraw} />}
+      </div>
+    </div>
+  );
+}
+
+/** "Abbestellen" on the guest's word, after a second click. */
+function Unsubscribe({ onWithdraw }: { onWithdraw: () => Promise<void> }) {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const linkButton =
+    "inline-flex min-h-11 pointer-fine:min-h-0 items-center text-xs font-medium underline underline-offset-2 disabled:opacity-60";
+  if (!asking) {
+    return (
+      <button type="button" className={cn(linkButton, "text-[var(--color-on-surface-variant)]")} onClick={() => setAsking(true)}>
+        Abbestellen
+      </button>
+    );
+  }
+  return (
+    <p className="flex flex-wrap items-center gap-x-3 text-xs text-[var(--color-on-surface-variant)]">
+      <span>Newsletter für diesen Gast abbestellen?</span>
+      <button
+        type="button"
+        className={cn(linkButton, "text-[var(--color-error)]")}
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          try {
+            await onWithdraw();
+          } finally {
+            setBusy(false);
+            setAsking(false);
+          }
+        }}
+      >
+        {busy ? "Wird abbestellt…" : "Abbestellen"}
+      </button>
+      <button type="button" className={linkButton} disabled={busy} onClick={() => setAsking(false)}>
+        Abbrechen
+      </button>
     </p>
   );
 }
@@ -209,8 +251,7 @@ function NewsletterWish({ at }: { at: string | null }) {
 /**
  * The guest's newsletter consent: when it was given and the sentence next to
  * the box (MF-13, migration 0069); older consents have neither on record.
- * With `onWithdraw` staff withdraw it on the guest's word, after a second
- * click.
+ * With `onWithdraw` staff can withdraw it.
  */
 function NewsletterConsent({
   at,
@@ -221,13 +262,9 @@ function NewsletterConsent({
   text: string | null;
   onWithdraw?: () => Promise<void>;
 }) {
-  const [asking, setAsking] = useState(false);
-  const [busy, setBusy] = useState(false);
   const moment = at
     ? `${dayOf(at)}, ${new Date(at).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" })} Uhr`
     : null;
-  const linkButton =
-    "inline-flex min-h-11 pointer-fine:min-h-0 items-center text-xs font-medium underline underline-offset-2 disabled:opacity-60";
   return (
     <div className="flex items-start gap-2 text-sm text-[var(--color-on-surface)]">
       <Mail className="w-4 h-4 mt-0.5 text-[var(--color-status-confirmed)] flex-shrink-0" aria-hidden />
@@ -240,35 +277,7 @@ function NewsletterConsent({
               ? "Mit welchem Satz zugestimmt wurde, ist nicht erfasst."
               : "Wann und mit welchem Satz zugestimmt wurde, ist nicht erfasst."}
         </p>
-        {onWithdraw &&
-          (asking ? (
-            <p className="flex flex-wrap items-center gap-x-3 text-xs text-[var(--color-on-surface-variant)]">
-              <span>Newsletter für diesen Gast abbestellen?</span>
-              <button
-                type="button"
-                className={cn(linkButton, "text-[var(--color-error)]")}
-                disabled={busy}
-                onClick={async () => {
-                  setBusy(true);
-                  try {
-                    await onWithdraw();
-                  } finally {
-                    setBusy(false);
-                    setAsking(false);
-                  }
-                }}
-              >
-                {busy ? "Wird abbestellt…" : "Abbestellen"}
-              </button>
-              <button type="button" className={linkButton} disabled={busy} onClick={() => setAsking(false)}>
-                Abbrechen
-              </button>
-            </p>
-          ) : (
-            <button type="button" className={cn(linkButton, "text-[var(--color-on-surface-variant)]")} onClick={() => setAsking(true)}>
-              Abbestellen
-            </button>
-          ))}
+        {onWithdraw && <Unsubscribe onWithdraw={onWithdraw} />}
       </div>
     </div>
   );
@@ -488,7 +497,7 @@ export default function GuestsPage() {
     try {
       await api.admin.updateGuest(detail.id, { marketingConsent: false });
       setDetail((prev) =>
-        prev ? { ...prev, marketingConsent: false, marketingConsentAt: null, marketingConsentText: null } : null,
+        prev ? { ...prev, marketingConsent: false, marketingConsentAt: null, marketingConsentText: null, newsletterWishAt: null } : null,
       );
       showNotice({ text: `Newsletter für ${fullName(detail)} abbestellt` });
     } catch (err) {
@@ -519,7 +528,20 @@ export default function GuestsPage() {
         vip: updated.vip,
       };
       setGuests((prev) => prev.map((g) => (g.id === detail.id ? { ...g, ...next } : g)));
-      setDetail((prev) => (prev ? { ...prev, ...next, notes: updated.notes ?? null, allergies: updated.allergies ?? null } : null));
+      setDetail((prev) =>
+        prev
+          ? {
+              ...prev,
+              ...next,
+              notes: updated.notes ?? null,
+              allergies: updated.allergies ?? null,
+              // The newsletter was ordered for the old address and ends with it.
+              ...(next.email === prev.email
+                ? {}
+                : { marketingConsent: false, marketingConsentAt: null, marketingConsentText: null, newsletterWishAt: null }),
+            }
+          : null,
+      );
       setEditFirstName(next.firstName);
       setEditLastName(next.lastName);
       setEditEmail(displayEmail(next.email));
@@ -952,7 +974,7 @@ export default function GuestsPage() {
                     onWithdraw={withdrawNewsletter}
                   />
                 )}
-                <NewsletterWish at={detail.newsletterWishAt} />
+                <NewsletterWish at={detail.newsletterWishAt} onWithdraw={withdrawNewsletter} />
                 <Input
                   id="guest-phone"
                   label="Telefon"

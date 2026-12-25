@@ -17,10 +17,11 @@
  * nothing found). It never goes back, so it is listed once. When the payment
  * turns up, `settleWaitingEvents` closes it at whatever stage it is.
  */
-import { and, asc, eq, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, lte, ne, sql } from "drizzle-orm";
 import type Stripe from "stripe";
 import { db } from "@/lib/db";
 import { stripeEvents, stripeObjects } from "@/lib/db/schema";
+import { stripeErrorFacts } from "@/lib/stripe-error";
 import { PermanentBillingError } from "./errors";
 import type { Tx } from "./state";
 import type { BillingEffect } from "./subscription";
@@ -156,8 +157,9 @@ export async function runStripeEvent(
   });
 }
 
+/** For the log, the event's row and the alert. An error of Stripe is reduced to its facts (lib/stripe-error.ts). */
 export function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
+  return stripeErrorFacts(err) ?? (err instanceof Error ? err.message : String(err));
 }
 
 /**
@@ -186,13 +188,17 @@ export async function settleWaitingEvents(tx: Tx, accountId: string, key: string
     .where(and(eq(stripeEvents.accountId, accountId), inArray(stripeEvents.id, rows)));
 }
 
-/** Events that have waited for a day, oldest first. */
-export async function overdueWaitingEvents(now: Date): Promise<Stripe.Event[]> {
+/** Events of our own account or of the connected ones that have waited for a day, oldest first. */
+export async function overdueWaitingEvents(now: Date, of: "platform" | "connected"): Promise<Stripe.Event[]> {
   const rows = await db
     .select({ payload: stripeEvents.payload })
     .from(stripeEvents)
     .where(
-      and(eq(stripeEvents.status, "waiting"), lte(stripeEvents.receivedAt, addDays(now, -WAITING_DAYS))),
+      and(
+        eq(stripeEvents.status, "waiting"),
+        of === "platform" ? eq(stripeEvents.accountId, PLATFORM_ACCOUNT) : ne(stripeEvents.accountId, PLATFORM_ACCOUNT),
+        lte(stripeEvents.receivedAt, addDays(now, -WAITING_DAYS)),
+      ),
     )
     .orderBy(asc(stripeEvents.receivedAt), asc(stripeEvents.id));
   return rows.flatMap((r) => (r.payload ? [r.payload as Stripe.Event] : []));

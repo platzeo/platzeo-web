@@ -99,7 +99,7 @@ const pageInput = z.object({
   termsUrl: R.termsUrl.describe("Full https:// link to the terms"),
   impressumUrl: R.impressumUrl.describe("Full https:// link to the restaurant's own imprint"),
   privacyUrl: R.privacyUrl.describe("Full https:// link to the restaurant's own privacy policy"),
-  newsletterEnabled: R.newsletterEnabled.describe("Offer guests a newsletter opt-in"),
+  newsletterEnabled: R.newsletterEnabled.describe("Offer guests a newsletter opt-in. Shown only while a newsletter service is connected in the admin"),
   newsletterLabel: R.newsletterLabel.describe("Text next to the newsletter checkbox"),
   guestCountStyle: R.guestCountStyle.describe('How guests pick the party size: "buttons", "dropdown" or "stepper"'),
   timeSlotStyle: R.timeSlotStyle.describe('How guests pick a time: "buttons", "dropdown" or "list"'),

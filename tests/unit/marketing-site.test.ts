@@ -85,14 +85,12 @@ const NOT_BUILT: [RegExp, string][] = [
   [/TestFlight|\biOS und Android\b/i, "an iOS staff app"],
   [/\/api\/auth\/token|\/api\/reservations|\/api\/guests|\/api\/loyalty\/\{slug\}\/(stamp|redeem)/, "API endpoints that do not exist"],
   [/Kette-Tarif|Tarif „Kette|Enterprise-Kunde|Account Manager/, "old plan names"],
-  [/Anzahlung/, "deposits"],
 ];
 
 /**
  * Every .tsx file of the public pages, with its path relative to web/. The
- * terms (app/agb) are left out of the claims check: they name "Anzahlungs-
- * und No-Show-Bedingungen" as something the customer has to tell guests,
- * which is a duty, not a feature.
+ * terms (app/agb) are left out of the claims check: they name
+ * duties of the customer, not features.
  */
 function publicSources(withTerms = false): [string, string][] {
   const dirs = [

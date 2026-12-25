@@ -50,6 +50,8 @@ export const BOOKING_RULE_BOUNDS = {
   waitlistOfferMinutes: { min: 15, max: 1440 },
   noShowWarnAfter: { min: 1, max: 20 },
   autoNoShowMinutes: { min: 5, max: 240 },
+  guaranteeFromPartySize: { min: 1, max: BOOKING_FIELD_LIMITS.partySize },
+  guaranteeDeadlineHours: { min: 0, max: 336 },
 } as const;
 
 /** The longest visit staff can enter: a day. */

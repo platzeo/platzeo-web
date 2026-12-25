@@ -20,6 +20,7 @@ import {
   type LayoutOptions,
   type PlacedEntry,
 } from "@/lib/calendar-layout";
+import { AWAITS_PAYMENT_LABEL } from "@/lib/reservation-status";
 import type { Guest, ReservationStatus } from "@/lib/types";
 import { GuestSigns, guestSignsText, useNoShowWarnAfter } from "@/components/admin/guest-facts";
 
@@ -33,6 +34,8 @@ export interface CalendarReservation {
   partySize: number;
   durationMinutes: number;
   status: ReservationStatus;
+  /** "payment": the guest is still paying, the table is only held. */
+  waitingFor?: string | null;
   tableId?: string | null;
   /** Every table of the reservation; two or more for a combination. */
   tableIds?: string[];
@@ -667,10 +670,11 @@ export function DayColumn({
         // where the day view has room for all three.
         const inlineDetail = !dense && height < 40 && (width * p.span) / p.lanes >= 260;
         const persons = dense ? `${r.partySize}P` : `${r.partySize} ${r.partySize === 1 ? "Person" : "Personen"}`;
-        const detail = `${persons}${tables ? ` · ${tables}` : ""}`;
+        const waits = r.waitingFor === "payment" ? AWAITS_PAYMENT_LABEL : "";
+        const detail = waits || `${persons}${tables ? ` · ${tables}` : ""}`;
         const describe = `${time} ${name}, ${r.partySize} ${r.partySize === 1 ? "Person" : "Personen"}${
           tables ? `, ${tables.includes("+") ? "Tische" : "Tisch"} ${tables}` : ", kein Tisch"
-        }${[guestSignsText(r.guest, warnAfter)].filter(Boolean).map((s) => `, ${s}`).join("")}`;
+        }${[waits, guestSignsText(r.guest, warnAfter)].filter(Boolean).map((s) => `, ${s}`).join("")}`;
         const box = {
           top: `${top}px`,
           left: `calc(${leftPct}% + 2px)`,

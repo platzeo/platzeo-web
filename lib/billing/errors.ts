@@ -4,6 +4,7 @@
  */
 
 import { reportError } from "@/lib/error-report";
+import { loggable, stripeErrorFacts } from "@/lib/stripe-error";
 
 /** A refusal the billing page shows to the owner. `code` is stable, `message` is German. */
 export class BillingError extends Error {
@@ -36,7 +37,7 @@ export function billingErrorResponse(err: unknown): Response {
   }
   const e = err as { type?: string; code?: string; message?: string };
   if (typeof e?.type === "string" && e.type.startsWith("Stripe")) {
-    console.error("[billing] Stripe error:", e.type, e.code ?? "", e.message ?? "");
+    console.error("[billing] Stripe error:", stripeErrorFacts(err));
     if (e.type === "StripeCardError") {
       return Response.json(
         {
@@ -46,7 +47,7 @@ export function billingErrorResponse(err: unknown): Response {
         { status: 402 },
       );
     }
-    reportError(err, { source: "billing" });
+    reportError(loggable(err), { source: "billing" });
     return Response.json(
       {
         error: "Die Zahlungsabwicklung hat die Anfrage nicht angenommen. Bitte versuchen Sie es erneut.",

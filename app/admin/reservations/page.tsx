@@ -18,7 +18,8 @@ import { matchesSearch, parseSearch } from "@/lib/search";
 import { addDaysStr, todayStr } from "@/lib/dates";
 import { formatShortDate, cn } from "@/lib/utils";
 import type { Reservation, ReservationStatus } from "@/lib/types";
-import { DECLINED_LABEL, OFFERED_LABEL } from "@/lib/reservation-status";
+import { paymentShort } from "@/lib/payments/words";
+import { specialStatusLabel } from "@/lib/reservation-status";
 import {
   SOURCE_LABELS,
   germanDate,
@@ -57,7 +58,7 @@ function RowStatus({ reservation: r, className }: { reservation: Reservation; cl
   const said = r.changeRequest ? "Möchte ändern" : r.status === "confirmed" && r.guestComingAt ? "Hat zugesagt" : null;
   return (
     <div className={className}>
-      <StatusRibbon status={r.status} label={r.declined ? DECLINED_LABEL : r.offeredUntil ? OFFERED_LABEL : undefined} />
+      <StatusRibbon status={r.status} label={specialStatusLabel(r)} />
       {said && <p className="mt-1 text-xs text-[var(--color-on-surface-variant)]">{said}</p>}
     </div>
   );
@@ -471,6 +472,9 @@ export default function ReservationsPage() {
                                 {` · ${SOURCE_LABELS[r.source] ?? r.source}`}
                               </p>
                               <GuestFacts guest={r.guest} className="mt-1" />
+                              {r.payment && paymentShort(r.payment) && (
+                                <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">{paymentShort(r.payment)}</p>
+                              )}
                             </div>
                           </div>
                           <RowStatus reservation={r} className="flex-shrink-0" />
@@ -492,9 +496,9 @@ export default function ReservationsPage() {
                               <span className="font-normal text-[var(--color-on-surface-variant)]"> · {r.occasion}</span>
                             )}
                           </p>
-                          {email && (
+                          {(email || (r.payment && paymentShort(r.payment))) && (
                             <p className="text-xs text-[var(--color-on-surface-variant)] truncate">
-                              {email}
+                              {[r.payment && paymentShort(r.payment), email].filter(Boolean).join(", ")}
                             </p>
                           )}
                           <GuestFacts guest={r.guest} className="mt-0.5" />

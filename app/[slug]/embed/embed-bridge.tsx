@@ -49,8 +49,8 @@ function post(id: string, type: string, extra?: Record<string, unknown>) {
  *
  *   platzeo:ready              { lang, title, slug }   once, first
  *   platzeo:resize             { height }
- *   platzeo:step-changed       { step }
- *   platzeo:booking-confirmed  { status }        confirmed | pending | unverified
+ *   platzeo:step-changed       { step, partySize }
+ *   platzeo:booking-confirmed  { status, partySize }   confirmed | pending | unverified
  *   platzeo:escape             {}                Escape pressed in the frame and
  *                                                not used by the form itself
  *
@@ -156,13 +156,13 @@ export function EmbedBridge({ widgetId, slug, hasForm = true, lang, title, backd
     post(id, "platzeo:ready", { lang: pageLang, title: title ?? document.title, slug });
 
     function handleBookingConfirmed(e: Event) {
-      const status = (e as CustomEvent).detail?.status;
-      post(id, "platzeo:booking-confirmed", { status: typeof status === "string" ? status : "confirmed" });
+      const { status, partySize } = (e as CustomEvent).detail ?? {};
+      post(id, "platzeo:booking-confirmed", { status: typeof status === "string" ? status : "confirmed", partySize });
     }
 
     function handleStepChanged(e: Event) {
       const detail = (e as CustomEvent).detail;
-      post(id, "platzeo:step-changed", { step: detail?.step });
+      post(id, "platzeo:step-changed", { step: detail?.step, partySize: detail?.partySize });
     }
 
     window.addEventListener("platzeo:booking-confirmed", handleBookingConfirmed);

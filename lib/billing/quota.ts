@@ -302,7 +302,8 @@ export async function consumeReservationQuota(
 export async function releaseReservationQuota(
   tx: Tx,
   reservationId: string,
-  opts: { now?: Date } = {},
+  /** `unpaid`: the guest never paid for it, so it never was a reservation, whenever its hold ends. */
+  opts: { now?: Date; unpaid?: boolean } = {},
 ): Promise<boolean> {
   const now = opts.now ?? new Date();
 
@@ -319,7 +320,7 @@ export async function releaseReservationQuota(
   if (!row || row.usage.releasedAt) return false;
 
   const startsAt = slotInstant(row.date, timeToMinutes(row.time));
-  if (startsAt.getTime() <= now.getTime()) return false;
+  if (startsAt.getTime() <= now.getTime() && !opts.unpaid) return false;
 
   const { orgId, period } = row.usage;
   const metered = row.usage.bucket === "plan" || row.usage.bucket === "pack" || row.usage.bucket === "overage";
@@ -339,7 +340,8 @@ export async function releaseReservationQuota(
   if (!claimed) return false;
   if (!metered) return true;
 
-  const sameMonth = period === billingPeriodFor(now);
+  // A hold nobody paid for never counted, also when it ends after midnight.
+  const sameMonth = opts.unpaid || period === billingPeriodFor(now);
   const where = and(eq(billingPeriods.orgId, orgId), eq(billingPeriods.period, period));
 
   if (claimed.bucket === "plan" && sameMonth) {

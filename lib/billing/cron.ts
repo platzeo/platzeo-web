@@ -39,6 +39,9 @@ import { logStatusChange, organisationStatusChange } from "./status-log";
 import { downgradeAppliedEffect } from "./subscription";
 import { addDays, berlinDate, berlinDaysBetween, billingPeriodFor, formatBerlinDate } from "./time";
 import { recheckWaitingEvents, runEffect } from "./webhook";
+import { loggable } from "@/lib/stripe-error";
+import { comparePayments } from "@/lib/payments/compare";
+import { recheckWaitingPaymentEvents } from "@/lib/payments/webhook";
 import { removeUnconfirmedSignups } from "@/lib/organisation/unconfirmed-signups";
 
 const DAY_MS = 86_400_000;
@@ -324,7 +327,7 @@ export async function runBillingCron(now: Date = new Date()): Promise<BillingCro
   const quota = await quotaMails(now);
   const downgradesApplied = await applyDowngrades(now);
   const addonsEnded = await endAddons(now);
-  const unmatchedPayments = await recheckWaitingEvents(now);
+  const unmatchedPayments = (await recheckWaitingEvents(now)) + (await recheckWaitingPaymentEvents(now));
   return {
     trialReminders: trialRemindersSent,
     trialsExpired,
@@ -345,6 +348,8 @@ export interface BillingNightlyReport {
   reconcileErrors: number;
   /** Signups that never confirmed their address (lib/organisation/unconfirmed-signups.ts). */
   unconfirmedSignupsRemoved: number;
+  /** The daily comparison of guests' payments with Stripe (lib/payments/compare.ts). */
+  payments: { accounts: number; differences: number };
 }
 
 /** Stripe events are kept this long, unresolved ones until somebody has dealt with them. */
@@ -407,7 +412,7 @@ export async function runBillingNightly(
         if (await refreshSubscription(stripe, id)) reconciled += 1;
       } catch (err) {
         reconcileErrors += 1;
-        console.error("[billing] reconcile failed", { orgId: id, err });
+        console.error("[billing] reconcile failed", { orgId: id, err: loggable(err) });
       }
     }
   }
@@ -419,5 +424,6 @@ export async function runBillingNightly(
     reconciled,
     reconcileErrors,
     unconfirmedSignupsRemoved: unconfirmed.length,
+    payments: await comparePayments(now),
   };
 }

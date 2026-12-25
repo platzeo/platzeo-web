@@ -161,6 +161,8 @@ interface AdminStore {
     id: string,
     status: ReservationStatus,
     revision?: number,
+    /** What becomes of a deposit, a card on file or a collected fee. */
+    money?: { keepPayment?: boolean; refundFee?: boolean },
   ) => Promise<ReservationUpdateResult>;
   /** Change date, time, party size, table, notes or occasion. Resolves with the answer of the server. */
   updateReservation: (id: string, changes: ReservationChanges) => Promise<ReservationUpdateResult>;
@@ -262,7 +264,7 @@ function mapResource(apiResource: ResourceListItem): Resource {
 }
 
 function mapReservation(
-  apiRes: ReservationWithGuest & Partial<Pick<AdminReservation, "declined" | "withdrawn" | "changeRequest">>,
+  apiRes: ReservationWithGuest & Partial<Pick<AdminReservation, "declined" | "withdrawn" | "changeRequest" | "payment">>,
   areaMap: Map<string, string>,
 ): Reservation {
   return {
@@ -287,6 +289,8 @@ function mapReservation(
     table: apiRes.table ? mapTable(apiRes.table, areaMap) : undefined,
     combinedTableIds: Array.isArray(apiRes.combinedTableIds) ? apiRes.combinedTableIds : [],
     status: apiRes.status,
+    waitingFor: apiRes.waitingFor ?? null,
+    payment: apiRes.payment ?? null,
     declined: apiRes.status === "cancelled" && apiRes.declined === true,
     withdrawn: apiRes.status === "cancelled" && apiRes.withdrawn === true,
     offeredUntil: apiRes.status === "pending" ? apiRes.offeredUntil : null,
@@ -725,8 +729,8 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
 
   // ── Mutation: update reservation status ──────────────────────────
   const updateReservationStatus = useCallback(
-    async (id: string, newStatus: ReservationStatus, revision?: number) => {
-      const answer = await api.admin.updateReservation(id, { status: newStatus, revision });
+    async (id: string, newStatus: ReservationStatus, revision?: number, money: { keepPayment?: boolean; refundFee?: boolean } = {}) => {
+      const answer = await api.admin.updateReservation(id, { status: newStatus, revision, ...money });
       await Promise.all([refetchReservations(), refetchTables()]);
       const result: ReservationUpdateResult = { guestNotified: answer?.guestNotified ?? null, revision: answer?.revision };
       return result;

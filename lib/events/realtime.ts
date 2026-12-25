@@ -55,6 +55,7 @@ type Hub = {
   onPush: Array<() => void>;
   /** Absent on a hub that an older copy of this module created. */
   onMail?: Array<() => void>;
+  onPayments?: Array<() => void>;
   /** Liveness check of the listening connection, see watch(). */
   key: string;
   watchdog: ReturnType<typeof setInterval> | null;
@@ -147,6 +148,7 @@ function deliver(payload: NotifyPayload): void {
 
   if (payload.o) for (const fn of h.onPush) fn();
   if (payload.m) for (const fn of h.onMail ?? []) fn();
+  if (payload.w) for (const fn of h.onPayments ?? []) fn();
 }
 
 function onNotify(raw: string): void {
@@ -286,6 +288,11 @@ export function onPushQueued(fn: () => void): void {
 /** Called with every notification that announces a mail to a restaurant. */
 export function onMailQueued(fn: () => void): void {
   hub().onMail = [fn];
+}
+
+/** Called with every notification that something has to be asked of Stripe. */
+export function onPaymentWork(fn: () => void): void {
+  hub().onPayments = [fn];
 }
 
 // ── Subscriptions ─────────────────────────────────────────────────

@@ -76,6 +76,8 @@ const BOOKING_CARE: ReadonlySet<Permission> = new Set<Permission>([
   "reservations.cancel",
   "events.signups.manage",
   "resources.bookings.update",
+  // A deposit goes back, and a fee can be due for the last visits.
+  "payments.manage",
 ]);
 
 /**

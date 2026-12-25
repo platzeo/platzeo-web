@@ -118,6 +118,8 @@ export async function recordReservationCreated(
     online?: boolean;
     /** One of many entered at once: only the first tells the devices and the open screens. */
     silent?: boolean;
+    /** The guest still has to pay or to leave a card. */
+    awaitingPayment?: boolean;
   },
   tx?: Tx,
 ): Promise<void> {
@@ -131,14 +133,16 @@ export async function recordReservationCreated(
       {
         ...common,
         action: "reservation.created",
-        summary: input.awaitingVerification
-          ? `Reservierung angelegt, E-Mail-Bestätigung steht aus: ${label}`
-          : `Reservierung angelegt: ${label}`,
+        summary: input.awaitingPayment
+          ? `Reservierung angelegt, wartet auf die Zahlung des Gastes: ${label}`
+          : input.awaitingVerification
+            ? `Reservierung angelegt, E-Mail-Bestätigung steht aus: ${label}`
+            : `Reservierung angelegt: ${label}`,
         changes: [...change("status", null, r.status), ...(await tableChange(null, r, tx ?? db))],
-        push: input.awaitingVerification || input.silent
+        push: input.awaitingVerification || input.awaitingPayment || input.silent
           ? null
           : pushFor(r.status === "seated" ? "reservation.arrived" : "reservation.created", r, guest),
-        mail: input.awaitingVerification ? null : bookingMail(input.online ?? "guest" in by, r),
+        mail: input.awaitingVerification || input.awaitingPayment ? null : bookingMail(input.online ?? "guest" in by, r),
       },
       tx,
     );
@@ -157,8 +161,8 @@ export async function recordReservationChanged(
     before: Reservation;
     after: Reservation;
     guest?: GuestName | null;
-    /** The unconfirmed booking ran out of time; nobody acted. */
-    expired?: boolean;
+    /** The unconfirmed or unpaid booking ran out of time; nobody acted. */
+    expired?: boolean | "payment";
     /** One of many changed at once: only the first tells the devices and the open screens. */
     silent?: boolean;
   },
@@ -191,7 +195,7 @@ export async function recordReservationChanged(
         ? {
             ...common,
             action: "reservation.expired",
-            summary: `Reservierung verfallen, E-Mail-Adresse nicht bestätigt: ${label}`,
+            summary: `Reservierung verfallen, ${input.expired === "payment" ? "nicht bezahlt" : "E-Mail-Adresse nicht bestätigt"}: ${label}`,
             changes,
           }
         : {
@@ -199,8 +203,10 @@ export async function recordReservationChanged(
             action: "reservation.cancelled",
             summary: `Reservierung storniert: ${label}`,
             changes,
-            push: input.silent ? null : pushFor("reservation.cancelled", after, guest),
-            mail: byGuest ? { kind: "reservation.cancelled", entityId: after.id } : null,
+            // Nobody has heard of a booking that still waited for its payment.
+            push: before.waitingFor === "payment" || input.silent ? null : pushFor("reservation.cancelled", after, guest),
+            mail:
+              byGuest && before.waitingFor !== "payment" ? { kind: "reservation.cancelled", entityId: after.id } : null,
           };
     } else if (statusChanged) {
       event = {
@@ -265,5 +271,39 @@ export async function recordReservationVerified(
     );
   } catch (err) {
     console.error("[events] could not record reservation.verified:", err);
+  }
+}
+
+const PAID_SUMMARY = {
+  card: "Karte hinterlegt",
+  deposit: "Anzahlung bezahlt",
+  skipped: "Ohne Karte oder Anzahlung angenommen, das Stripe-Konto kann nichts annehmen",
+};
+
+/** An online booking no longer waits for its payment: from here on it is a booking like any other. */
+export async function recordReservationPaid(
+  by: EventBy,
+  input: { before: Reservation; after: Reservation; guest?: GuestName | null; kind: keyof typeof PAID_SUMMARY },
+  tx?: Tx,
+): Promise<void> {
+  try {
+    const guest = await guestOf(input.after, input.guest, tx ?? db);
+    const common = base(input.after, guest);
+    const statusChange = change("status", input.before.status, input.after.status);
+    await recordEvent(
+      by,
+      {
+        ...common,
+        action: "reservation.paid",
+        summary: `${PAID_SUMMARY[input.kind]}: ${common.entity!.label}`,
+        ...(statusChange.length > 0 ? { changes: statusChange } : {}),
+        push: pushFor("reservation.created", input.after, guest),
+        // Only guests book with a payment, by themselves or through a program.
+        mail: bookingMail(true, input.after),
+      },
+      tx,
+    );
+  } catch (err) {
+    console.error("[events] could not record reservation.paid:", err);
   }
 }

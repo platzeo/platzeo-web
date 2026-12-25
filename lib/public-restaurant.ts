@@ -5,10 +5,14 @@ import { areas, loyaltyPrograms, restaurants, shifts, tables } from "@/lib/db/sc
 import { filterOnlineTables, restaurantIsLive } from "@/lib/availability";
 import { loadBookingGate } from "@/lib/billing/gate";
 import { BOOKING_FIELD_LIMITS, withCustomFieldIds } from "@/lib/booking-fields";
+import { newsletterOffered } from "@/lib/integrations/newsletter";
 import { restaurantImagePath } from "@/lib/restaurant-image";
 import { guestOrigin } from "@/lib/custom-domain/active";
 import { loadReviewSettings } from "@/lib/reviews";
 import { guestLegalLinks } from "@/lib/legal/links";
+import { paymentAccountOf } from "@/lib/payments/account";
+import { canCharge } from "@/lib/payments/account-state";
+import { paymentsConfigured } from "@/lib/payments/config";
 
 /**
  * Public, guest-visible view of a restaurant: what the booking page, the
@@ -80,7 +84,8 @@ export async function loadPublicRestaurant(slug: string) {
       termsUrl: restaurants.termsUrl,
       impressumUrl: restaurants.impressumUrl,
       privacyUrl: restaurants.privacyUrl,
-      newsletterEnabled: restaurants.newsletterEnabled,
+      // Only with a service that asks the guest to confirm.
+      newsletterEnabled: newsletterOffered,
       newsletterLabel: restaurants.newsletterLabel,
       guestCountStyle: restaurants.guestCountStyle,
       timeSlotStyle: restaurants.timeSlotStyle,
@@ -88,6 +93,11 @@ export async function loadPublicRestaurant(slug: string) {
       ogTitle: restaurants.ogTitle,
       ogDescription: restaurants.ogDescription,
       ogImageUrl: restaurants.ogImageUrl,
+      // Only for `guarantee` below.
+      orgId: restaurants.orgId,
+      guaranteeMode: restaurants.guaranteeMode,
+      guaranteeFrom: restaurants.guaranteeFromPartySize,
+      guaranteeCents: restaurants.guaranteeCentsPerPerson,
       // Only for the legal links below (M-015); never part of the payload.
       impressum: restaurants.impressum,
       // Only for `areas` and `groupMax` below.
@@ -113,6 +123,10 @@ export async function loadPublicRestaurant(slug: string) {
     overPlanLimit: _overPlanLimit,
     impressum: _impressum,
     areaChoiceEnabled,
+    orgId,
+    guaranteeMode,
+    guaranteeFrom,
+    guaranteeCents,
     groupRequestsEnabled: _groupRequestsEnabled,
     ...publicFields
   } = restaurant;
@@ -153,6 +167,10 @@ export async function loadPublicRestaurant(slug: string) {
     openingHours[dayName].shifts.push(shift);
   }
 
+  // Whether the form has to ask for a card or a deposit, and from which party
+  // size on. The terms come with the date (/api/booking/[slug]/guarantee).
+  const account = guaranteeMode !== "off" && paymentsConfigured() ? await paymentAccountOf(orgId) : null;
+
   return {
     ...publicFields,
     // Areas the guest can choose from; empty where there is no choice.
@@ -161,6 +179,10 @@ export async function loadPublicRestaurant(slug: string) {
     groupMax: await largestGroup(restaurant),
     // The booking form tells guests that they are asked for a review.
     asksForReview: (await loadReviewSettings(restaurant.id)).enabled,
+    guarantee:
+      guaranteeMode !== "off" && account && canCharge(account)
+        ? { kind: guaranteeMode, fromPartySize: guaranteeFrom, centsPerPerson: guaranteeCents }
+        : null,
     // The restaurant's own Impressum and privacy links, else the pages
     // Platzeo generates for it where they exist (lib/legal/links.ts). Every
     // guest page and the embed read the two links from here.

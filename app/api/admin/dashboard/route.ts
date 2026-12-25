@@ -41,7 +41,7 @@ export async function GET() {
         completed: sql<number>`count(*) filter (where ${reservations.status} = 'completed')::int`,
         cancelled: sql<number>`count(*) filter (where ${reservations.status} = 'cancelled')::int`,
         noShow: sql<number>`count(*) filter (where ${reservations.status} = 'no_show')::int`,
-        pending: sql<number>`count(*) filter (where ${reservations.status} = 'pending')::int`,
+        pending: sql<number>`count(*) filter (where ${reservations.status} = 'pending' and ${reservations.waitingFor} <> 'payment')::int`,
         totalCovers: sql<number>`coalesce(sum(${reservations.partySize})::int, 0)`,
       })
       .from(reservations)

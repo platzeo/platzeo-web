@@ -556,6 +556,11 @@ const REFERENCE_GROUPS: { title: string; note: string; fields: Record<string, st
     fields: [WEBHOOK_FIELDS.entry],
   },
   {
+    title: "Zahlungen",
+    note: "payment.card_saved, .paid, .collected, .refunded und .disputed senden data.payment, data.guest und amount: den Betrag, um den es geht, in Cent.",
+    fields: [WEBHOOK_FIELDS.payment],
+  },
+  {
     title: "Treueprogramm",
     note: "loyalty.card.created sendet data.card. loyalty.stamp.added sendet dazu delta (gutgeschriebene Stempel oder Punkte), loyalty.reward.redeemed delta (abgezogen, negativ) und reward mit id und title (id ist null bei einem Stempelprogramm).",
     fields: [WEBHOOK_FIELDS.card],

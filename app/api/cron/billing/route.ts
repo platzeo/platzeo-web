@@ -13,8 +13,8 @@ import { getStripe, stripeConfigured } from "@/lib/stripe";
  * refunds and disputes that found no purchase in a day.
  *
  * nightly: reconcile every subscription with Stripe (only when a key is
- * set), compare pack-credit balances with their ledger, prune the Stripe
- * event log.
+ * set), compare pack-credit balances with their ledger and guests' payments
+ * with Stripe, prune the Stripe event log.
  *
  * Safe to call as often as you like: each mail goes out once.
  */

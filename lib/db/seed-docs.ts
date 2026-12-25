@@ -752,7 +752,7 @@ Unter **Buchungsseite → Formularfelder** legen Sie fest, welche Felder das Buc
 ## AGB und Newsletter
 
 - **AGB-Checkbox aktivieren** – Gäste müssen zustimmen. Den Link zu Ihren AGB tragen Sie unter *AGB-URL* ein.
-- **Newsletter-Checkbox aktivieren** – freiwillige Zustimmung mit Ihrem eigenen Text (*Newsletter-Label*). Formulieren Sie klar, wozu der Gast zustimmt.
+- **Newsletter-Checkbox aktivieren** – erscheint, sobald unter **Einstellungen → Verbindungen** ein Newsletter-Dienst verbunden ist: freiwillige Zustimmung mit Ihrem eigenen Text (*Newsletter-Label*). Formulieren Sie klar, wozu der Gast zustimmt.
 
 ## Eigene Felder
 
@@ -1056,12 +1056,13 @@ Beispiel: \`https://ihr-slug.platzeo.de/embed?lang=en&theme=dark&compact=1\`
 
 \`\`\`
 document.addEventListener("platzeo:booking-confirmed", (e) => {
-  // e.detail = { id: "reservierung", slug: "ihr-slug", step: "done", status: "confirmed" }
+  // e.detail = { id: "reservierung", slug: "ihr-slug", step: "done", status: "confirmed", partySize: 4 }
   // status: "confirmed" | "pending" | "unverified"
 });
 
 document.addEventListener("platzeo:step-changed", (e) => {
-  // e.detail.step: "datetime" | "guest" | "confirm" | "done"
+  // e.detail = { id, slug, step, partySize }
+  // step: "datetime" | "guest" | "confirm" | "done"
 });
 \`\`\`
 
@@ -1074,6 +1075,8 @@ document.addEventListener("platzeo:step-changed", (e) => {
 - \`unverified\` – der Gast muss erst seine E-Mail-Adresse bestätigen
 
 Soll Ihre Statistik nur feste Buchungen zählen, werten Sie \`status === "confirmed"\` aus.
+
+\`partySize\` ist die Personenzahl. Wie Sie die Events an Google Analytics, Matomo oder das Meta-Pixel geben, steht im Artikel *JavaScript-Widget*.
 
 Der Zurück-Button des Browsers führt im Formular einen Schritt zurück. Ist die Buchung abgeschickt, führt er wieder zur vorherigen Seite.
 
@@ -1193,12 +1196,12 @@ Das Widget löst auf \`document\` zwei Events aus – z. B. für Analytics oder 
 
 \`\`\`
 document.addEventListener("platzeo:booking-confirmed", (e) => {
-  // e.detail = { id: "reservierung", slug: "ihr-slug", step: "done", status: "confirmed" }
+  // e.detail = { id: "reservierung", slug: "ihr-slug", step: "done", status: "confirmed", partySize: 4 }
   // status: "confirmed" | "pending" | "unverified"
 });
 
 document.addEventListener("platzeo:step-changed", (e) => {
-  // e.detail = { id, slug, step }
+  // e.detail = { id, slug, step, partySize }
   // step: "datetime" | "guest" | "confirm" | "done"
 });
 \`\`\`
@@ -1213,6 +1216,23 @@ document.addEventListener("platzeo:step-changed", (e) => {
 
 Soll Ihre Statistik nur feste Buchungen zählen, werten Sie \`status === "confirmed"\` aus.
 
+\`partySize\` ist die Personenzahl. Beim ersten \`platzeo:step-changed\` fehlt sie noch. Name und Kontaktdaten des Gastes stehen nie in einem Event.
+
+### An die eigene Statistik geben
+
+Benutzt Ihre Website Google Analytics, zählt dieser Code die Reservierungen dort mit. Es gilt die Einwilligung, die Ihre Website ohnehin einholt:
+
+\`\`\`
+document.addEventListener("platzeo:step-changed", (e) => {
+  if (e.detail.step === "guest") gtag("event", "reservation_time_chosen", { party_size: e.detail.partySize });
+});
+document.addEventListener("platzeo:booking-confirmed", (e) => {
+  gtag("event", "reservation_booked", { party_size: e.detail.partySize, status: e.detail.status });
+});
+\`\`\`
+
+Mit Matomo schreiben Sie statt \`gtag(…)\` zum Beispiel \`_paq.push(["trackEvent", "Reservierung", "Reserviert", e.detail.status, e.detail.partySize])\`, mit dem Meta-Pixel \`fbq("track", "Schedule")\`.
+
 Der Zurück-Button des Browsers führt im Formular einen Schritt zurück. Ist die Buchung abgeschickt, führt er wieder zur vorherigen Seite.
 
 ## Content-Security-Policy
@@ -1222,6 +1242,198 @@ Setzt Ihre Website eine Content-Security-Policy, braucht sie zwei Einträge: \`s
 ## Eigener iFrame?
 
 Wenn Sie den iFrame selbst schreiben möchten, ergänzen Sie \`data-platzeo-embed\` – dann übernimmt \`widget.js\` Höhe und Events auch dort. Details im Artikel *iFrame-Embed einbauen*.`,
+      },
+      {
+        slug: "website-wix",
+        title: "Reservierungsformular in Wix",
+        summary: "Das Reservierungsformular auf einer Wix-Website.",
+        body: `# Reservierungsformular in Wix
+
+Wix zeigt fremde Formulare in einem Rahmen mit fester Höhe. Deshalb binden Sie hier die Adresse des Formulars ein und nicht den Code.
+
+1. Öffnen Sie in platzeo **Buchungsseite → Widgets** und kopieren Sie den Direkten Buchungslink, zum Beispiel https://ihr-slug.platzeo.de.
+2. Öffnen Sie Ihre Website im Wix Editor und klicken Sie auf *Elemente hinzufügen*, dann *Code einbetten* und *Website einbetten*. Im Editor *Harmony* finden Sie es unter *Hinzufügen*, *Weitere Optionen*, *Einbetten*.
+3. Tragen Sie als Adresse Ihren Buchungslink mit dem Zusatz *embed* ein: https://ihr-slug.platzeo.de/embed
+4. Ziehen Sie den Rahmen auf etwa 1200 Pixel Höhe und mindestens 340 Pixel Breite. Stellen Sie in der mobilen Ansicht 1400 Pixel Höhe ein.
+5. Veröffentlichen Sie die Website.
+
+Was nicht in den Rahmen passt, lässt sich darin scrollen.
+
+Rufen Sie die Seite danach auf und wählen Sie einen Tag. Sehen Sie freie Zeiten, ist alles eingerichtet.
+
+## Nur ein Button
+
+Ein Button *Tisch reservieren*, der auf Ihren Direkten Buchungslink führt, funktioniert in jedem Tarif und auf jeder Seite.`,
+      },
+      {
+        slug: "website-squarespace",
+        title: "Reservierungsformular in Squarespace",
+        summary: "Das Reservierungsformular auf einer Squarespace-Website.",
+        body: `# Reservierungsformular in Squarespace
+
+Squarespace führt fremden Code ab dem Tarif *Core* aus. Im Tarif *Basic* nehmen Sie den Button, siehe unten.
+
+1. Öffnen Sie in platzeo **Buchungsseite → Widgets** und klicken Sie unter *JavaScript Widget* auf *Code kopieren*.
+
+![Der Code unter „JavaScript Widget“ in platzeo](/photos/help-widget-code.webp)
+2. Bearbeiten Sie in Squarespace die Seite und klicken Sie auf *Block hinzufügen*, dann *Code*.
+3. Wählen Sie im Block die Art *HTML*, löschen Sie den Beispieltext und fügen Sie den Code ein.
+4. Speichern Sie die Seite.
+
+Solange Sie angemeldet sind, zeigt Squarespace an der Stelle des Formulars oft nur einen Hinweis. Öffnen Sie die Seite in einem privaten Fenster, um sie wie ein Gast zu sehen.
+
+Rufen Sie die Seite danach auf und wählen Sie einen Tag. Sehen Sie freie Zeiten, ist alles eingerichtet.
+
+## Nur ein Button
+
+Ein Button *Tisch reservieren*, der auf Ihren Direkten Buchungslink führt, funktioniert in jedem Tarif und auf jeder Seite.`,
+      },
+      {
+        slug: "website-jimdo",
+        title: "Reservierungsformular in Jimdo",
+        summary: "Das Reservierungsformular auf einer Jimdo-Website.",
+        body: `# Reservierungsformular in Jimdo
+
+Mit dem *Jimdo Creator* zeigen Sie das Formular direkt auf der Seite. Der neuere Baukasten von Jimdo (früher *Dolphin*) hat kein Element für eigenen Code. Dort nehmen Sie den Button, siehe unten.
+
+## Jimdo Creator
+
+1. Öffnen Sie in platzeo **Buchungsseite → Widgets** und klicken Sie unter *JavaScript Widget* auf *Code kopieren*.
+
+![Der Code unter „JavaScript Widget“ in platzeo](/photos/help-widget-code.webp)
+2. Klicken Sie in Jimdo an der gewünschten Stelle auf *Inhalt hinzufügen*, dann *Weitere Inhalte & Add-ons* und *Widget/HTML*.
+3. Fügen Sie den Code ein und speichern Sie.
+
+Das Formular erscheint in der Ansicht, nicht beim Bearbeiten.
+
+Rufen Sie die Seite danach auf und wählen Sie einen Tag. Sehen Sie freie Zeiten, ist alles eingerichtet.
+
+## Nur ein Button
+
+Ein Button *Tisch reservieren*, der auf Ihren Direkten Buchungslink führt, funktioniert in jedem Tarif und auf jeder Seite.`,
+      },
+      {
+        slug: "website-webflow",
+        title: "Reservierungsformular in Webflow",
+        summary: "Das Reservierungsformular auf einer Webflow-Website.",
+        body: `# Reservierungsformular in Webflow
+
+Eigenen Code erlaubt Webflow mit einem bezahlten Site-Plan oder Workspace. Mit dem kostenlosen Plan nehmen Sie den Button, siehe unten.
+
+1. Öffnen Sie in platzeo **Buchungsseite → Widgets** und klicken Sie unter *JavaScript Widget* auf *Code kopieren*.
+
+![Der Code unter „JavaScript Widget“ in platzeo](/photos/help-widget-code.webp)
+2. Ziehen Sie im Webflow Designer aus *Add elements* das Element *Code Embed* an die gewünschte Stelle.
+3. Fügen Sie den Code ein und klicken Sie auf *Save & Close*. Das Element braucht mindestens 340 Pixel Breite.
+4. Veröffentlichen Sie die Website mit *Publish*.
+
+Im Designer steht an der Stelle nur ein Platzhalter.
+
+Rufen Sie die Seite danach auf und wählen Sie einen Tag. Sehen Sie freie Zeiten, ist alles eingerichtet.
+
+## Nur ein Button
+
+Ein Button *Tisch reservieren*, der auf Ihren Direkten Buchungslink führt, funktioniert in jedem Tarif und auf jeder Seite.`,
+      },
+      {
+        slug: "website-shopify",
+        title: "Reservierungsformular in Shopify",
+        summary: "Das Reservierungsformular in einem Shopify-Shop.",
+        body: `# Reservierungsformular in Shopify
+
+1. Öffnen Sie in platzeo **Buchungsseite → Widgets** und klicken Sie unter *JavaScript Widget* auf *Code kopieren*.
+
+![Der Code unter „JavaScript Widget“ in platzeo](/photos/help-widget-code.webp)
+2. Legen Sie in Shopify unter *Onlineshop*, *Seiten* eine Seite *Reservieren* an.
+3. Öffnen Sie *Onlineshop*, *Themes*, *Anpassen*. Wählen Sie oben im Menü *Seiten* und dann *Vorlage erstellen*, damit das Formular nur auf dieser Seite steht.
+4. Klicken Sie im Bereich *Vorlage* auf *Abschnitt hinzufügen* und wählen Sie *Benutzerdefiniertes Liquid*.
+5. Fügen Sie den Code ein und speichern Sie.
+6. Wählen Sie bei der Seite *Reservieren* unter *Theme-Vorlage* die neue Vorlage.
+
+In den Text der Seite selbst passt der Code nicht, Shopify entfernt ihn dort. Wechseln Sie das Theme, fügen Sie den Abschnitt neu ein.
+
+Rufen Sie die Seite danach auf und wählen Sie einen Tag. Sehen Sie freie Zeiten, ist alles eingerichtet.
+
+## Nur ein Button
+
+Ein Button *Tisch reservieren*, der auf Ihren Direkten Buchungslink führt, funktioniert in jedem Tarif und auf jeder Seite.`,
+      },
+      {
+        slug: "website-ionos",
+        title: "Reservierungsformular in IONOS",
+        summary: "Das Reservierungsformular auf einer Website mit IONOS MyWebsite Now.",
+        body: `# Reservierungsformular in IONOS MyWebsite Now
+
+Das Modul für eigenen Code gibt es nicht in jedem Tarif. Fehlt es bei Ihnen, nehmen Sie den Button, siehe unten.
+
+1. Öffnen Sie in platzeo **Buchungsseite → Widgets** und klicken Sie unter *JavaScript Widget* auf *Code kopieren*.
+
+![Der Code unter „JavaScript Widget“ in platzeo](/photos/help-widget-code.webp)
+2. Öffnen Sie in IONOS die Seite im Editor und ziehen Sie unter *Inhalte* das Modul *HTML* an die gewünschte Stelle.
+3. Klicken Sie auf den Platzhalter und fügen Sie den Code in das Feld *Code* ein.
+4. Wählen Sie *Keine Einwilligung erforderlich*. Das Formular setzt keine Cookies. Mit der anderen Einstellung sehen Gäste es erst, wenn sie zugestimmt haben.
+5. Veröffentlichen Sie die Website.
+
+Rufen Sie die Seite danach auf und wählen Sie einen Tag. Sehen Sie freie Zeiten, ist alles eingerichtet.
+
+## Nur ein Button
+
+Ein Button *Tisch reservieren*, der auf Ihren Direkten Buchungslink führt, funktioniert in jedem Tarif und auf jeder Seite.`,
+      },
+      {
+        slug: "website-joomla",
+        title: "Reservierungsformular in Joomla",
+        summary: "Das Reservierungsformular in Beiträgen und Modulen von Joomla 6.",
+        body: `# Reservierungsformular in Joomla
+
+Für Joomla 6 gibt es ein Plugin: [platzeo-joomla.zip](/platzeo-joomla.zip)
+
+1. Öffnen Sie in Joomla *System*, *Erweiterungen* unter *Installieren* und laden Sie die Datei hoch.
+2. Öffnen Sie *System*, *Plugins* und dort *Inhalt - platzeo Reservierung*.
+3. Tragen Sie den Namen Ihres Restaurants bei platzeo ein. Es ist der Anfang Ihres Buchungslinks: bei https://alte-muehle.platzeo.de ist es *alte-muehle*.
+4. Stellen Sie den Status auf *Aktiviert* und speichern Sie. Neue Versionen zeigt Joomla unter *System*, *Aktualisieren* an.
+5. Schreiben Sie in einem Beitrag an die gewünschte Stelle:
+
+\`\`\`
+{platzeo}
+\`\`\`
+
+In einem Modul *Eigenes Modul* geht es genauso, wenn Sie dort *Inhalte vorbereiten* einschalten.
+
+Haben Sie mehrere Restaurants, schreiben Sie den Namen dazu:
+
+\`\`\`
+{platzeo alte-muehle}
+\`\`\`
+
+Rufen Sie die Seite danach auf und wählen Sie einen Tag. Sehen Sie freie Zeiten, ist alles eingerichtet.`,
+      },
+      {
+        slug: "website-typo3",
+        title: "Reservierungsformular in TYPO3",
+        summary: "Das Reservierungsformular als Inhaltselement in TYPO3 13 und 14.",
+        body: `# Reservierungsformular in TYPO3
+
+Für TYPO3 13.4 und 14.3 gibt es eine Erweiterung: [platzeo_booking_1.0.0.zip](/platzeo_booking_1.0.0.zip)
+
+## Installieren
+
+- **Mit Composer:** Entpacken Sie die Datei in Ihrem Projekt nach *packages/platzeo_booking* und führen Sie die Befehle unten aus.
+- **Ohne Composer:** Laden Sie die Datei unter *Erweiterungen* hoch. Lassen Sie den Dateinamen, wie er ist, TYPO3 liest daraus Name und Version.
+
+\`\`\`
+composer config repositories.platzeo path packages/platzeo_booking
+composer require platzeo/typo3-booking:@dev
+vendor/bin/typo3 extension:setup
+\`\`\`
+
+## Einbauen
+
+1. Klicken Sie auf der Seite auf *Inhalt* und wählen Sie unter *Formulare* das Element *platzeo Reservierung*.
+2. Tragen Sie den Namen Ihres Restaurants bei platzeo ein. Es ist der Anfang Ihres Buchungslinks: bei https://alte-muehle.platzeo.de ist es *alte-muehle*.
+3. Speichern Sie.
+
+Rufen Sie die Seite danach auf und wählen Sie einen Tag. Sehen Sie freie Zeiten, ist alles eingerichtet.`,
       },
       {
         slug: "wordpress-plugin",
@@ -1295,8 +1507,8 @@ Das Buchungsformular kennt außerdem \`mode\`: \`iframe\` ist der Standard und z
     articles: [
       {
         slug: "verbindungen",
-        title: "Verbindungen: Kalender und Team-Nachrichten",
-        summary: "Reservierungen im eigenen Kalender und Nachrichten in Slack, Microsoft Teams oder Telegram.",
+        title: "Verbindungen: Kalender, Team, Newsletter und Statistik",
+        summary: "Reservierungen im eigenen Kalender, Nachrichten an das Team, Anmeldungen zum Newsletter und Statistik der Buchungsseite.",
         body: `# Verbindungen
 
 Unter **Einstellungen → Verbindungen** sehen Sie, womit Ihr Restaurant verbunden ist und ob es funktioniert. Schlägt eine Verbindung fehl, steht dort der letzte Fehler.
@@ -1322,7 +1534,40 @@ platzeo schreibt neue Reservierungen, neue Anfragen und Stornierungen in einen K
 - **Microsoft Teams:** Öffnen Sie beim Kanal *…* und dann *Workflows*. Wählen Sie die Vorlage, die bei einer Webhook-Anforderung in den Kanal schreibt, und kopieren Sie die Adresse in platzeo. Adressen der früheren Connectors nimmt platzeo nicht an, Microsoft hat sie abgeschaltet.
 - **Telegram:** Klicken Sie auf *Gruppe in Telegram wählen* und fügen Sie unseren Bot der Gruppe hinzu. Er meldet sich, sobald die Gruppe verbunden ist. Der Bot liest keine Nachrichten mit.
 
-Mit *Test senden* prüfen Sie die Verbindung. Kommt eine Nachricht nicht an, versucht platzeo es noch dreimal. Einrichten können Kanäle Inhaber und Manager.`,
+Mit *Test senden* prüfen Sie die Verbindung. Kommt eine Nachricht nicht an, versucht platzeo es noch dreimal. Einrichten können Kanäle Inhaber und Manager.
+
+## Newsletter
+
+Mit Brevo, Mailchimp oder CleverReach melden sich Gäste beim Reservieren zu Ihrem Newsletter an. Sobald ein Dienst verbunden ist, steht im Formular ein Kästchen dafür. Ohne Dienst sehen Gäste es nicht.
+
+1. Klicken Sie bei Ihrem Dienst auf *Einrichten* und geben Sie den Schlüssel ein. Wo Sie ihn finden, steht dabei.
+2. Wählen Sie die Liste. Bei Brevo wählen Sie auch die E-Mail, mit der Gäste ihre Anmeldung bestätigen. Das ist eine Vorlage mit dem Tag *optin*. Bei CleverReach wählen Sie das Anmeldeformular, es bringt Liste und E-Mail mit.
+
+Nur wer das Kästchen ankreuzt, geht an den Dienst, mit Name und E-Mail-Adresse. Der Dienst schickt dem Gast eine E-Mail, und erst mit dem Klick darin ist er angemeldet. Widerruft ein Gast seine Zustimmung, nimmt platzeo ihn dort von der Liste. Löschen Sie einen Gast in platzeo, werden auch seine Daten beim Dienst gelöscht, außer er steht dort noch auf einer anderen Ihrer Listen. Entfernen oder ändern Sie seine E-Mail-Adresse, geht die alte Adresse von der Liste. Die neue meldet platzeo nicht von selbst an. Ist der Dienst gerade nicht erreichbar, versucht platzeo es weiter. Reservierungen warten nie darauf.
+
+Am Gast sehen Sie, dass er den Newsletter gewünscht hat, und können ihn mit *Abbestellen* abmelden. Kommt eine Abmeldung beim Dienst nicht an, steht das bei der Verbindung. platzeo versucht es 90 Tage lang.
+
+Meldet sich ein Gast über den Link im Newsletter ab, weiß das nur der Dienst. In platzeo bleibt seine Zustimmung stehen.
+
+Nach ${GUEST_RETENTION_MONTHS} Monaten ohne Besuch bleiben von einem Gast mit Newsletter nur Name, E-Mail-Adresse und Einwilligung, bis er abbestellt. Telefonnummer, Notizen, Allergien und die früheren Besuche gehören dann nicht mehr zu ihm.
+
+Hat Ihr Restaurant eine eigene Datenschutzerklärung, finden Sie bei jedem verbundenen Newsletter- und Statistikdienst einen Text dafür zum Kopieren.
+
+## Statistik
+
+Google Analytics, Matomo und das Meta-Pixel messen auf Ihrer Buchungsseite drei Dinge: Seite gesehen, Uhrzeit gewählt, reserviert. Dazu kommen Personenzahl und Status, nie ein Name oder eine E-Mail-Adresse.
+
+Tragen Sie die Kennung ein, bei Matomo auch die Adresse. Gäste sehen dann auf der Buchungsseite eine Zeile mit *Ja* und *Nein*. Vor dem Ja wird nichts geladen, und nach einem Nein wird auch später nichts nachgereicht. Beim Meta-Pixel sagt die Zeile dazu, dass auch die Wirkung von Anzeigen gemessen wird. Unten auf der Seite können sie ihre Antwort unter *Statistik* ändern.
+
+- **Google Analytics:** page_view, reservation_time_chosen und reservation_booked, mit party_size und status.
+- **Matomo:** Seitenaufruf und die Ereignisse *Uhrzeit gewählt* und *Reserviert* in der Kategorie *Reservierung*. Der Wert ist die Personenzahl.
+- **Meta-Pixel:** PageView, InitiateCheckout und Schedule, mit num_items und status.
+
+Im eingebetteten Formular auf Ihrer Website misst platzeo mit diesen Diensten nichts und fragt auch nicht. Dort bekommt Ihre Website dieselben Ereignisse und kann sie an ihre eigene Statistik geben, siehe *JavaScript-Widget*.
+
+## Google und Instagram
+
+Unter *Google und Instagram* kopieren Sie den Link zu Ihrer Buchungsseite. Im Google Unternehmensprofil gehört er unter *Buchung*, *Link hinzufügen*. Mit *Bevorzugten Link festlegen* steht er vor den Links anderer Anbieter. In Instagram gehört er in Ihr Profil: *Profil bearbeiten*, *Links*, *Externen Link hinzufügen*.`,
       },
       {
         slug: "api-authentifizierung",
@@ -1978,7 +2223,7 @@ platzeo anonymisiert Gästedaten automatisch ${GUEST_RETENTION_MONTHS} Monate na
 
 Dabei werden Name, E-Mail, Telefon, Notizen, der Anlass und die Antworten auf Zusatzfelder entfernt. Die Reservierungen selbst (Datum, Uhrzeit, Personenzahl, Status) bleiben ohne Personenbezug für Ihre Statistik erhalten.
 
-Ausgenommen sind Gäste mit einem verknüpften Gästekonto: Ihre Daten bleiben, solange das Konto besteht. Eine Treuekarte allein hält einen Gast nicht: Wurde sie ${GUEST_RETENTION_MONTHS} Monate lang weder gestempelt noch eingelöst, wird der Gast wie jeder andere anonymisiert. Die Prüfung läuft jede Nacht. platzeo hält dabei nur fest, wie viele Gäste anonymisiert wurden, nie wer.
+Ausgenommen sind Gäste mit einem verknüpften Gästekonto: Ihre Daten bleiben, solange das Konto besteht. Von Gästen, die Ihren Newsletter bekommen, bleiben nur Name, E-Mail-Adresse und Einwilligung, bis sie ihn abbestellen. Eine Treuekarte allein hält einen Gast nicht: Wurde sie ${GUEST_RETENTION_MONTHS} Monate lang weder gestempelt noch eingelöst, wird der Gast wie jeder andere anonymisiert. Die Prüfung läuft jede Nacht. platzeo hält dabei nur fest, wie viele Gäste anonymisiert wurden, nie wer.
 
 ## Aktivitätsprotokoll
 

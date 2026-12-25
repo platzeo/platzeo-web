@@ -8,7 +8,7 @@ import {
   waitlistEntries,
 } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
-import { authorize, notFound, type RestaurantContext } from "@/lib/permissions/authorize";
+import { authorize, forbidden, notFound, type RestaurantContext } from "@/lib/permissions/authorize";
 import { apiError, isUuid, readJson, validationError } from "@/lib/api-errors";
 import type { RestaurantPermission } from "@/lib/permissions/catalogue";
 import { canSeeReservationDate } from "@/lib/permissions/day-plan";
@@ -28,6 +28,8 @@ import {
 import { cancelledRequestKind } from "@/lib/reservation-declined";
 import { openChangeRequests } from "@/lib/guest-change";
 import { endOffer } from "@/lib/waitlist";
+import { mayMoveMoney } from "@/lib/payments/staff";
+import { withPayments } from "@/lib/payments/summary";
 
 const RESERVATION_NOT_FOUND = "Reservierung nicht gefunden";
 
@@ -65,11 +67,13 @@ async function loadForAnswer(ctx: RestaurantContext, id: string) {
   // the restaurant, or withdrawn by the guest or by expiry.
   const requestKind =
     row.reservation.status === "cancelled" ? await cancelledRequestKind(restaurantId, row.reservation.id) : null;
+  const [{ payment }] = await withPayments([{ id }]);
   return {
     ...(await reservationAnswer(ctx, row.reservation, row.guest)),
     declined: requestKind === "declined",
     withdrawn: requestKind === "withdrawn",
     changeRequest: (await openChangeRequests([row.reservation.id])).get(row.reservation.id) ?? null,
+    payment,
     table: row.table,
   };
 }
@@ -118,6 +122,18 @@ const patchSchema = z
     phone: z.string().trim().max(50).nullable().optional(),
     /** false: no mail to the guest about a changed date or time. */
     notifyGuest: z.boolean().optional(),
+    /**
+     * With `status: "cancelled"` after the free period, for a guest who
+     * phoned: true keeps the deposit, or the right to a fee. Otherwise the
+     * money goes back and the card is removed.
+     */
+    keepPayment: z.boolean().optional(),
+    /**
+     * With the end of a no-show: true gives back the fee that was collected
+     * for it. A cancellation gives it back unless this is false, if the
+     * person may: for everybody else the fee stays.
+     */
+    refundFee: z.boolean().optional(),
     /**
      * The `revision` of the reservation the person had on the screen. When
      * somebody else has changed the same thing or the slot since, the answer
@@ -189,6 +205,7 @@ export async function PATCH(
   ) {
     needed.add(ctx.can("reservations.status") ? "reservations.status" : "reservations.update");
   }
+  if (data.refundFee && !mayMoveMoney(ctx)) return forbidden("payments.manage");
   for (const permission of needed) {
     const denied = await ctx.require(permission);
     if (denied) return denied;
@@ -242,6 +259,8 @@ export async function PATCH(
     id,
     by: ctx,
     revision: data.revision,
+    keepPayment: data.keepPayment,
+    refundFee: data.refundFee ?? (data.status === "cancelled" && mayMoveMoney(ctx)),
     visible: (current) => isVisible(ctx, current),
     patch,
     // The mail to the guest, if the change causes one. `notifyGuest: false`
@@ -277,6 +296,8 @@ export async function PATCH(
       }
       case "offered":
         return apiError("OFFER_WAITS_FOR_GUEST");
+      case "awaits_payment":
+        return apiError("RESERVATION_AWAITS_PAYMENT");
       case "invalid_table":
         return apiError("INVALID_TABLE");
       case "table_taken":

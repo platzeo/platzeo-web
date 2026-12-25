@@ -737,7 +737,12 @@ describe("editing a guest's e-mail address", () => {
     expect((await guestRow(p.guest.id))?.email).toBe(next);
 
     const entries = (await auditOf(p.restaurantId, "guest.updated")).filter((e) => e.entityId === p.guest.id && e.actorKind === "user" && e.actorUserId);
-    expect(entries.at(-1)?.changes).toEqual([{ field: "email", from: null, to: "(geändert)" }]);
+    // The newsletter was ordered for the old address and ends with it.
+    expect(entries.at(-1)?.changes).toEqual([
+      { field: "email", from: null, to: "(geändert)" },
+      expect.objectContaining({ field: "marketingConsent" }),
+    ]);
+    expect((await guestRow(p.guest.id))?.marketingConsent).toBe(false);
     expect(JSON.stringify(entries)).not.toContain(next);
     expect(JSON.stringify(entries)).not.toContain(p.email);
   });

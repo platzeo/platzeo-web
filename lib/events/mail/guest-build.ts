@@ -18,6 +18,8 @@ import {
   guestAccounts,
   guestMailOutbox,
   guests,
+  paymentAttempts,
+  paymentRefunds,
   reservationManageTokens,
   reservations,
   waitlistEntries,
@@ -27,7 +29,7 @@ import {
   restaurants,
 } from "@/lib/db/schema";
 import { ARCHIVED_STATUS } from "@/lib/billing/gate";
-import { dateStrInTz, timeStrInTz } from "@/lib/dates";
+import { dateStrInTz, timeStrInTz, zonedDateTime } from "@/lib/dates";
 import {
   bookingCancelledMail,
   bookingChangedMail,
@@ -53,6 +55,7 @@ import { eventCancelledMail, eventSignupCancelledByRestaurantMail } from "@/lib/
 import { eventTimeRange } from "@/lib/email/event-time";
 import { formatEmailDate } from "@/lib/email/templates";
 import { notConfirmedMail } from "@/lib/email/not-confirmed";
+import { paymentLinkMail } from "@/lib/email/payment-link";
 import { reservationReopenedMail } from "@/lib/email/reservation-reopened";
 import { reviewMail } from "@/lib/email/review";
 import { waitlistMail } from "@/lib/email/waitlist";
@@ -67,6 +70,11 @@ import { guestLangOf, withGuestLang } from "@/lib/guest-language";
 import { isPlaceholderEmail } from "@/lib/guest-placeholder";
 import { ownOriginOf } from "@/lib/custom-domain/active";
 import { eventSignupManageUrl, manageUrl } from "@/lib/manage-links";
+import { paymentsConfigured } from "@/lib/payments/config";
+import { feeIsDue, guestHasUntil } from "@/lib/payments/fee-due";
+import { cancelledPaymentText } from "@/lib/payments/guest-texts";
+import { openAttempt, paymentOfReservation, termsOf } from "@/lib/payments/store";
+import { bookingLink, feeLink, paymentPageUrl } from "@/lib/payments/token";
 import { formatRestaurantAddress } from "@/lib/restaurant-address";
 import { restaurantOrigin } from "@/lib/restaurant-url";
 import { loadReviewSettings, mayAskNow, noteAsked, reviewEndUrls } from "@/lib/reviews";
@@ -117,6 +125,8 @@ type Payload = {
   ending?: "declined" | "guest" | "expired";
   lang?: string;
   again?: boolean;
+  refundId?: string;
+  attemptId?: string;
   declined?: boolean;
   selfSignup?: boolean;
   snapshot?: Record<string, unknown>;
@@ -238,6 +248,16 @@ export async function loadReservationForMail(reservationId: string, conn: Databa
   };
 }
 
+/** What the mail says about a card or a deposit: the terms again, or what became of it. */
+async function paymentNote(kind: GuestMailKind, reservationId: string, lang: "de" | "en"): Promise<string | null> {
+  const terms = kind === "reservation.confirmed" || kind === "reservation.received";
+  if ((!terms && kind !== "reservation.cancelled" && kind !== "reservation.declined") || !paymentsConfigured()) return null;
+  const payment = await paymentOfReservation(reservationId);
+  if (!payment) return null;
+  if (!terms) return cancelledPaymentText(payment, lang);
+  return payment.status === "secured" || payment.status === "paid" ? ((await termsOf(db, payment.id))?.terms.text ?? null) : null;
+}
+
 async function buildReservation(row: GuestMailRow, now: Date): Promise<BuiltGuestMail> {
   const [found, restaurant] = await Promise.all([
     row.entityId ? loadReservationForMail(row.entityId) : null,
@@ -285,6 +305,7 @@ async function buildReservation(row: GuestMailRow, now: Date): Promise<BuiltGues
     customFields: reservation.customFields,
     today: reservation.date === dateStrInTz(now),
     series: payload.series,
+    payment: await paymentNote(kind, reservation.id, lang),
   };
   const withLink = async () => ({
     ...params,
@@ -443,6 +464,100 @@ async function buildReservation(row: GuestMailRow, now: Date): Promise<BuiltGues
       return built(async () => bookingUnansweredMail(await withLink()));
     case "reservation.expired":
       return built(() => bookingExpiredMail({ ...params, bookingUrl: link(restaurant.ownOrigin ?? restaurantOrigin(restaurant.slug)) }));
+    case "reservation.charged": {
+      const [attempt] = payload.attemptId
+        ? await db.select().from(paymentAttempts).where(eq(paymentAttempts.id, payload.attemptId))
+        : [];
+      const accepted = attempt && (await termsOf(db, attempt.paymentId));
+      // Taken back meanwhile: the money goes back, and that has a mail of its own.
+      if (!accepted || attempt.state !== "succeeded" || attempt.withdrawnAt) return { skip: "outdated" };
+      return built(() =>
+        paymentLinkMail({
+          restaurantId: restaurant.id,
+          to: guest.email,
+          guestName: `${guest.firstName} ${guest.lastName}`.trim(),
+          restaurantName: restaurant.name,
+          restaurantPhone: restaurant.phone,
+          restaurantEmail: restaurant.email,
+          restaurantAddress: formatRestaurantAddress(restaurant.address, restaurant.city),
+          lang,
+          visit: zonedDateTime(reservation.date, reservation.time.slice(0, 5)),
+          kind: "charged",
+          cents: attempt.amount,
+          cancelled: reservation.status === "cancelled",
+          byGuest: attempt.guestAskedAt !== null,
+          accepted: { text: accepted.terms.text, at: accepted.acceptedAt },
+        }),
+      );
+    }
+    case "reservation.refund": {
+      const [refund] = payload.refundId
+        ? await db.select().from(paymentRefunds).where(eq(paymentRefunds.id, payload.refundId))
+        : [];
+      if (!refund || !["pending", "succeeded"].includes(refund.state)) return { skip: "outdated" };
+      return built(() =>
+        paymentLinkMail({
+          restaurantId: restaurant.id,
+          to: guest.email,
+          guestName: `${guest.firstName} ${guest.lastName}`.trim(),
+          restaurantName: restaurant.name,
+          restaurantPhone: restaurant.phone,
+          restaurantEmail: restaurant.email,
+          lang,
+          visit: zonedDateTime(reservation.date, reservation.time.slice(0, 5)),
+          kind: "refund",
+          cents: refund.amount,
+          reason: refund.reason,
+        }),
+      );
+    }
+    case "reservation.pay":
+    case "reservation.fee": {
+      const payment = await paymentOfReservation(reservation.id);
+      const attempt = payment && (await openAttempt(db, payment.id));
+      const accepted = payment && (await termsOf(db, payment.id));
+      if (!payment || !attempt || !accepted) return { skip: "outdated" };
+      const origin = restaurant.ownOrigin ?? restaurantOrigin(restaurant.slug);
+      const common = {
+        restaurantId: restaurant.id,
+        to: guest.email,
+        guestName: `${guest.firstName} ${guest.lastName}`.trim(),
+        restaurantName: restaurant.name,
+        restaurantPhone: restaurant.phone,
+        restaurantEmail: restaurant.email,
+        lang,
+        visit: zonedDateTime(reservation.date, reservation.time.slice(0, 5)),
+      };
+      if (kind === "reservation.pay") {
+        if (payment.status !== "open" || !payment.holdUntil || payment.holdUntil <= now) return { skip: "outdated" };
+        const heldUntil = payment.holdUntil;
+        return built(() =>
+          paymentLinkMail({ ...common, kind: "hold", heldUntil, terms: accepted.terms, url: paymentPageUrl(origin, bookingLink(payment), lang) }),
+        );
+      }
+      if (attempt.purpose !== "collect" || attempt.withdrawnAt || !feeIsDue(payment, reservation) || !attempt.expiresAt || attempt.expiresAt <= now) {
+        return { skip: "outdated" };
+      }
+      // Seven days, counted from this mail.
+      const until = guestHasUntil(now);
+      return built(
+        () =>
+          paymentLinkMail({
+            ...common,
+            kind: "fee",
+            cents: attempt.amount,
+            cancelled: reservation.status === "cancelled",
+            until,
+            url: paymentPageUrl(origin, feeLink(attempt, until), lang),
+          }),
+        async (tx) => {
+          await tx
+            .update(paymentAttempts)
+            .set({ expiresAt: until })
+            .where(and(eq(paymentAttempts.id, attempt.id), eq(paymentAttempts.state, "open")));
+        },
+      );
+    }
     default:
       return { skip: "gone" };
   }

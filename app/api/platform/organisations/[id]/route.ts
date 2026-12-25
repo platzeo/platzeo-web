@@ -167,6 +167,7 @@ export async function DELETE(
   if (!result.ok) {
     if (result.reason === "not_found") return apiError("NOT_FOUND", { error: ORG_NOT_FOUND });
     if (result.reason === "subscription") return apiError("ORGANISATION_HAS_SUBSCRIPTION");
+    if (result.reason === "payments") return apiError("ORGANISATION_HAS_PAYMENTS");
     return apiError("ORGANISATION_NAME_MISMATCH", {
       errors: { confirmName: API_ERRORS.ORGANISATION_NAME_MISMATCH.error },
     });

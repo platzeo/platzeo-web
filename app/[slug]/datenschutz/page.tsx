@@ -73,6 +73,7 @@ export default async function TenantPrivacyPage({ params, searchParams }: Props)
         host: new URL(await guestOrigin(slug)).host,
         imprint: r.imprint,
         offers: r.offers,
+        services: r.services,
         platzeoPrivacyUrl: `${rootOrigin()}/datenschutz`,
       })}
       footnote={PRIVACY_TEMPLATE_STAND ? t.stand(PRIVACY_TEMPLATE_STAND) : undefined}

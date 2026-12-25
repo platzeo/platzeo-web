@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { reservations, guests, tables as tablesSchema } from "@/lib/db/schema";
 import { eq, and, or, sql, inArray, gte, lt, lte, desc } from "drizzle-orm";
 import { authorize, notFound, type RestaurantContext } from "@/lib/permissions/authorize";
+import { withPayments } from "@/lib/payments/summary";
 import { apiError, fieldErrors, readJson, validationError } from "@/lib/api-errors";
 import { canSeeReservationDate, reservationWindow } from "@/lib/permissions/day-plan";
 import { adminReservationApiSchema } from "@/lib/validations";
@@ -95,12 +96,14 @@ async function searchReservations(ctx: RestaurantContext, rawQuery: string) {
   const requestKinds = await cancelledRequestsAmong(restaurantId, found.map((r) => r.reservation));
   const answer = await reservationAnswers(ctx, found.map((r) => r.guest));
   return Response.json(
-    found.map((r) => ({
-      ...answer(r.reservation, r.guest),
-      declined: requestKinds.get(r.reservation.id) === "declined",
-      withdrawn: requestKinds.get(r.reservation.id) === "withdrawn",
-      table: r.table,
-    })),
+    await withPayments(
+      found.map((r) => ({
+        ...answer(r.reservation, r.guest),
+        declined: requestKinds.get(r.reservation.id) === "declined",
+        withdrawn: requestKinds.get(r.reservation.id) === "withdrawn",
+        table: r.table,
+      })),
+    ),
   );
 }
 
@@ -129,13 +132,15 @@ async function openRequests(ctx: RestaurantContext, withChanges: boolean) {
   const wishes = await openChangeRequests(rows.map((r) => r.reservation.id));
   const answer = await reservationAnswers(ctx, rows.map((r) => r.guest));
   return Response.json(
-    rows.map((r) => ({
-      ...answer(r.reservation, r.guest),
-      changeRequest: wishes.get(r.reservation.id) ?? null,
-      declined: false,
-      withdrawn: false,
-      table: r.table,
-    })),
+    await withPayments(
+      rows.map((r) => ({
+        ...answer(r.reservation, r.guest),
+        changeRequest: wishes.get(r.reservation.id) ?? null,
+        declined: false,
+        withdrawn: false,
+        table: r.table,
+      })),
+    ),
   );
 }
 
@@ -242,7 +247,7 @@ export async function GET(request: NextRequest) {
     table: r.table,
   }));
 
-  return Response.json(result);
+  return Response.json(await withPayments(result));
 }
 
 export async function POST(request: NextRequest) {

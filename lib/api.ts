@@ -7,6 +7,10 @@ import { followSetupDemand } from "@/lib/two-factor/client";
 import type { DuplicateGuest } from "@/lib/guests/merge";
 import type { ImportKind, Mapping } from "@/lib/import/columns";
 import type { DescribedImport as ImportState, ImportCheck } from "@/lib/import/job";
+import type { AccountView } from "@/lib/payments/account";
+import type { PaymentDetail } from "@/lib/payments/summary";
+import type { LedgerAnswer } from "@/app/api/admin/payments/route";
+import type { PaymentView } from "@/lib/payments/booking";
 import type {
   AdminReservation,
   AdminRestaurant,
@@ -104,6 +108,17 @@ export type FailedGuestMail = {
   address: string | null;
 };
 
+/** What a restaurant asks for a booking (GET /api/booking/[slug]/guarantee). */
+export type OfferedGuarantee = {
+  /** Sent back with the booking: these terms were on the screen. */
+  id: string;
+  kind: "card" | "deposit";
+  amount: number;
+  text: string;
+  button: string;
+  stripe: { publishableKey: string; account: string };
+};
+
 export class ApiError extends Error {
   status: number;
   /** Machine-readable error code from the server (e.g. a BookingErrorCode), if any. */
@@ -198,6 +213,19 @@ async function download(url: string): Promise<DownloadedFile> {
 
 export const api = {
   admin: {
+    getReservationPayment: (id: string) =>
+      request<{ payment: PaymentDetail | null }>(`/api/admin/reservations/${id}/payment`),
+    markDeducted: (id: string, deducted: boolean) =>
+      request<{ payment: PaymentDetail | null }>(`/api/admin/reservations/${id}/payment`, { method: "POST", body: JSON.stringify({ deducted }) }),
+    collectFee: (paymentId: string, data: { amount: number; collected: number }) =>
+      request<{ paid: number; waitsForGuestUntil: string | null }>(`/api/admin/payments/${paymentId}/collect`, { method: "POST", body: JSON.stringify(data) }),
+    refundPayment: (paymentId: string, data: { amount: number; refunded: number; reason?: string }) =>
+      request<{ paid: number; refunded: number }>(`/api/admin/payments/${paymentId}/refund`, { method: "POST", body: JSON.stringify(data) }),
+    getPayments: (month: string) => request<LedgerAnswer>(`/api/admin/payments?month=${month}`),
+    getPaymentAccount: () => request<AccountView>("/api/platform/my-organisation/payments"),
+    openPaymentAccount: (action: "setup" | "dashboard") =>
+      request<{ url: string }>("/api/platform/my-organisation/payments", { method: "POST", body: JSON.stringify({ action }) }),
+    disconnectPaymentAccount: () => request<Done>("/api/platform/my-organisation/payments", { method: "DELETE" }),
     getRestaurant: () => request<AdminRestaurant>("/api/admin/restaurant"),
     updateRestaurant: (data: Record<string, unknown>) =>
       request<AdminRestaurant>("/api/admin/restaurant", {
@@ -594,6 +622,17 @@ export const api = {
         method: "POST",
         body: JSON.stringify(data),
       }),
+    getGuarantee: (slug: string, q: { date: string; time: string; partySize: number; lang: string }) =>
+      request<{ guarantee: OfferedGuarantee | null }>(
+        `/api/booking/${slug}/guarantee?date=${q.date}&time=${q.time}&partySize=${q.partySize}&lang=${q.lang}`
+      ),
+    getPayment: (slug: string, token: string, options: { stored?: boolean } = {}) =>
+      request<PaymentView>(
+        `/api/booking/${slug}/payment?token=${encodeURIComponent(token)}${options.stored ? "&stored=1" : ""}`
+      ),
+    // Also when the page is left right now.
+    leavePayment: (slug: string, token: string) =>
+      fetch(`/api/booking/${slug}/payment?token=${encodeURIComponent(token)}`, { method: "DELETE", keepalive: true }),
   },
   account: {
     get: () => request<OwnAccount>("/api/platform/settings"),

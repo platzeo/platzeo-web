@@ -19,6 +19,7 @@ import { matchCustomFieldAnswers } from "@/lib/booking-fields";
 import { dispatchWebhook } from "@/lib/webhooks";
 import { recordEvent, recordReservationCreated, shortGuestName } from "@/lib/events";
 import { newsletterConsentText } from "@/lib/consent-text";
+import { newsletterOffered, scheduleNewsletterDrain, wantNewsletter } from "@/lib/integrations/newsletter";
 import {
   clientIp,
   generateSecureToken,
@@ -60,6 +61,16 @@ import { asksFirst } from "@/lib/no-shows";
 import { loadBookingGate } from "@/lib/billing/gate";
 import { consumeReservationQuota, type ConsumeResult } from "@/lib/billing/quota";
 import { sendQuotaMailsInBackground } from "@/lib/billing/notify";
+import { tellPaymentsStopped } from "@/lib/payments/account";
+import {
+  accountStillThere,
+  guaranteeOf,
+  guestPayment,
+  holdForPayment,
+  paymentFromSameBrowser,
+} from "@/lib/payments/booking";
+import { termsId } from "@/lib/payments/guarantee";
+import { bookingLink, type PaymentLink } from "@/lib/payments/token";
 
 const CORS = { "Access-Control-Allow-Origin": "*" };
 
@@ -118,7 +129,7 @@ export async function POST(
 
   // Fetch restaurant first so every error below is in its booking language.
   const [restaurant] = await db
-    .select()
+    .select({ ...getTableColumns(restaurants), newsletterOffered })
     .from(restaurants)
     .where(eq(restaurants.slug, slug))
     .limit(1);
@@ -195,7 +206,7 @@ export async function POST(
   // Marketing opt-in is only honoured when the restaurant actually shows the
   // newsletter checkbox, so a forged request can't subscribe a guest silently.
   const marketingConsent =
-    !!restaurant.newsletterEnabled && parsed.data.newsletterOptIn === true;
+    restaurant.newsletterOffered && parsed.data.newsletterOptIn === true;
 
   // The requested slot must be one the public slots endpoint would have
   // offered: inside the hours of that date, on the slot grid, within the
@@ -226,17 +237,31 @@ export async function POST(
   // Determine confirmation mode
   const requestMode = isRequestMode(restaurant, partySize);
 
-  const needsVerification = restaurant.requireEmailVerification;
+  const asRequest = requestMode || restaurant.confirmationMode === "request";
+
+  // No-show protection: a card on file or a deposit (lib/payments). The guest
+  // has read its terms and sends back which ones; a form that did not show
+  // them, or showed others, gets them with the refusal.
+  const guarantee = await guaranteeOf(restaurant, { date, time, partySize, request: asRequest, lang }, now);
+  const awaitsPayment = !!guarantee?.usable;
+  if (guarantee && awaitsPayment && parsed.data.guarantee !== termsId(guarantee.terms)) {
+    const { kind, amount, text, button } = guarantee.terms;
+    return bookingErrorResponse("GUARANTEE_REQUIRED", 409, lang, undefined, CORS, {
+      guarantee: { id: termsId(guarantee.terms), kind, amount, text, button },
+    });
+  }
 
   // Somebody who stayed away too often, if the restaurant set a rule for it.
+  // The terms above are the same for everybody: other ones would tell whoever
+  // types an address that there is such a rule for it.
   const byHand = await asksFirst(restaurant, { email, phone });
+  if (guarantee && byHand) guarantee.terms.request = true;
+
+  // Who pays has shown that the booking is meant: no mail to confirm on top.
+  const needsVerification = restaurant.requireEmailVerification && !awaitsPayment;
 
   // If email verification is required, reservation stays pending until verified
-  const status = needsVerification
-    ? "pending"
-    : requestMode || byHand || restaurant.confirmationMode === "request"
-      ? "pending"
-      : "confirmed";
+  const status = needsVerification || awaitsPayment || asRequest || byHand ? "pending" : "confirmed";
 
   // Candidate tables, single or joined (online-bookable, fitting, area
   // rules), smallest first. The slots route asks for the same.
@@ -279,6 +304,8 @@ export async function POST(
         guest: typeof guests.$inferSelect;
         isNewGuest: boolean;
         usage: ConsumeResult;
+        /** The guarantee of this booking: to be paid now, or missing (`usable` false). */
+        paymentLink: PaymentLink | null;
       }
     | { repeat: Repeat };
   // What a first booking of this kind would be told now. An exact repeat
@@ -447,11 +474,13 @@ export async function POST(
         });
       const { inserted, ...guest } = guestRow;
 
-      // A known guest who ticks the newsletter box is not subscribed (see
-      // above), but the wish is not lost either: it goes into the activity
-      // log of the restaurant, where staff can see it and ask at the visit.
-      // What would make it a consent is a confirmation from the mailbox
-      // (double opt-in), which does not exist yet.
+      // The newsletter service asks the mailbox itself (double opt-in), so a
+      // known guest can be sent there too.
+      if (marketingConsent) await wantNewsletter(tx, guest);
+
+      // Our own record of a known guest stays as it is (see above): only the
+      // service learns whether the mailbox said yes. The wish goes into the
+      // activity log of the restaurant.
       if (!inserted && marketingConsent && !guest.marketingConsent) {
         await recordEvent(
           { guest },
@@ -460,9 +489,9 @@ export async function POST(
             restaurantId: restaurant.id,
             organisationId: restaurant.orgId,
             entity: { type: "guest", id: guest.id, label: shortGuestName(guest) },
-            summary: `Newsletter bei der Online-Buchung gewünscht, nicht eingetragen (Adresse nicht bestätigt): ${shortGuestName(guest)}`,
-            // The guest record reads it back for every role (V2A-301).
-            meta: { newsletterWish: true },
+            summary: `Newsletter bei der Online-Buchung gewünscht, Bestätigung per E-Mail angefragt: ${shortGuestName(guest)}`,
+            // Read back when the guest is deleted (askedInLog).
+            meta: { askedToConfirm: true },
             realtime: false,
           },
           tx,
@@ -486,6 +515,7 @@ export async function POST(
           partySize,
           durationMinutes,
           status,
+          waitingFor: awaitsPayment ? "payment" : needsVerification ? "verification" : null,
           occasion: parsed.data.occasion || null,
           notes: parsed.data.notes || null,
           customFields: customFieldAnswers.length > 0 ? customFieldAnswers : null,
@@ -508,15 +538,24 @@ export async function POST(
         });
       }
 
+      let paymentLink: PaymentLink | null = null;
+      if (guarantee) {
+        // The owner disconnected the account in this very moment: the terms
+        // the guest accepted do not hold any more.
+        if (!(await accountStillThere(tx, guarantee.account))) throw BookingConflictError.code("SLOT_NOT_AVAILABLE", lang);
+        paymentLink = await holdForPayment(tx, { reservation, guarantee, browserKey: parsed.data.browserKey, now });
+      }
+
       await recordReservationCreated(
         api?.ctx ?? { guest },
-        { reservation, guest, awaitingVerification: needsVerification, online: true },
+        { reservation, guest, awaitingVerification: needsVerification, awaitingPayment: awaitsPayment, online: true },
         tx,
       );
 
       // The mail to the guest: the link that confirms the booking, the
-      // confirmation, or that the request arrived.
-      await queueReservationMail(tx, guestMailFor(reservation, needsVerification), reservation);
+      // confirmation, or that the request arrived. While the guest pays there
+      // is nothing to say yet (lib/payments/settle.ts).
+      if (!awaitsPayment) await queueReservationMail(tx, guestMailFor(reservation, needsVerification), reservation);
 
       // Count the reservation against the organisation's monthly allowance.
       // Last step on purpose: it takes the counter lock, which is held until
@@ -530,7 +569,7 @@ export async function POST(
       });
       await api?.onBooked?.(tx, reservation.id);
 
-      return { reservation, guest, isNewGuest: inserted, usage };
+      return { reservation, guest, isNewGuest: inserted, usage, paymentLink };
     });
   } catch (err) {
     if (err instanceof BookingConflictError) {
@@ -543,6 +582,27 @@ export async function POST(
   if (result.repeat) {
     // Counted like a booking, as a first one would be.
     await rateLimitDb(slugLimitKey, 60, 60_000);
+    // The answer to the first request got lost, or the guest pressed twice:
+    // the browser that made the booking goes on with its payment. Whoever
+    // only knows the address, the day and the time does not.
+    const own = await paymentFromSameBrowser(result.repeat.reservation.id, parsed.data.browserKey);
+    const payment = own && (await guestPayment(bookingLink(own), slug));
+    if (payment) {
+      await notBefore(startedAt);
+      return Response.json(
+        {
+          id: result.repeat.reservation.id,
+          status: payment.reservation.status,
+          date,
+          time,
+          partySize,
+          durationMinutes,
+          guest: { firstName, lastName, email },
+          ...(payment.state === "open" ? { payment } : {}),
+        },
+        { status: 201, headers: CORS },
+      );
+    }
     // The address hears again what stands, at most once an hour per
     // booking. Nothing of this is awaited: the answer must not wait for
     // what only a repeat does.
@@ -565,6 +625,9 @@ export async function POST(
       durationMinutes,
       guest: { firstName, lastName, email },
     };
+    // Where a first booking would have to pay, the guest is told to look into
+    // the mailbox, whether this one is paid for, waits or was made by hand.
+    if (awaitsPayment) return Response.json({ ...answer, repeated: true }, { status: 201, headers: CORS });
     return Response.json(needsVerification ? { ...answer, verificationRequired: true } : answer, {
       status: 201,
       headers: CORS,
@@ -572,12 +635,36 @@ export async function POST(
   }
 
   const { reservation, guest, isNewGuest, usage } = result;
+  if (marketingConsent) scheduleNewsletterDrain();
 
   // One more booking for this restaurant in this minute (see slugLimitKey).
   await rateLimitDb(slugLimitKey, 60, 60_000);
 
   // 80 % / 100 % / grace / stopped mails to the owners, each once a month.
   sendQuotaMailsInBackground(usage.orgId, usage.period, usage.notifications);
+
+  if (result.paymentLink && awaitsPayment) {
+    // Mails, devices and webhooks hear of the booking once it is paid.
+    const payment = await guestPayment(result.paymentLink, slug);
+    await notBefore(startedAt);
+    return Response.json(
+      {
+        id: reservation.id,
+        // Confirmed already when Stripe refused and the booking goes without.
+        status: payment?.reservation.status ?? reservation.status,
+        date: reservation.date,
+        time,
+        partySize: reservation.partySize,
+        durationMinutes: reservation.durationMinutes,
+        guest: { firstName, lastName, email },
+        ...(payment?.state === "open" ? { payment } : {}),
+      },
+      { status: 201, headers: CORS },
+    );
+  }
+  if (guarantee && !guarantee.usable) {
+    void tellPaymentsStopped(guarantee.account).catch((err) => console.error("[payments] owner could not be told", err));
+  }
 
   if (isNewGuest) {
     dispatchWebhook({
@@ -636,6 +723,12 @@ async function resendForRepeat(
   reservation: Repeat["reservation"],
   lang: ReturnType<typeof resolveBookingLang>,
 ): Promise<void> {
+  if (reservation.waitingFor === "payment") {
+    // The link to the payment, to the address of the booking and to nobody else.
+    if (!(await rateLimitDb(`reserve:pay-link:${reservation.id}`, 1, 600_000)).ok) return;
+    await db.transaction((tx) => queueReservationMail(tx, "reservation.pay", reservation, { lang, again: true, moment: new Date() }));
+    return;
+  }
   if (!(await rateLimitDb(`reserve:again:${reservation.id}`, 1, 3_600_000)).ok) return;
   const [open] = await db
     .select({ id: bookingVerifications.id })

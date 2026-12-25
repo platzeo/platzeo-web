@@ -9,6 +9,7 @@
  * Descriptions are in English for the model; the routes' messages, which the
  * assistant passes on to the person, are German.
  */
+import { paymentWords, type PaymentBrief } from "@/lib/payments/words";
 import { z } from "zod";
 import { and, asc, eq } from "drizzle-orm";
 import { todayStr } from "@/lib/dates";
@@ -85,6 +86,10 @@ const RESTAURANT_FIELDS = [
   "waitlistOfferMinutes",
   "areaChoiceEnabled",
   "groupRequestsEnabled",
+  "guaranteeMode",
+  "guaranteeCentsPerPerson",
+  "guaranteeFromPartySize",
+  "guaranteeDeadlineHours",
 ] as const;
 
 const SHIFT_FIELDS = ["dayOfWeek", "name", "startTime", "endTime", "guestsPerStart", "isActive"] as const;
@@ -103,7 +108,8 @@ function reservationOf(row: unknown): Row {
   const guest = r.guest as Row | null | undefined;
   const table = r.table as Row | null | undefined;
   return {
-    ...pick(r, ["id", "date", "status", "partySize", "durationMinutes", "source", "occasion", "notes", "tableId", "declined", "withdrawn", "offeredUntil", "guestNotified", "revision"]),
+    ...pick(r, ["id", "date", "status", "waitingFor", "partySize", "durationMinutes", "source", "occasion", "notes", "tableId", "declined", "withdrawn", "offeredUntil", "guestNotified", "revision"]),
+    ...(r.payment ? { payment: paymentWords(r.payment as PaymentBrief) } : {}),
     time: typeof r.time === "string" ? r.time.slice(0, 5) : r.time,
     guest: guest ? pick(guest, ["id", "firstName", "lastName", "email", "phone", "noShowCount", "notes"]) : null,
     table: table ? pick(table, ["id", "name"]) : null,
@@ -195,7 +201,7 @@ const SETUP: McpTool[] = [
     name: "update_restaurant",
     title: "Restaurant ändern",
     description:
-      "Changes the profile or the booking rules. Send only the fields that change. Profile: name, description, address, city, phone, email (the restaurant's contact address for guests), impressumUrl and privacyUrl (full https:// links to the restaurant's own pages). Booking rules: minAdvanceHours (how many hours ahead a guest must book), maxAdvanceDays (how far ahead guests can book), slotIntervalMinutes (15 or 30 are usual), defaultTurnoverMinutes (how long a party keeps its table), turnoverByPartySize (per party size, e.g. {\"6\": 150}), bufferMinutes (time to clear a table), minPartySize and maxPartySize (smallest and largest party that can book online), sameDayCutoff (from this time on, e.g. \"17:00\", guests cannot book for the same day; null for no such time), requestModeAbovePartySize (larger parties only send a request), confirmationMode (\"instant\": bookings are confirmed at once, \"request\": the restaurant confirms each one), requireEmailVerification (online guests confirm their address before the booking counts), guestChangeHours (guests can change a reservation online until this many hours before the visit), waitlistEnabled (guests can join a waitlist on a full day; staff offer them a table that becomes free), waitlistOfferMinutes (how long a guest has to accept an offered table), areaChoiceEnabled (guests pick an area such as the terrace while booking), groupRequestsEnabled (parties above maxPartySize can send a request with a message), tableWarningMinutes (staff are warned this long before the next party needs a table). Opening hours: federalState (two letters, e.g. BY; decides which public holidays list_holidays names). The look and texts of the booking page are update_booking_page.",
+      "Changes the profile or the booking rules. Send only the fields that change. Profile: name, description, address, city, phone, email (the restaurant's contact address for guests), impressumUrl and privacyUrl (full https:// links to the restaurant's own pages). Booking rules: minAdvanceHours (how many hours ahead a guest must book), maxAdvanceDays (how far ahead guests can book), slotIntervalMinutes (15 or 30 are usual), defaultTurnoverMinutes (how long a party keeps its table), turnoverByPartySize (per party size, e.g. {\"6\": 150}), bufferMinutes (time to clear a table), minPartySize and maxPartySize (smallest and largest party that can book online), sameDayCutoff (from this time on, e.g. \"17:00\", guests cannot book for the same day; null for no such time), requestModeAbovePartySize (larger parties only send a request), confirmationMode (\"instant\": bookings are confirmed at once, \"request\": the restaurant confirms each one), requireEmailVerification (online guests confirm their address before the booking counts), guestChangeHours (guests can change a reservation online until this many hours before the visit), waitlistEnabled (guests can join a waitlist on a full day; staff offer them a table that becomes free), waitlistOfferMinutes (how long a guest has to accept an offered table), areaChoiceEnabled (guests pick an area such as the terrace while booking), groupRequestsEnabled (parties above maxPartySize can send a request with a message), tableWarningMinutes (staff are warned this long before the next party needs a table), no-show protection: guaranteeMode (off, \"card\": guests leave a card that can be charged when they do not come, \"deposit\": guests pay ahead; needs a connected Stripe account), guaranteeCentsPerPerson (amount per person in cents), guaranteeFromPartySize (asked from this party size on), guaranteeDeadlineHours (cancelling is free until this many hours before the visit). Opening hours: federalState (two letters, e.g. BY; decides which public holidays list_holidays names). The look and texts of the booking page are update_booking_page.",
     needs: ["settings.profile", "settings.booking_rules", "settings.hours"],
     input: z.object({
       name: z.string().min(1).max(120).optional(),
@@ -225,6 +231,10 @@ const SETUP: McpTool[] = [
       areaChoiceEnabled: z.boolean().optional(),
       groupRequestsEnabled: z.boolean().optional(),
       tableWarningMinutes: z.number().int().optional(),
+      guaranteeMode: z.enum(["off", "card", "deposit"]).optional(),
+      guaranteeCentsPerPerson: z.number().int().optional(),
+      guaranteeFromPartySize: z.number().int().optional(),
+      guaranteeDeadlineHours: z.number().int().optional(),
     }),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     run: async (args) => {
@@ -477,7 +487,7 @@ const BOOKINGS: McpTool[] = [
     name: "list_reservations",
     title: "Reservierungen ansehen",
     description:
-      "Reservations of one day, ordered by time, with guest and table. Or, with `search`, reservations whose guest name, email or phone matches. Without a date: today.",
+      "Reservations of one day, ordered by time, with guest and table. Or, with `search`, reservations whose guest name, email or phone matches. Without a date: today. A pending one says in `waitingFor` what it waits for: the guest's payment, the guest's email verification or the restaurant's answer (request). While it waits for payment it can only be cancelled.",
     needs: ["reservations.read"],
     input: z.object({
       date: dateField.optional(),
@@ -672,17 +682,22 @@ const BOOKINGS: McpTool[] = [
     name: "cancel_reservation",
     title: "Reservierung stornieren",
     description:
-      "Cancels a reservation, or declines an open request. The guest is told by email. Ask the person before calling.",
+      "Cancels a reservation, or declines an open request. The guest is told by email. A deposit goes back and a card on file is removed, unless keepPayment is true, which only counts after the free cancellation period. A fee that was collected already stays; owners and managers can refund it in the admin. Ask the person before calling, and name the deposit if there is one.",
     needs: ["reservations.cancel"],
-    input: z.object({ id: uuidField("reservation"), confirm: confirmField, revision: revisionField }),
+    input: z.object({
+      id: uuidField("reservation"),
+      confirm: confirmField,
+      revision: revisionField,
+      keepPayment: z.boolean().optional().describe("The guest cancelled too late: keep the deposit or the card."),
+    }),
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
-    run: async ({ id, revision }) =>
+    run: async ({ id, revision, keepPayment }) =>
       answer(
         await callRoute(handler(reservationRoute.PATCH), {
           method: "PATCH",
           path: `/api/admin/reservations/${id}`,
           params: { id },
-          body: { status: "cancelled", revision },
+          body: { status: "cancelled", revision, keepPayment },
         }),
         reservationOf,
       ),

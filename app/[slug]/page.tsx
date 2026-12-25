@@ -9,6 +9,7 @@ import { getBookingStrings } from "@/lib/booking-i18n";
 import { guestOrigin } from "@/lib/custom-domain/active";
 import { closedPanelEmail, getPublicRestaurant } from "@/lib/public-restaurant";
 import { getGuestProgram } from "@/lib/loyalty/public";
+import { trackingOf } from "@/lib/integrations/connections";
 import { redirectOldSlugOrNotFound } from "@/lib/slug-redirects";
 import { storedGuestLang } from "@/lib/guest-language";
 import { JsonLd } from "@/components/directory/json-ld";
@@ -105,7 +106,7 @@ export default async function LandingPage({ params, searchParams }: Props) {
     : null;
 
   return (
-    <BookingPageShell restaurant={{ ...r, email: await closedPanelEmail(r) }} slug={slug} scope={SCOPE} mode="page" loyaltyHref={loyaltyHref} langOverride={langOverride}
+    <BookingPageShell restaurant={{ ...r, email: await closedPanelEmail(r) }} slug={slug} scope={SCOPE} mode="page" tracking={await trackingOf(r.id)} loyaltyHref={loyaltyHref} langOverride={langOverride}
       formProps={{ initialSelection, from: query.from === "directory" ? "directory" : undefined }}>
       <JsonLd data={jsonLd} />
       <ActivitiesSection slug={slug} lang={lang} privacyUrl={r.privacyUrl} restaurantName={r.name} />
