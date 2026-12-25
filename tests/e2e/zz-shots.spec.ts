@@ -8,6 +8,7 @@ import { STAFF_PASSWORD, restaurantId } from "@/lib/db/seed/world";
 import { applyMailBrand } from "@/lib/email/brand";
 import * as mails from "@/lib/email/templates";
 import { waitlistToken } from "@/lib/waitlist/link";
+import { login } from "../helpers/auth";
 import { db, resetDb, schema } from "../helpers/db";
 import { TEST_ORIGIN, tenantUrl, uniqueEmail } from "../helpers/env";
 import { createOwnedRestaurant } from "../helpers/fixtures";
@@ -110,6 +111,8 @@ async function open(browser: Browser, phone: boolean, dark = false): Promise<Bro
   return context;
 }
 
+test.describe.configure({ retries: 0 });
+
 test("shots", async ({ browser }) => {
   test.setTimeout(20 * 60_000);
   await resetDb({ seed: true });
@@ -207,6 +210,9 @@ test("shots", async ({ browser }) => {
   const only = (process.env.SHOTS_ONLY ?? "").split(" ").filter(Boolean);
   const wanted = only.length ? screens.filter((s) => only.some((o) => s.name.startsWith(o))) : screens;
 
+  // Once, before the two run side by side: a two-factor code works once.
+  await login("kathrin.berger@wirtshausgruppe.test", STAFF_PASSWORD);
+  await login("admin@platzeo.test", STAFF_PASSWORD);
   await Promise.all([true, false].map(async (phone) => {
     const contexts = new Map<Who, BrowserContext>();
     for (const who of [undefined, "owner", "platform", "guest"] as Who[]) {
@@ -219,9 +225,8 @@ test("shots", async ({ browser }) => {
       contexts.set(who, context);
     }
     const done: string[] = [];
-    // Three pages at a time.
     const queue = [...wanted];
-    await Promise.all([0, 1, 2].map(async () => {
+    await Promise.all([0, 1, 2, 3].map(async () => {
       for (let s = queue.shift(); s; s = queue.shift()) {
         const name = `${s.name}${phone ? "-m" : "-d"}`;
         const page = await contexts.get(s.as)!.newPage();
