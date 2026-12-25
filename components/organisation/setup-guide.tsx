@@ -82,7 +82,7 @@ const STEP_TEXT: Record<GuideStepId, { name: string; open: string; done: string;
 const STEP_HREF: Record<Exclude<GuideStepId, "email">, { open: string; done: string }> = {
   hours: { open: "/admin/settings?tab=hours", done: "/admin/settings?tab=hours" },
   tables: { open: "/admin/settings/tables?new=1", done: "/admin/settings/tables" },
-  imprint: { open: "/admin/booking-page?tab=content&field=impressum-legal-form", done: "/admin/booking-page?tab=content&field=impressum-url" },
+  imprint: { open: "/admin/booking-page?tab=legal&field=empty", done: "/admin/booking-page?tab=legal" },
   bookingPage: { open: "/admin/booking-page", done: "/admin/booking-page" },
 };
 
@@ -557,7 +557,7 @@ function ImprintNotice() {
     >
       <p>
         Ihre Buchungsseite hat kein Impressum.{" "}
-        <Link href="/admin/booking-page?tab=content&field=impressum-legal-form" className={LINK}>
+        <Link href="/admin/booking-page?tab=legal&field=empty" className={LINK}>
           Eintragen
         </Link>
       </p>
@@ -684,7 +684,7 @@ function Recommended({
 }) {
   if (state.hasContact && !legalMissing) return null;
   // The field to start with: the first of the two that is missing.
-  const legalField = !state.hasImprint ? "impressum-url" : "datenschutz-url";
+  const legalField = !state.hasImprint ? "empty" : "datenschutz-url";
   return (
     <div className="mt-4 text-sm leading-relaxed text-[var(--color-on-surface-variant)]">
       <p>Empfohlen, aber kein Muss für den Start:</p>
@@ -700,7 +700,7 @@ function Recommended({
         {legalMissing && (
           <li data-testid="setup-guide-legal">
             Auf Ihrer Buchungsseite {legalPlural ? "fehlen" : "fehlt"} noch {legalMissing}.{" "}
-            <Link href={`/admin/booking-page?tab=content&field=${legalField}`} className={LINK}>
+            <Link href={`/admin/booking-page?tab=legal&field=${legalField}`} className={LINK}>
               Auf der Buchungsseite eintragen
             </Link>
           </li>
@@ -748,10 +748,10 @@ function Finished({ state }: { state: State }) {
             {" "}
             Auf der Seite {legalPlural ? "fehlen" : "fehlt"} noch {legalMissing}:{" "}
             <Link
-              href={`/admin/booking-page?tab=content&field=${!state.hasImprint ? "impressum-url" : "datenschutz-url"}`}
+              href={`/admin/booking-page?tab=legal&field=${!state.hasImprint ? "empty" : "datenschutz-url"}`}
               className={LINK}
             >
-              unter Buchungsseite, „Inhalte &amp; Texte“ eintragen
+              unter Buchungsseite, „Impressum &amp; Datenschutz“ eintragen
             </Link>
             .
           </>
