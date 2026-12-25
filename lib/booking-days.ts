@@ -198,6 +198,18 @@ export async function loadBookingDays(restaurant: Restaurant, from: string, to: 
       }
       return { ok: false };
     },
+
+    /** Why staff cannot give a party the tables they picked; null: they can. */
+    pickedProblem(ids: readonly string[], { date, time, durationMinutes }: Pick<Seating, "date" | "time" | "durationMinutes">) {
+      const { reservations } = day(date);
+      const start = timeToMinutes(time);
+      const slot = { start, end: start + durationMinutes + bufferMinutes };
+      const picked = houseTables.filter((t) => ids.includes(t.id));
+      if (picked.length !== ids.length || picked.some((t) => t.status === "maintenance")) return "invalid_table" as const;
+      // One by one: an event does not stop staff, as anywhere else.
+      const allFree = picked.every((t) => findFreeTable([t], slot, reservations, [], bufferMinutes, null, taken(date)) !== null);
+      return allFree ? null : ("table_taken" as const);
+    },
   };
 }
 

@@ -76,7 +76,7 @@ const wait = (email: string, json: Json = {}) =>
     json: { date: DATE, timeFrom: "18:00", timeTo: "18:00", partySize: 2, firstName: "Willi", lastName: "Wartet", email, ...json },
   });
 const entryOf = async (email: string) => (await db.select().from(waitlistEntries).where(eq(waitlistEntries.email, email)))[0];
-const offer = (id: string) => request(`/api/admin/waitlist/${id}/offer`, { method: "POST", jar: owner });
+const offer = (id: string, json: Json = {}) => request(`/api/admin/waitlist/${id}/offer`, { method: "POST", jar: owner, json });
 
 /** Somebody waits for 18:00, and then the reservation at `freed` is cancelled. */
 async function waitingWithFreeTable() {
@@ -289,6 +289,29 @@ describe("the waitlist", () => {
     expect(await db.select().from(schema.guests).where(eq(schema.guests.email, email))).toEqual([]);
     expect(await entryOf(email)).toMatchObject({ status: "waiting", reservationId: null });
     expect((await book()).status).toBe(201);
+  });
+
+  it("offers seats without a table for the group only with the tables staff pick", async () => {
+    const house = eq(schema.restaurants.id, home.restaurant.id);
+    const email = uniqueEmail("gruppe");
+    await db.update(schema.restaurants).set({ maxPartySize: 9, requestModeAbovePartySize: 6 }).where(house);
+    try {
+      const gone = await reservation({ tableId: T3, partySize: 6 });
+      expect((await wait(email, { partySize: 9 })).status).toBe(201);
+      await db.update(reservations).set({ status: "cancelled" }).where(eq(reservations.id, gone.id));
+      const { id } = await entryOf(email);
+
+      expect((await offer(id)).json()).toMatchObject({ code: "WAITLIST_PICK_TABLES" });
+      expect(await entryOf(email)).toMatchObject({ status: "waiting", reservationId: null });
+
+      const picked = await offer(id, { time: "18:00", tableIds: [T2, T3] });
+      expect(picked.status, picked.body).toBe(200);
+      const held = await load((await entryOf(email)).reservationId!);
+      expect([held.tableId, held.combinedTableIds]).toEqual([T2, [T2, T3]]);
+      expect((await book({ partySize: 4 })).status).toBe(409);
+    } finally {
+      await db.update(schema.restaurants).set({ maxPartySize: 6, requestModeAbovePartySize: home.restaurant.requestModeAbovePartySize }).where(house);
+    }
   });
 
   it("is not accepted for the guest by confirming it, only by the action made for that, and stays without a name in the log", async () => {

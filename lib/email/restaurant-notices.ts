@@ -256,23 +256,33 @@ export function waitlistNotice(data: {
   restaurant: NoticeRestaurant;
   /** YYYY-MM-DD */
   date: string;
-  /** Who a table is free for, and from when. */
-  rows: { guestName: string; time: string; partySize: number }[];
+  /** Who a table is free for, and from when. `seatsOnly`: seats enough, but no table for the party. */
+  rows: { guestName: string; time: string; partySize: number; seatsOnly?: boolean }[];
   adminUrl: string;
 }): NoticeMail {
-  const [first] = data.rows;
+  const rows = [...data.rows].sort((a, b) => Number(!!a.seatsOnly) - Number(!!b.seatsOnly));
+  const [first] = rows;
+  // Only when it holds for everybody on it: a table that fits is the better news.
+  const seats = !!first.seatsOnly;
+  const what = seats
+    ? "sind Pl&auml;tze frei geworden, aber kein Tisch, der f&uuml;r die ganze Gruppe passt. Sie entscheiden, wem Sie sie anbieten, und w&auml;hlen die Tische dazu aus. Bis dahin k&ouml;nnen sie"
+    : "ist ein Tisch frei geworden. Sie entscheiden, wem Sie ihn anbieten. Bis dahin k&ouml;nnen ihn";
   return {
     subject: subjectLine(
-      `Tisch frei für die Warteliste: ${shortDay(data.date)}, ${first.time} Uhr, ${persons(first.partySize)}`,
+      `${seats ? "Plätze" : "Tisch"} frei für die Warteliste: ${shortDay(data.date)}, ${first.time} Uhr, ${persons(first.partySize)}`,
     ),
     html: wrap(
       `
-    ${headline("Ein Tisch passt f&uuml;r Ihre Warteliste")}
+    ${headline(seats ? "Pl&auml;tze sind frei f&uuml;r Ihre Warteliste" : "Ein Tisch passt f&uuml;r Ihre Warteliste")}
     ${paragraph("Guten Tag,")}
     ${paragraph(
-      `am ${h(formatEmailDate(data.date, "de"))} ist ein Tisch frei geworden. Sie entscheiden, wem Sie ihn anbieten. Bis dahin k&ouml;nnen ihn auch andere G&auml;ste online reservieren.`,
+      `am ${h(formatEmailDate(data.date, "de"))} ${what} auch andere G&auml;ste online reservieren.`,
     )}
-    ${block(data.rows.map((r) => row(`${h(r.time)} Uhr, ${h(persons(r.partySize))}`, h(r.guestName))))}
+    ${block(
+      rows.map((r) =>
+        row(`${h(r.time)} Uhr, ${h(persons(r.partySize))}${r.seatsOnly && !seats ? ", kein passender Tisch" : ""}`, h(r.guestName)),
+      ),
+    )}
     ${primaryButton(data.adminUrl, "Warteliste öffnen")}
   `,
       data.restaurant,

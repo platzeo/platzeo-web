@@ -9,6 +9,10 @@
  * like any other. The guest accepts with one press (`acceptOffer`), or the
  * offer ends and the guest is still on the list.
  *
+ * A group that books on request can fit into the free seats without a table
+ * for it. An offer then holds nothing, and others could book the seats while
+ * the guest says yes: staff are told, and pick the tables or go without.
+ *
  * Counting: the offer takes a unit of the plan like an online booking and
  * gives it back when it ends. A place on the list costs nothing.
  *
@@ -48,19 +52,30 @@ export function announce(event: Extract<WebhookEvent, `waitlist.${string}`>, ent
   dispatchWebhook({ restaurantId: entry.restaurantId, event, data: { entry, ...extra } });
 }
 
-/** The starts the guest would take that a table is free at, far enough ahead to offer them. */
-export function freeTimesFor(days: BookingDays, entry: WaitlistEntry, now: Date): string[] {
+/** `table`: one that fits is free, else only seats enough at several tables. */
+type FreeTime = { time: string; table: boolean };
+
+/** The starts the guest would take that there is room at, far enough ahead to offer them. */
+function freeTimesFor(restaurant: Restaurant, days: BookingDays, entry: WaitlistEntry, now: Date): FreeTime[] {
+  const { date, partySize } = entry;
+  const durationMinutes = turnoverMinutesFor(restaurant, partySize);
   return inWindow(days.slots(entry.date, entry.partySize), entry)
     .filter(
       (s) =>
         s.available &&
         zonedDateTime(entry.date, s.time).getTime() - now.getTime() >= 2 * SHORTEST_OFFER_MINUTES * 60_000,
     )
-    .map((s) => s.time);
+    .map(({ time }) => {
+      const seated = days.seat({ date, time, partySize, durationMinutes });
+      return { time, table: seated.ok && seated.tables.length > 0 };
+    });
 }
 
-/** The one of them to offer, if any. */
-const fitFor = (days: BookingDays, entry: WaitlistEntry, now: Date) => bestTime(freeTimesFor(days, entry, now), entry);
+const times = (free: readonly FreeTime[]) => free.map((f) => f.time);
+
+/** The one of them to offer, if any: with a table before one with seats only. */
+const suggestedTime = (free: readonly FreeTime[], entry: WaitlistEntry) =>
+  bestTime(times(free.filter((f) => f.table)), entry) ?? bestTime(times(free), entry);
 
 /** The limits for guests who book do not apply: here the restaurant decides. */
 const forStaff = (restaurant: Restaurant): Restaurant => ({ ...restaurant, minAdvanceHours: 0, sameDayCutoff: null });
@@ -196,14 +211,19 @@ async function deleteOffers(tx: Tx, which: SQL): Promise<void> {
 
 export type OfferResult =
   | { ok: true; entry: WaitlistEntry; reservation: Reservation }
-  | { ok: false; reason: "gone" | "full" | "too_late" };
+  /** `pick_tables`: there are seats, but no table for the party. Somebody decides. */
+  | { ok: false; reason: "gone" | "full" | "too_late" | "pick_tables" | "invalid_table" | "table_taken" };
 
-/** `at`: another free start than the one that fits best. */
+/**
+ * `at`: another free start than the one that fits best. `tables`: the ones
+ * staff picked, empty for an offer that knowingly holds none. Left out, the
+ * offer goes out only with a table that fits.
+ */
 export async function offerTable(
   restaurant: Restaurant,
   entryId: string,
   by: EventBy,
-  { at, now = new Date() }: { at?: string; now?: Date } = {},
+  { at, tables, now = new Date() }: { at?: string; tables?: readonly string[]; now?: Date } = {},
 ): Promise<OfferResult> {
   const [seen] = await db
     .select()
@@ -222,13 +242,21 @@ export async function offerTable(
 
     const house = forStaff(restaurant);
     const days = await loadBookingDays(house, entry.date, entry.date, { conn: tx, now, opening });
-    const free = freeTimesFor(days, entry, now);
-    const time = at === undefined ? bestTime(free, entry) : free.includes(at) ? at : null;
+    const free = freeTimesFor(restaurant, days, entry, now);
+    const time = at === undefined ? suggestedTime(free, entry) : times(free).includes(at) ? at : null;
     const until = time && offerEnd(zonedDateTime(entry.date, time), restaurant.waitlistOfferMinutes, now);
     if (!time || !until) return { ok: false, reason: "full" };
     const durationMinutes = turnoverMinutesFor(restaurant, entry.partySize);
-    const seated = days.seat({ date: entry.date, time, partySize: entry.partySize, durationMinutes });
-    if (!seated.ok) return { ok: false, reason: "full" };
+    let held = tables;
+    if (held) {
+      const problem = days.pickedProblem(held, { date: entry.date, time, durationMinutes });
+      if (problem) return { ok: false, reason: problem };
+    } else {
+      const seated = days.seat({ date: entry.date, time, partySize: entry.partySize, durationMinutes });
+      if (!seated.ok) return { ok: false, reason: "full" };
+      if (seated.tables.length === 0) return { ok: false, reason: "pick_tables" };
+      held = seated.tables;
+    }
 
     // As the reserve route: a known address keeps its record and takes the
     // name and the number of whoever is coming.
@@ -246,7 +274,7 @@ export async function offerTable(
       .values({
         restaurantId: restaurant.id,
         guestId: person.id,
-        ...tableColumns(seated.tables),
+        ...tableColumns(held),
         date: entry.date,
         time,
         partySize: entry.partySize,
@@ -493,6 +521,8 @@ export async function checkWaitlists(now: Date = new Date()): Promise<WaitlistRe
   return report;
 }
 
+type Fit = { entry: WaitlistEntry; time: string; table: boolean };
+
 /** One day of one restaurant. True when the restaurant was told of a new fit. */
 async function lookForTables(restaurant: Restaurant, entries: WaitlistEntry[], now: Date): Promise<boolean> {
   const { date } = entries[0];
@@ -502,26 +532,31 @@ async function lookForTables(restaurant: Restaurant, entries: WaitlistEntry[], n
     for (const entry of entries) await removeEntry(restaurant.id, entry.id, { system: "cron" }, now);
     return false;
   }
-  const fits = entries.map((entry) => ({ entry, time: fitFor(days, entry, now) }));
+  const fits = entries.map((entry) => {
+    const free = freeTimesFor(restaurant, days, entry, now);
+    const time = suggestedTime(free, entry);
+    return { entry, time, table: free.some((f) => f.time === time && f.table) };
+  });
   const lost = fits.filter((f) => !f.time && f.entry.fitsAt).map((f) => f.entry.id);
   if (lost.length > 0) {
     await db.update(waitlistEntries).set({ fitsAt: null }).where(inArray(waitlistEntries.id, lost));
   }
-  const found = fits.filter((f): f is { entry: WaitlistEntry; time: string } => !!f.time && !f.entry.fitsAt);
+  const found = fits.filter((f): f is Fit => !!f.time && !f.entry.fitsAt);
   if (found.length === 0) return false;
 
   return db.transaction(async (tx) => {
-    const told: { entry: WaitlistEntry; time: string }[] = [];
-    for (const { entry, time } of found) {
+    const told: Fit[] = [];
+    for (const { entry, time, table } of found) {
       // Only the run that sets it tells: two processes may look at once.
       const [mine] = await tx
         .update(waitlistEntries)
         .set({ fitsAt: time })
         .where(and(eq(waitlistEntries.id, entry.id), eq(waitlistEntries.status, "waiting"), isNull(waitlistEntries.fitsAt)))
         .returning();
-      if (mine) told.push({ entry: mine, time });
+      if (mine) told.push({ entry: mine, time, table });
     }
     if (told.length === 0) return false;
+    told.sort((a, b) => Number(b.table) - Number(a.table));
     const [first] = told;
     const more = told.length - 1;
     await recordEvent(
@@ -530,13 +565,17 @@ async function lookForTables(restaurant: Restaurant, entries: WaitlistEntry[], n
         action: "waitlist.fits",
         restaurantId: restaurant.id,
         entity: entity(first.entry),
-        summary: `Tisch frei für die Warteliste: ${entryLabel(first.entry)}${more > 0 ? ` und ${more} weitere` : ""}`,
+        summary: `${first.table ? "Tisch" : "Plätze"} frei für die Warteliste: ${entryLabel(first.entry)}${more > 0 ? ` und ${more} weitere` : ""}`,
         realtime: { date },
         mail: {
           kind: "waitlist.fits",
           entityId: first.entry.id,
           dedupe: now.toISOString().slice(0, 16),
-          payload: { date, entryIds: told.map((t) => t.entry.id) },
+          payload: {
+            date,
+            entryIds: told.map((t) => t.entry.id),
+            seatsOnly: told.filter((t) => !t.table).map((t) => t.entry.id),
+          },
         },
       },
       tx,
@@ -561,10 +600,14 @@ export async function pruneWaitlist(now: Date = new Date()): Promise<number> {
   return rows.length;
 }
 
-/** `fitsAt`: the start to offer. `freeTimes`: all that staff can choose from. */
-const suggested = (freeTimes: string[], entry: WaitlistEntry) => ({ fitsAt: bestTime(freeTimes, entry), freeTimes });
+/** `fitsAt`: the start to offer. `freeTimes`: all that staff can choose from. `seatsOnly`: those without a table that fits. */
+const suggested = (free: FreeTime[], entry: WaitlistEntry) => ({
+  fitsAt: suggestedTime(free, entry),
+  freeTimes: times(free),
+  seatsOnly: times(free.filter((f) => !f.table)),
+});
 
-/** The list of a day for the restaurant, with the starts a table is free at right now. */
+/** The list of a day for the restaurant, with the starts there is room at right now. */
 export async function waitlistOfDay(restaurant: Restaurant, date: string, now: Date = new Date()) {
   const rows = await db
     .select({ entry: waitlistEntries, offer: reservations })
@@ -588,7 +631,7 @@ export async function waitlistOfDay(restaurant: Restaurant, date: string, now: D
     createdAt: entry.createdAt,
     /** The guest did not answer the last offer. */
     missedOffer: entry.lastOfferEndedAt !== null,
-    ...suggested(entry.status === "waiting" ? freeTimesFor(days, entry, now) : [], entry),
+    ...suggested(entry.status === "waiting" ? freeTimesFor(restaurant, days, entry, now) : [], entry),
     offer: offer?.offeredUntil ? { time: hhmm(offer.time), until: offer.offeredUntil } : null,
   }));
 }
