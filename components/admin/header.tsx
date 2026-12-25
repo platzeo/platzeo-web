@@ -144,7 +144,7 @@ export function AdminHeader({ title, subtitle, action, more }: AdminHeaderProps)
             <h1 className="font-display text-lg sm:text-xl font-semibold text-[var(--color-on-surface)] leading-tight truncate">
               {title}
             </h1>
-            {subtitle && <p className="text-sm text-[var(--color-on-surface-variant)] mt-0.5">{subtitle}</p>}
+            {subtitle && <p className="truncate text-sm text-[var(--color-on-surface-variant)] mt-0.5">{subtitle}</p>}
           </div>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-3 min-w-0 max-w-full ml-auto [&>div]:flex-wrap [&>div]:justify-end [&>div]:min-w-0">

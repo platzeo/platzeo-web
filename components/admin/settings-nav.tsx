@@ -64,7 +64,7 @@ export function SettingsNav({
   const off = "text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-low)]";
 
   return (
-    <aside className="md:w-56 px-4 pt-4 md:px-5 md:py-6 flex-shrink-0 md:border-r border-[var(--color-surface-container)]">
+    <aside className="md:w-60 px-4 pt-4 md:px-5 md:py-6 flex-shrink-0 md:border-r border-[var(--color-surface-container)]">
       <SectionSelect
         label="Bereich der Einstellungen"
         className="md:hidden"
