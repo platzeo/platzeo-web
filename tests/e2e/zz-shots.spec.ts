@@ -5,6 +5,9 @@ import sharp from "sharp";
 import { addDaysStr, todayStr } from "@/lib/dates";
 import { fixedToken } from "@/lib/db/seed/util";
 import { STAFF_PASSWORD, restaurantId } from "@/lib/db/seed/world";
+import { applyMailBrand } from "@/lib/email/brand";
+import * as mails from "@/lib/email/templates";
+import { waitlistToken } from "@/lib/waitlist/link";
 import { db, resetDb, schema } from "../helpers/db";
 import { TEST_ORIGIN, tenantUrl, uniqueEmail } from "../helpers/env";
 import { createOwnedRestaurant } from "../helpers/fixtures";
@@ -119,12 +122,10 @@ test("shots", async ({ browser }) => {
   const [entry] = await db.insert(schema.waitlistEntries).values({
     restaurantId: waiting.restaurant.id, firstName: "Willi", lastName: "Wartet", email: uniqueEmail("wartet"), phone: "", date: tomorrow, timeFrom: "18:00", timeTo: "20:00", partySize: 2,
   } as typeof schema.waitlistEntries.$inferInsert).returning();
-  const { waitlistToken } = await import("@/lib/waitlist/link");
   const manage = (key: string, venue = "alte-muehle") => tenantUrl(venue, `/manage?token=${fixedToken(`manage:${venue}:${key}`, 32)}`);
 
   const mail = async (kind: "confirmed" | "cancelled" | "verify" | "invite" | "event") => {
-    const t = await import("@/lib/email/templates");
-    const { applyMailBrand } = await import("@/lib/email/brand");
+    const t = mails;
     const data = {
       lang: "de" as const, guestName: "Anna Schmidt", restaurantName: "Gasthaus Alte Mühle", restaurantAddress: "Mühlgasse 12, 60311 Frankfurt am Main", restaurantPhone: "+49 69 1234560",
       restaurantEmail: "reservierung@alte-muehle.test", date: "Freitag, 15. Januar 2027", time: "19:00", partySize: 4, manageUrl: "https://alte-muehle.platzeo.de/manage?token=abc", occasion: "Geburtstag", notes: "Gern am Fenster.",
