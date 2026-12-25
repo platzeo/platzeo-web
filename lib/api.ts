@@ -394,7 +394,8 @@ export const api = {
       }
       return ((await res.json()) as { url: string }).url;
     },
-    uploadImage: async (file: File, type: "logo" | "hero" | "og") => {
+    /** `menu`: a PDF, the rest are pictures. */
+    uploadImage: async (file: File, type: "logo" | "hero" | "og" | "menu") => {
       const formData = new FormData();
       formData.append("file", file);
       formData.append("type", type);

@@ -102,7 +102,7 @@ export const restaurantFacts = cache(async (slug: string): Promise<DirectoryEntr
   const [listed] = await listedRestaurants([slug]);
   if (listed) return listed;
   const [row] = await db.select(COLUMNS).from(restaurants).where(eq(restaurants.slug, slug)).limit(1);
-  return row ? directoryEntry({ ...row, cuisines: [], directoryText: null, directoryImages: [], menuUrl: null }) : null;
+  return row ? directoryEntry({ ...row, cuisines: [], directoryText: null, directoryImages: [] }) : null;
 });
 
 /** For the page of a restaurant that is not listed: was there ever one, or is the address made up? */
