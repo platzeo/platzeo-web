@@ -19,7 +19,7 @@ import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { buildIsCurrent } from "../../scripts/test-server.mjs";
 import { WEB_DIR } from "../../scripts/test-env.mjs";
-import { resetDb } from "../helpers/db";
+import { db, resetDb, schema } from "../helpers/db";
 import { request, type CookieJar, type TestResponse } from "../helpers/http";
 import { apiRoutes } from "../helpers/routes";
 import {
@@ -104,6 +104,8 @@ function expectedAllowed(entry: RouteEntry, actor: Actor): boolean {
 // ── Calls ───────────────────────────────────────────────────────────
 
 let world: RolesWorld;
+/** An uploaded file with reservations and no columns chosen, so nothing is ever imported. */
+let importId = "";
 const jars = new Map<BuiltInRole, CookieJar>();
 const deviceTokens = new Map<string, string>();
 
@@ -164,12 +166,18 @@ function probeIds(pattern: string): Record<string, string> {
   if (pattern.startsWith("/api/admin/tables/")) return { id: a.table.id };
   if (pattern.startsWith("/api/admin/resources/")) return { id: a.resource.id };
   if (pattern.startsWith("/api/admin/loyalty/cards/")) return { id: a.card.id };
+  if (pattern.startsWith("/api/admin/import/")) return { id: importId };
   return {};
 }
 
 beforeAll(async () => {
   await resetDb();
   world = await buildRolesWorld();
+  const [upload] = await db
+    .insert(schema.dataImports)
+    .values({ restaurantId: world.a1.restaurant.id, kind: "reservations", file: Buffer.from("Name;Datum"), fileName: "matrix.csv" })
+    .returning();
+  importId = upload.id;
 
   const accounts: Record<BuiltInRole, RolesWorld["orgOwner"]> = {
     platform_admin: world.platformAdmin,

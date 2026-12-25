@@ -21,5 +21,5 @@ export async function settleChangeRequest(tx: Tx, after: Reservation, now: Date)
   await tx
     .update(reservationChangeRequests)
     .set({ status: over ? "outdated" : "accepted", answeredAt: now })
-    .where(eq(reservationChangeRequests.id, open.id));
+    .where(and(eq(reservationChangeRequests.id, open.id), eq(reservationChangeRequests.status, "open")));
 }
