@@ -29,12 +29,15 @@ export function PayClient({
   slug,
   token,
   lang,
+  named = false,
   onOver,
   onAgain,
 }: {
   slug: string;
   token: string | null;
   lang: BookingLang;
+  /** What is booked stands above this already. */
+  named?: boolean;
   onOver?: () => void;
   onAgain?: () => void;
 }) {
@@ -135,7 +138,7 @@ export function PayClient({
     return (
       <div role="status" className="space-y-2">
         <h2 className="font-display text-xl font-semibold">{ticket ? t.ticket.done : r.status === "pending" ? t.doneRequest : t.doneConfirmed}</h2>
-        {ticket && <p className="text-sm font-medium">{ticket.title}</p>}
+        {ticket && !named && <p className="text-sm font-medium">{ticket.title}</p>}
         <p className="text-sm font-medium">{visit}</p>
         {ticket?.code ? (
           <TicketCode key={ticket.code} slug={slug} code={ticket.code} lang={lang} />
@@ -162,7 +165,7 @@ export function PayClient({
         terms
       ) : (
         <div className="space-y-1 text-sm">
-          {ticket && <p className="font-display text-base font-semibold [overflow-wrap:anywhere]">{ticket.title}</p>}
+          {ticket && !named && <p className="font-display text-base font-semibold [overflow-wrap:anywhere]">{ticket.title}</p>}
           <p className="font-medium">{visit}</p>
           {view.keptUntil && <p className="text-[var(--color-on-surface-variant)]">{t.keptUntil(formatMoment(new Date(view.keptUntil), lang))}</p>}
           {ticket && (

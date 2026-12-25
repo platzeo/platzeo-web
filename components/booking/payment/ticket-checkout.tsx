@@ -67,5 +67,5 @@ export function TicketCheckout({
       </div>
     );
   }
-  return <PayClient slug={slug} token={payment.token} lang={lang} onOver={onOver} onAgain={onAgain} />;
+  return <PayClient slug={slug} token={payment.token} lang={lang} named onOver={onOver} onAgain={onAgain} />;
 }
