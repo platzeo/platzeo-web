@@ -62,7 +62,7 @@ describe("the sentence next to the box", () => {
     expect(newsletterConsentText("  ", "de")).toBe("Ich möchte den Newsletter erhalten");
     expect(newsletterConsentText(null, "en")).toBe("I would like to receive the newsletter");
     expect(loyaltyConsentText(LOYALTY, "en")).toBe(LOYALTY);
-    expect(loyaltyConsentText(null, "en")).toBe("I agree that my details are stored to run my loyalty card.");
+    expect(loyaltyConsentText(null, "en")).toBe("I agree to my details being stored to manage my loyalty card.");
   });
 });
 

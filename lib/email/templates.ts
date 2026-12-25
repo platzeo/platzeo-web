@@ -89,7 +89,7 @@ const COPY = {
       kicker: "Best&auml;tigung",
       title: "Ihre Reservierung ist best&auml;tigt",
       intro: (r: string) =>
-        `wir freuen uns, Ihre Reservierung bei <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> best&auml;tigen zu d&uuml;rfen. Wir freuen uns auf Ihren Besuch.`,
+        `vielen Dank f&uuml;r Ihre Reservierung bei <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong>. Wir freuen uns auf Ihren Besuch.`,
       contact: "Bei Fragen oder &Auml;nderungsw&uuml;nschen erreichen Sie",
     },
     pending: {
@@ -103,7 +103,7 @@ const COPY = {
       kicker: "Stornierung",
       title: "Ihre Reservierung wurde storniert",
       intro: (r: string) =>
-        `Ihre Reservierung bei <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> wurde storniert. Schade, dass es dieses Mal nicht geklappt hat.`,
+        `schade, dass es dieses Mal bei <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> nicht geklappt hat.`,
       contact: "F&uuml;r einen neuen Termin wenden Sie sich gerne direkt an",
     },
     declined: {
@@ -188,7 +188,7 @@ const COPY = {
       manageHint: "Hier k&ouml;nnen Sie Ihre Anmeldung einsehen oder stornieren.",
       cancelledTitle: "Ihre Anmeldung wurde storniert",
       cancelledIntro: (title: string, r: string) =>
-        `Ihre Anmeldung f&uuml;r <strong style="color:${TEXT_PRIMARY};">${h(title)}</strong> bei <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> wurde storniert.`,
+        `Sie sind f&uuml;r <strong style="color:${TEXT_PRIMARY};">${h(title)}</strong> bei <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> nicht mehr angemeldet.`,
       priceLabel: "Preis pro Person (vor Ort zahlbar)",
       code: "Zeigen Sie diesen Code am Eingang:",
       codeAlt: "Code f&uuml;r den Eingang",
@@ -207,7 +207,7 @@ const COPY = {
       manageHint: "Hier k&ouml;nnen Sie Ihre Buchung einsehen oder stornieren.",
       cancelledTitle: "Ihre Buchung wurde storniert",
       cancelledIntro: (res: string, r: string) =>
-        `Ihre Buchung von <strong style="color:${TEXT_PRIMARY};">${h(res)}</strong> bei <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> wurde storniert.`,
+        `Ihr Termin f&uuml;r <strong style="color:${TEXT_PRIMARY};">${h(res)}</strong> bei <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> entf&auml;llt.`,
     },
   },
   en: {
@@ -250,28 +250,28 @@ const COPY = {
       kicker: "Confirmation",
       title: "Your reservation is confirmed",
       intro: (r: string) =>
-        `we are pleased to confirm your reservation at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong>. We look forward to welcoming you.`,
+        `Thank you for your reservation at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong>. We look forward to welcoming you.`,
       contact: "For questions or changes, please contact",
     },
     pending: {
       kicker: "Request received",
       title: "We have received your reservation request",
       intro: (r: string) =>
-        `thank you for your reservation request at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong>. Once the restaurant has reviewed it, you will receive a separate confirmation by email.`,
+        `Thank you for your reservation request at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong>. Once the restaurant has reviewed it, you will receive a separate confirmation by email.`,
       contact: "For questions about your request, please contact",
     },
     cancelled: {
       kicker: "Cancellation",
       title: "Your reservation has been cancelled",
       intro: (r: string) =>
-        `your reservation at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> has been cancelled. We are sorry it did not work out this time.`,
+        `We are sorry it did not work out at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> this time.`,
       contact: "To book a new date, please contact",
     },
     declined: {
       kicker: "Request",
       title: "Your request could not be confirmed",
       intro: (r: string) =>
-        `unfortunately <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> cannot accept your reservation request for the date below. No reservation has been made for you.`,
+        `Unfortunately <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> cannot accept your reservation request for the date below. No reservation has been made for you.`,
       contact: "To ask for another date, please contact",
     },
     changed: {
@@ -280,7 +280,7 @@ const COPY = {
       intro: (r: string) =>
         `<strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> has changed your reservation. The details below now apply.`,
       introByGuest: (r: string) =>
-        `your change to the reservation at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> has been made.`,
+        `Your change to the reservation at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> has been made.`,
       previous: "Previously",
       persons: (n: number) => (n === 1 ? "1 guest" : `${n} guests`),
       contact: "If the new time does not suit you, please contact",
@@ -289,13 +289,13 @@ const COPY = {
       kicker: "Reminder",
       title: (today?: boolean) => (today ? "See you today" : "See you tomorrow"),
       intro: (r: string, today?: boolean) =>
-        `a quick reminder of your reservation <strong>${today ? "today" : "tomorrow"}</strong> at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong>. The team looks forward to your visit.`,
+        `A quick reminder of your reservation <strong>${today ? "today" : "tomorrow"}</strong> at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong>. The team looks forward to your visit.`,
       contact: "For questions, please contact",
       coming: "We are coming",
       other: "Change or cancel",
     },
     changeDeclined: {
-      title: "Unfortunately your change is not possible",
+      title: "Your change could not be made",
       intro: (r: string) =>
         `<strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> cannot accept the change you asked for. Your reservation stays as it is.`,
       contact: "To find another solution, please contact",
@@ -304,14 +304,14 @@ const COPY = {
       kicker: "Request still open",
       title: (today?: boolean) => `Your request for ${today ? "today" : "tomorrow"} is not confirmed yet`,
       intro: (r: string, today?: boolean) =>
-        `<strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> has not answered your reservation request for <strong>${today ? "today" : "tomorrow"}</strong> yet. It is therefore <strong>not a confirmed reservation</strong>. We have just reminded the restaurant of your request. You will receive an e-mail as soon as it answers.`,
+        `<strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> has not answered your reservation request for <strong>${today ? "today" : "tomorrow"}</strong> yet. It is therefore <strong>not a confirmed reservation</strong>. We have just reminded the restaurant of your request. You will receive an email as soon as it answers.`,
       contact: "If you need to be sure before that, please contact",
     },
     expired: {
       kicker: "Not confirmed",
       title: "Your reservation has expired",
       intro: (r: string) =>
-        `your reservation at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> was not completed: it was not confirmed in time through the link in our e-mail. <strong>No table is reserved for you</strong> for the date below.`,
+        `Your reservation at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> was not completed: it was not confirmed in time through the link in our email. <strong>No table is reserved for you</strong> for the date below.`,
       again: "If you would still like to come, please book again.",
       button: "Book again",
       contact: "Or contact",
@@ -320,7 +320,7 @@ const COPY = {
       kicker: "Confirmation required",
       title: "Please confirm your reservation",
       intro: (r: string) =>
-        `to complete your reservation at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong>, please open the page below and confirm the reservation there with one click. This also confirms your email address.`,
+        `To complete your reservation at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong>, please open the page below and confirm the reservation there with one click. This also confirms your email address.`,
       button: "Go to confirmation",
       validity:
         "This link is valid for <strong>30 minutes</strong>. Without confirmation your reservation will be cancelled automatically.",
@@ -328,7 +328,7 @@ const COPY = {
     magicLink: {
       kicker: "Sign in",
       title: "Sign in to platzeo",
-      intro: "click the button below to sign in to your platzeo account.",
+      intro: "Click the button below to sign in to your platzeo account.",
       button: "Sign in now",
       validity:
         "This link is valid for <strong>15 minutes</strong> and can only be used once. If you did not request this sign-in, you can ignore this email.",
@@ -337,10 +337,10 @@ const COPY = {
       kicker: "Event",
       title: "Sign-up confirmed",
       intro: (title: string, r: string) =>
-        `your sign-up for <strong style="color:${TEXT_PRIMARY};">${h(title)}</strong> at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> is confirmed.`,
+        `Your sign-up for <strong style="color:${TEXT_PRIMARY};">${h(title)}</strong> at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> is confirmed.`,
       repeatedTitle: "You are already signed up",
       repeatedIntro: (title: string, r: string) =>
-        `there already is a sign-up for <strong style="color:${TEXT_PRIMARY};">${h(title)}</strong> at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> with this email address. It stands as it is; no second one was made.`,
+        `There is already a sign-up for <strong style="color:${TEXT_PRIMARY};">${h(title)}</strong> at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> with this email address. It stands as it is; no second one was made.`,
       repeatedChange:
         "To change the number of guests, cancel the sign-up via the link and sign up again.",
       contact: "For questions, please contact",
@@ -348,7 +348,7 @@ const COPY = {
       manageHint: "View or cancel your sign-up here.",
       cancelledTitle: "Your sign-up has been cancelled",
       cancelledIntro: (title: string, r: string) =>
-        `your sign-up for <strong style="color:${TEXT_PRIMARY};">${h(title)}</strong> at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> has been cancelled.`,
+        `You are no longer signed up for <strong style="color:${TEXT_PRIMARY};">${h(title)}</strong> at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong>.`,
       priceLabel: "Price per person (payable on site)",
       code: "Show this code at the door:",
       codeAlt: "Code for the door",
@@ -359,15 +359,15 @@ const COPY = {
       titlePending: "We have received your request",
       titleConfirmed: "Your booking is confirmed",
       introPending: (res: string, r: string) =>
-        `thank you for your request for <strong style="color:${TEXT_PRIMARY};">${h(res)}</strong> at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong>. Once the restaurant has reviewed it, you will receive a confirmation.`,
+        `Thank you for your request for <strong style="color:${TEXT_PRIMARY};">${h(res)}</strong> at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong>. Once the restaurant has reviewed it, you will receive a confirmation.`,
       introConfirmed: (res: string, r: string) =>
-        `your booking of <strong style="color:${TEXT_PRIMARY};">${h(res)}</strong> at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> is confirmed.`,
+        `Your booking for <strong style="color:${TEXT_PRIMARY};">${h(res)}</strong> at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> is confirmed.`,
       button: "Manage booking",
       contact: "For questions, please contact",
       manageHint: "View or cancel your booking here.",
       cancelledTitle: "Your booking has been cancelled",
       cancelledIntro: (res: string, r: string) =>
-        `your booking of <strong style="color:${TEXT_PRIMARY};">${h(res)}</strong> at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> has been cancelled.`,
+        `Your slot for <strong style="color:${TEXT_PRIMARY};">${h(res)}</strong> at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> has been released.`,
     },
   },
 } as const;
@@ -1003,7 +1003,7 @@ export function guestPasswordResetHtml(data: { lang?: EmailLang; firstName: stri
       ? {
           kicker: "Password",
           title: "Set a new password",
-          intro: "you asked to reset the password of your platzeo account. Use the button below to set a new one.",
+          intro: "You asked to reset the password of your platzeo account. Use the button below to set a new one.",
           button: "Set a new password",
           validity:
             "This link is valid for <strong>1 hour</strong> and can only be used once. If you did not ask for this, you can ignore this email: your password stays as it is.",
@@ -1049,7 +1049,7 @@ const GUEST_CONFIRM_COPY: Record<EmailLang, { kicker: string; title: string; int
     kicker: "Account",
     title: "Confirm your email address",
     intro:
-      "use the button below to confirm that this email address is yours. After that you are signed in to your platzeo account.",
+      "Use the button below to confirm that this email address is yours. After that you are signed in to your platzeo account.",
     button: "Confirm email address",
     validity:
       "This link is valid for <strong>15 minutes</strong> and can only be used once. If you did not create an account, you can ignore this email.",

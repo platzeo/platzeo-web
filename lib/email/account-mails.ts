@@ -238,7 +238,7 @@ export function guestFirstPasswordHtml(data: Omit<GuestFirstPasswordMail, "email
           title: "Set a password",
           hello: `Hello ${h(data.firstName)},`,
           intro:
-            "your platzeo guest account has no password so far: you sign in with a link by email. Use the button below to set a password as well.",
+            "Your platzeo guest account has no password so far: you sign in with a link by email. Use the button below to set a password as well.",
           button: "Set a password",
           validity:
             "This link is valid for <strong>1 hour</strong> and can only be used once. If you did not ask for this, you can ignore this email: nothing changes, and you keep signing in by link.",
@@ -304,8 +304,8 @@ export function guestPasswordChangedHtml(data: Omit<GuestPasswordChangedMail, "e
           title: "Your password was changed",
           hello: `Hello ${h(data.firstName)},`,
           what: data.byResetLink
-            ? "the password of your platzeo guest account was just set with a link from an email."
-            : "the password of your platzeo guest account was just changed in the account settings.",
+            ? "The password of your platzeo guest account was just set with a link from an email."
+            : "The password of your platzeo guest account was just changed in the account settings.",
           effect: "Every other device was signed out. If this was you, there is nothing more to do.",
           notYou:
             "If this was not you, set a new password right away. That signs out everybody else. Your email account may be affected too: please change its password as well.",
@@ -373,7 +373,7 @@ export function guestAccountDeletedHtml(data: Omit<GuestAccountDeletedMail, "ema
       ? {
           title: "Your guest account was deleted",
           hello: `Hello ${h(data.firstName)},`,
-          what: "your platzeo guest account was just deleted, and you were signed out on every device.",
+          what: "Your platzeo guest account was just deleted, and you were signed out on every device.",
           cards:
             data.cardsDeleted > 0
               ? "Your loyalty cards were deleted with it, as you chose. Their balance is gone."

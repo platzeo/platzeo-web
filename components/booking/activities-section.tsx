@@ -92,7 +92,7 @@ export type ActivitiesLang = "de" | "en";
 
 const STRINGS = {
   de: {
-    heading: "Aktivität reservieren",
+    heading: "Aktivität buchen",
     otherActivities: "Weitere Aktivitäten",
     upTo: (maxPersons: number) => (maxPersons === 1 ? "1 Person" : `bis ${maxPersons} Personen`),
     durationRange: (min: string, max: string) => `${min} bis ${max}`,
@@ -150,12 +150,12 @@ const STRINGS = {
     estimatedPrice: "Estimated price:",
     time: "Time",
     afterMidnight: (day: string) => `After midnight (${day})`,
-    eventBlocked: "An event takes place on this day. No bookings are possible while it lasts.",
-    loadingSlots: "Loading free times…",
+    eventBlocked: "There is an event on this day. You cannot book while it is on.",
+    loadingSlots: "Loading available times…",
     noSlotsAvailable: "The times for this day could not be loaded.",
     connectionError: "No connection. Please try again.",
     noFreeTimes:
-      "No free times – please choose another date or a shorter duration.",
+      "No available times – please choose another date or a shorter duration.",
     next: "Next",
     summary: (date: string, time: string, persons: number, duration: string) =>
       `${date}, ${time}, ${persons} ${persons === 1 ? "guest" : "guests"}, ${duration}`,
@@ -166,7 +166,7 @@ const STRINGS = {
     notes: "Note (optional)",
     bookingFailed: "The booking did not go through. Please try again.",
     submit: "Submit booking",
-    payAfterYes: "You only pay once the restaurant has said yes. The link for it comes by email.",
+    payAfterYes: "You only pay once the restaurant has confirmed. We will email you the link.",
     submitRequest: "Send request",
     requestSent: "Request sent",
     bookingConfirmed: "Booking confirmed",

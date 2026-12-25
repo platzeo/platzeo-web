@@ -48,11 +48,11 @@ const COPY = {
     title: "Your booking has been cancelled",
     greeting: (name: string) => `Dear ${h(name)},`,
     intro: (activity: string, restaurant: string) =>
-      `<strong style="color:${TEXT_PRIMARY};">${h(restaurant)}</strong> has cancelled your booking of <strong style="color:${TEXT_PRIMARY};">${h(activity)}</strong>. The booking will not take place.`,
+      `<strong style="color:${TEXT_PRIMARY};">${h(restaurant)}</strong> has cancelled your booking for <strong style="color:${TEXT_PRIMARY};">${h(activity)}</strong>. The booking will not take place.`,
     declinedSubject: (activity: string) => `Your request could not be confirmed – ${activity}`,
     declinedTitle: "Your request could not be confirmed",
     declinedIntro: (activity: string, restaurant: string) =>
-      `unfortunately <strong style="color:${TEXT_PRIMARY};">${h(restaurant)}</strong> cannot accept your request for <strong style="color:${TEXT_PRIMARY};">${h(activity)}</strong> at the time below. No booking has been made for you.`,
+      `Unfortunately <strong style="color:${TEXT_PRIMARY};">${h(restaurant)}</strong> cannot accept your request for <strong style="color:${TEXT_PRIMARY};">${h(activity)}</strong> at the time below. No booking has been made for you.`,
     declinedFooter:
       "You are receiving this email because a booking was requested in your name. If you have questions about your request, please contact the restaurant directly.",
     activity: "Activity",

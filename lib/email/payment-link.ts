@@ -54,7 +54,7 @@ function copyOf(data: PaymentLinkMail) {
   if (data.kind === "refund") {
     return {
       subject: en ? `Refund from ${name}` : `Erstattung von ${name}`,
-      title: en ? "You get money back" : "Sie erhalten Geld zurück",
+      title: en ? "Your refund is on its way" : "Sie erhalten Geld zurück",
       paragraphs: [refundText(data, lang)],
       button: "",
       contact: en ? "For questions, please contact" : "Bei Fragen erreichen Sie",
@@ -87,11 +87,11 @@ function copyOf(data: PaymentLinkMail) {
   const { title } = data;
   if (data.kind === "unpaid" && data.refused) {
     return {
-      subject: en ? `Payment was not possible – ${title ?? name}` : `Bezahlen war nicht möglich – ${title ?? name}`,
-      title: en ? "Payment was not possible" : "Bezahlen war nicht möglich",
+      subject: en ? `Payment could not be completed – ${title ?? name}` : `Bezahlen war nicht möglich – ${title ?? name}`,
+      title: en ? "Your payment could not be completed" : "Bezahlen war nicht möglich",
       paragraphs: [
         en
-          ? `${name} cannot take payments right now, so your booking${title ? ` of ${title}` : ""} on ${visit} could not be completed. Nothing was charged. The restaurant knows about it, please contact them if you still want to come.`
+          ? `${name} cannot take payments right now, so your booking${title ? ` for ${title}` : ""} on ${visit} could not be completed. Nothing was charged. The restaurant knows about it, please contact them if you still want to come.`
           : `${name} kann gerade keine Zahlungen annehmen, deshalb kam Ihre Buchung${title ? ` für ${title}` : ""} am ${visit} nicht zustande. Es wurde nichts abgebucht. Das Restaurant weiß Bescheid. Wenn Sie noch kommen möchten, melden Sie sich bitte dort.`,
       ],
       button: "",
@@ -105,12 +105,12 @@ function copyOf(data: PaymentLinkMail) {
       paragraphs: title
         ? [
             en
-              ? `No payment for ${title} on ${visit} arrived in time, so the slot is free again. If you still want to come, please send a new request.`
+              ? `No payment for ${title} on ${visit} arrived in time, so the slot has been released. If you still want to come, please send a new request.`
               : `Für ${title} am ${visit} ist nicht rechtzeitig bezahlt worden, deshalb ist die Zeit wieder frei. Wenn Sie noch kommen möchten, fragen Sie bitte neu an.`,
           ]
         : [
             en
-              ? `The card or deposit for your table on ${visit} was not left in time, so it is free again. If you still want to come, please send a new request.`
+              ? `We did not receive a card or deposit for your table on ${visit} in time, so the table has been released. If you still want to come, please send a new request.`
               : `Für Ihren Tisch am ${visit} fehlte bis zuletzt die Karte oder die Anzahlung, deshalb ist er wieder frei. Wenn Sie noch kommen möchten, fragen Sie bitte neu an.`,
           ],
       button: "",
@@ -125,14 +125,14 @@ function copyOf(data: PaymentLinkMail) {
     const amount = formatCents(terms.amount, lang);
     const what = title
       ? en
-        ? `${name} has accepted your request for ${title} on ${visit}. Please pay ${amount} by ${until}, after that the slot is free again.`
+        ? `${name} has accepted your request for ${title} on ${visit}. Please pay ${amount} by ${until}, after that the slot will be released.`
         : `${name} hat Ihre Anfrage für ${title} am ${visit} angenommen. Bitte bezahlen Sie ${amount} bis ${until}, danach wird die Zeit wieder frei.`
       : en
-        ? `${name} has accepted your request for ${visit}. ${terms.kind === "card" ? "To hold the table we still need a card" : `To hold the table we still need a deposit of ${amount}`} by ${until}, after that it is free again.`
+        ? `${name} has accepted your request for ${visit}. ${terms.kind === "card" ? "To hold the table we still need a card" : `To hold the table we still need a deposit of ${amount}`} by ${until}, after that it will be released.`
         : `${name} hat Ihre Anfrage für ${visit} angenommen. Damit der Tisch Ihnen gehört, fehlt noch ${terms.kind === "card" ? "eine Karte" : `eine Anzahlung von ${amount}`}, bis ${until}. Danach wird er wieder frei.`;
     return {
       subject: en ? `Accepted, one step left – ${title ?? name}` : `Zugesagt, ein Schritt fehlt noch – ${title ?? name}`,
-      title: en ? "The restaurant said yes" : "Das Restaurant hat zugesagt",
+      title: en ? "Your request has been accepted" : "Das Restaurant hat zugesagt",
       paragraphs: [what, terms.text],
       button,
       contact,
