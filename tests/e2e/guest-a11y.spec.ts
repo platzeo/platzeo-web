@@ -129,7 +129,7 @@ test("a guest books with the keyboard alone", async ({ page }) => {
   // The first wrong field has the focus and says what is wrong.
   const email = page.getByLabel("E-Mail", { exact: true });
   await expect(email).toBeFocused();
-  await expect(email).toHaveAccessibleDescription(/gültige E-Mail/);
+  await expect(email).toHaveAccessibleDescription(/ungültig/);
   await email.fill(uniqueEmail("tasten"));
   await page.keyboard.press("Enter");
   await expect(page.getByText("Tara Taste")).toBeVisible();
