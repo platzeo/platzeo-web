@@ -27,7 +27,7 @@ export const SHARE_IMAGE = {
   url: "/photos/share.jpg",
   width: 1200,
   height: 630,
-  alt: "platzeo.de: Ihr Restaurant. Jederzeit buchbar.",
+  alt: "platzeo: Online-Reservierung für Ihr Restaurant, daneben die Liste der Reservierungen eines Tages",
 };
 
 /**
