@@ -25,14 +25,14 @@ const schema = z.object({
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await authorize("vouchers.sell");
   if (ctx instanceof Response) return ctx;
+  const { id } = await params;
+  const found = isUuid(id) ? await ownVoucher(ctx, id) : null;
+  if (!found) return notFound("Gutschein nicht gefunden");
   try {
     refuseVisitors(ctx);
   } catch (err) {
     return billingErrorResponse(err);
   }
-  const { id } = await params;
-  const found = isUuid(id) ? await ownVoucher(ctx, id) : null;
-  if (!found) return notFound("Gutschein nicht gefunden");
   const body = await readJson(request);
   if (body instanceof Response) return body;
   const parsed = schema.safeParse(body);

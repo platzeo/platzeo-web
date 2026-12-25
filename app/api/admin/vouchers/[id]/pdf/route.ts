@@ -9,14 +9,14 @@ import { refuseVisitors } from "@/lib/vouchers/visitors";
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await authorize("vouchers.read");
   if (ctx instanceof Response) return ctx;
+  const { id } = await params;
+  const voucher = isUuid(id) ? await ownVoucher(ctx, id) : null;
+  if (!voucher) return notFound("Gutschein nicht gefunden");
   try {
     refuseVisitors(ctx);
   } catch (err) {
     return billingErrorResponse(err);
   }
-  const { id } = await params;
-  const voucher = isUuid(id) ? await ownVoucher(ctx, id) : null;
-  if (!voucher) return notFound("Gutschein nicht gefunden");
   return new Response(new Uint8Array(await renderSheet(voucher)), {
     headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="${sheetName(voucher)}"`, "Cache-Control": "no-store" },
   });
