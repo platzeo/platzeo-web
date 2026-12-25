@@ -33,7 +33,7 @@ final class BookingForm
         if (strlen($slug) > 63 || !preg_match(self::SLUG, $slug)) {
             return '';
         }
-        $this->assets->addJavaScript('platzeo-widget', 'https://platzeo.de/widget.js', ['async' => 'async']);
+        $this->assets->addJavaScript('platzeo-widget', 'https://www.platzeo.de/widget.js', ['async' => 'async']);
         return '<div data-platzeo-booking="' . $slug . '"></div>';
     }
 }
