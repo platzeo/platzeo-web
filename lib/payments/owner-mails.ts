@@ -9,6 +9,7 @@ import { dateStrInTz, minuteOfDayInTz } from "@/lib/dates";
 import { disputeNotice, feeDueNotice, refundFailedNotice, withdrawalNotice } from "@/lib/email/payment-notices";
 import type { NoticeMail } from "@/lib/email/restaurant-notices";
 import { reservationStart } from "@/lib/manage-links";
+import { ofDeclaration } from "@/lib/vouchers/withdrawal";
 import { paymentsConfigured } from "./config";
 import { OPEN_DISPUTES, stillOwed, termsOf, type Payment } from "./store";
 import { aboutLine, aboutPayment, adminTarget } from "./subjects";
@@ -93,13 +94,14 @@ export async function buildWithdrawalMail(
   restaurant: { id: string; name: string },
   linkTo: (target: Record<string, string>) => string,
 ): Promise<Built> {
-  const [row] = await db
-    .select({ w: voucherWithdrawals, value: vouchers.value, soldAt: vouchers.issuedAt })
+  const rows = await db
+    .select({ w: voucherWithdrawals, voucher: vouchers })
     .from(voucherWithdrawals)
     .leftJoin(vouchers, eq(vouchers.id, voucherWithdrawals.voucherId))
-    .where(and(eq(voucherWithdrawals.id, withdrawalId), eq(voucherWithdrawals.restaurantId, restaurant.id)));
-  if (!row) return { skip: "gone" };
-  const { w, value, soldAt } = row;
+    .where(and(ofDeclaration(withdrawalId), eq(voucherWithdrawals.restaurantId, restaurant.id)));
+  if (rows.length === 0) return { skip: "gone" };
+  const { w } = rows[0];
+  const named = rows.flatMap(({ voucher }) => (voucher ? [voucher] : []));
   return {
     mail: withdrawalNotice({
       restaurant: restaurant.name,
@@ -107,8 +109,9 @@ export async function buildWithdrawalMail(
       contract: w.contract,
       email: w.email ?? "",
       receivedAt: w.receivedAt,
-      voucher: value !== null && soldAt ? { cents: value, soldAt } : null,
-      adminUrl: linkTo({ voucher: w.voucherId ?? "" }),
+      vouchers: named.map((v) => ({ cents: v.value, soldAt: v.issuedAt!, own: !v.buyerEmail || v.buyerEmail.toLowerCase() === w.email?.toLowerCase() })),
+      mailHeld: w.mailHeld,
+      adminUrl: linkTo({ voucher: named.length === 1 ? named[0].id : "" }),
     }),
   };
 }

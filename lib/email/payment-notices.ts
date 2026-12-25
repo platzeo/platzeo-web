@@ -106,31 +106,36 @@ export function withdrawalNotice(data: {
   contract: string;
   email: string;
   receivedAt: Date;
-  /** Null: what the buyer wrote names none that was sold here. */
-  voucher: { cents: number; soldAt: Date } | null;
+  /** Empty: what the buyer wrote names none that was sold here. `own`: declared with the address it was bought with. */
+  vouchers: { cents: number; soldAt: Date; own: boolean }[];
+  /** No acknowledgement went to the buyer. */
+  mailHeld: boolean;
   adminUrl: string;
 }): NoticeMail {
-  const { voucher } = data;
+  const { vouchers } = data;
+  const one = vouchers.length === 1;
   return {
     subject: "Widerruf zu einem Gutschein",
     html: wrap(
       `
     ${headline("Ein Käufer hat den Kauf eines Gutscheins widerrufen")}
     ${paragraph(
-      voucher
-        ? "Bitte prüfen Sie den Gutschein. Ist die Frist eingehalten, erstatten Sie das Geld innerhalb von 14 Tagen."
+      vouchers.length > 0
+        ? `Bitte prüfen Sie ${one ? "den Gutschein" : "die Gutscheine"}. Ist die Frist eingehalten, erstatten Sie das Geld innerhalb von 14 Tagen.`
         : "Zu den Angaben gibt es keinen eindeutigen Gutschein. Bitte suchen Sie ihn und melden Sie sich beim Käufer.",
     )}
+    ${vouchers.some((v) => !v.own) ? paragraph("Die Adresse ist nicht die des Käufers. Bitte fragen Sie bei ihm nach, bevor Sie etwas erstatten.") : ""}
+    ${data.mailHeld ? paragraph("An diese Adresse gingen schon mehrere Bestätigungen, deshalb haben wir keine weitere geschickt. Bitte bestätigen Sie den Eingang selbst.") : ""}
     ${detailTable(
       [
         detailRow("Name", h(guestTyped(data.name))),
         detailRow("Kauf", h(guestTyped(data.contract))),
         detailRow("E-Mail", h(data.email)),
-        ...(voucher ? [detailRow("Gutschein", h(`${formatCents(voucher.cents, "de")}, verkauft am ${formatMoment(voucher.soldAt, "de")}`))] : []),
+        ...vouchers.map((v) => detailRow("Gutschein", h(`${formatCents(v.cents, "de")}, verkauft am ${formatMoment(v.soldAt, "de")}`))),
         detailRow("Eingegangen", h(formatMoment(data.receivedAt, "de")), true),
       ].join("\n"),
     )}
-    ${primaryButton(data.adminUrl, voucher ? "Gutschein ansehen" : "Gutscheine öffnen")}`,
+    ${primaryButton(data.adminUrl, one ? "Gutschein ansehen" : "Gutscheine öffnen")}`,
       data.restaurant,
     ),
   };

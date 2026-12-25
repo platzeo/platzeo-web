@@ -429,6 +429,7 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
   ...p("POST", `${A}/vouchers/[id]/send`, "vouchers.sell"),
   ...p("POST", `${A}/vouchers/[id]/pay-out`, "vouchers.manage"),
   ...p("POST", `${A}/vouchers/[id]/forget`, "vouchers.manage"),
+  ...p("POST", `${A}/vouchers/[id]/withdrawal-done`, "vouchers.manage"),
   ...p("GET", `${A}/settings/vouchers`, "vouchers.read"),
   ...p("PUT", `${A}/settings/vouchers`, "vouchers.manage"),
 

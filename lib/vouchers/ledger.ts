@@ -30,9 +30,6 @@ export type VoucherEntry = typeof voucherEntries.$inferSelect;
 /** Who is asking: a voucher counts in every restaurant of the organisation it was sold in. */
 export type VoucherReach = { organisationId: string | null; restaurantId: string };
 
-/** Of a restaurant's status: nobody can redeem anything there. */
-export const CLOSED = ["setup", "suspended", "archived"] as const;
-
 export const inReach = (reach: VoucherReach): SQL =>
   reach.organisationId ? eq(vouchers.orgId, reach.organisationId) : and(isNull(vouchers.orgId), eq(vouchers.restaurantId, reach.restaurantId))!;
 

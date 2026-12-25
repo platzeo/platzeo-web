@@ -128,12 +128,19 @@ export function VoucherModal({ id, onClose, onChanged }: { id: string; onClose: 
             </p>
           </div>
           {voucher.frozen && <p className="font-medium text-[var(--color-error)]">Der Käufer hat die Zahlung bei der Bank beanstandet. Bis zur Entscheidung kann niemand einlösen.</p>}
-          {voucher.withdrawnAt && <p className="font-medium text-[var(--color-error)]">Der Käufer hat den Kauf am {day(voucher.withdrawnAt)} widerrufen.</p>}
+          {voucher.withdrawal && (
+            <p className="font-medium text-[var(--color-error)]">
+              {voucher.withdrawal.own === false
+                ? `Der Kauf wurde am ${day(voucher.withdrawal.at)} widerrufen, aber nicht mit der Adresse des Käufers. Bitte fragen Sie bei ihm nach.`
+                : `Der Kauf wurde am ${day(voucher.withdrawal.at)} widerrufen.`}
+            </p>
+          )}
           {voucher.loss > 0 && <p className="font-medium text-[var(--color-error)]">{euro(voucher.loss)} waren schon eingelöst, als das Geld zurückging. Dieser Betrag fehlt Ihnen.</p>}
-          {(voucher.buyerEmail || voucher.recipientName || voucher.deliverTo) && (
+          {(voucher.buyerEmail || voucher.recipientName || voucher.deliverTo || voucher.withdrawal) && (
             <dl className="space-y-1">
               {[
                 ["Gekauft von", voucher.buyerEmail],
+                ["Widerrufen von", voucher.withdrawal && [voucher.withdrawal.name, voucher.withdrawal.email].filter(Boolean).join(", ")],
                 ["Für", voucher.recipientName],
                 [GIFT_WORDS[voucher.gift ?? "planned"](voucher.deliverOn), voucher.deliverTo],
               ].map(
@@ -200,9 +207,14 @@ export function VoucherModal({ id, onClose, onChanged }: { id: string; onClose: 
           ) : (
             own && <div className="space-y-2">
               {voucher.returnable && voucher.payment && can("payments.manage") && (
-                <Button className="w-full" variant={voucher.withdrawnAt ? "primary" : "secondary"} disabled={action.pending} onClick={() => void run(giveBack)}>
+                <Button className="w-full" variant={voucher.withdrawal && voucher.withdrawal.own !== false ? "primary" : "secondary"} disabled={action.pending} onClick={() => void run(giveBack)}>
                   {action.pending && <Loader2 className="w-4 h-4 animate-spin" />}
                   Widerruf annehmen, {euro(voucher.value)} erstatten
+                </Button>
+              )}
+              {voucher.withdrawal && mayManage && (
+                <Button variant="secondary" className="w-full" disabled={action.pending} onClick={() => void run(async () => { await api.admin.settleWithdrawal(id); return "Der Widerruf ist erledigt."; })}>
+                  Widerruf erledigt
                 </Button>
               )}
               <ErrorLine>{action.error}</ErrorLine>

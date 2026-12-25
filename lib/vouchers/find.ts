@@ -11,7 +11,7 @@ import { dateStrInTz, todayStr } from "@/lib/dates";
 import { readCode, shortCode, showCode } from "./code";
 import { balanceOf, inReach, isFrozen, moneyBack, type Voucher, type VoucherEntry, type VoucherReach } from "./ledger";
 import { workDay } from "./rules";
-import { withdrawalEnds, withdrawalOf } from "./withdrawal";
+import { openWithdrawal, withdrawalEnds } from "./withdrawal";
 
 /** What the person at the till sees. */
 export type VoucherAtTill = {
@@ -22,7 +22,7 @@ export type VoucherAtTill = {
   expired: boolean;
   /** The bank is asking about the purchase. */
   frozen: boolean;
-  /** The buyer withdrew from the purchase. */
+  /** Somebody withdrew from the purchase, and staff have not dealt with it. */
   withdrawn: boolean;
   /** Redemptions that can still be taken back, the newest first. */
   today: { entry: number; amount: number; at: string }[];
@@ -50,7 +50,7 @@ async function atTill(voucher: Voucher): Promise<VoucherAtTill> {
     validUntil: voucher.validUntil!,
     expired: voucher.validUntil! < today,
     frozen: await isFrozen(db, voucher.id),
-    withdrawn: (await withdrawalOf(db, voucher.id)) !== null,
+    withdrawn: (await openWithdrawal(db, voucher.id)) !== null,
     today: rows
       .filter((r) => r.kind === "redeem" && !undone.has(r.seq) && workDay(r.createdAt) === workDay(new Date()))
       .map((r) => ({ entry: r.seq, amount: -r.amount, at: r.createdAt.toISOString() })),
@@ -128,8 +128,8 @@ export type VoucherDetail = VoucherRow & {
   message: string;
   /** What became of the mail to the person it is for; null: there is none. */
   gift: "planned" | "queued" | "sent" | "failed" | null;
-  /** Declared with "Vertrag widerrufen", as an ISO string. */
-  withdrawnAt: string | null;
+  /** Declared with "Vertrag widerrufen" and not dealt with yet. `own`: with the buyer's address; null: that is not known any more. */
+  withdrawal: { at: string; name: string; email: string; own: boolean | null } | null;
   /** Bought online, not used, and withdrawn in time or still in the time to do so: the whole price goes back in one step. */
   returnable: boolean;
   frozen: boolean;
@@ -156,7 +156,7 @@ export async function voucherDetail(voucher: Voucher, whole: boolean): Promise<V
     isFrozen(db, voucher.id),
     moneyBack(db, voucher.id),
     balanceOf(db, voucher.id),
-    withdrawalOf(db, voucher.id),
+    openWithdrawal(db, voucher.id),
   ]);
   const ends = withdrawalEnds(voucher.issuedAt!);
   const inTime = todayStr() <= ends || (!!withdrawal && dateStrInTz(withdrawal.receivedAt) <= ends);
@@ -166,7 +166,10 @@ export async function voucherDetail(voucher: Voucher, whole: boolean): Promise<V
     ...(whole ? { code: showCode(voucher.code) } : {}),
     message: voucher.message,
     gift: !voucher.deliverTo ? null : voucher.giftFailedAt ? "failed" : voucher.giftSentAt ? "sent" : voucher.deliveredAt ? "queued" : "planned",
-    withdrawnAt: withdrawal?.receivedAt.toISOString() ?? null,
+    withdrawal:
+      withdrawal && balance > 0
+        ? { at: withdrawal.receivedAt.toISOString(), name: withdrawal.name, email: withdrawal.email ?? "", own: voucher.buyerEmail && withdrawal.email ? withdrawal.byBuyer : null }
+        : null,
     returnable: voucher.soldBy === "online" && balance === voucher.value && inTime,
     frozen,
     loss: back ? Math.max(back.refund + back.dispute - taken, 0) : 0,
