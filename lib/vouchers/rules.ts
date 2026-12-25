@@ -12,6 +12,9 @@ export const MAX_AMOUNTS = 6;
 export const MAX_NAME = 100;
 export const MAX_MESSAGE = 300;
 
+/** Of a restaurant's status: nobody can redeem anything there. */
+export const CLOSED = ["setup", "suspended", "archived"] as const;
+
 /** What the form offers and what the server takes. */
 export const mayBuy = (settings: VoucherSettings, cents: number): boolean =>
   Number.isInteger(cents) && (settings.amounts.includes(cents) || (cents >= settings.minCents && cents <= settings.maxCents));

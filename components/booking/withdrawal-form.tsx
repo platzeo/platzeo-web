@@ -23,7 +23,7 @@ export function WithdrawalForm({ slug, lang }: { slug: string; lang: PaymentLang
   const [errors, setErrors] = useState<Partial<typeof values>>({});
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [received, setReceived] = useState<string | null>(null);
+  const [received, setReceived] = useState<{ receivedAt: string; mailed: boolean } | null>(null);
 
   async function submit() {
     if (busy) return;
@@ -37,7 +37,7 @@ export function WithdrawalForm({ slug, lang }: { slug: string; lang: PaymentLang
     if (first) return document.getElementById(`${uid}-${first}`)?.focus();
     setBusy(true);
     try {
-      setReceived((await bookingApi.withdrawVoucher(slug, { ...values, lang })).receivedAt);
+      setReceived(await bookingApi.withdrawVoucher(slug, { ...values, lang }));
     } catch (err) {
       setProblem(err instanceof ApiError ? translateBookingError(err, lang) : t.failed);
     } finally {
@@ -46,12 +46,19 @@ export function WithdrawalForm({ slug, lang }: { slug: string; lang: PaymentLang
   }
 
   if (received) {
-    const at = new Date(received);
+    const at = new Date(received.receivedAt);
     const day = formatValidUntil(dateStrInTz(at), lang);
     return (
       <div role="status" className="space-y-1">
         <p className="font-semibold">{t.done(lang === "en" ? `${day} at ${timeStrInTz(at)}` : `${day} um ${timeStrInTz(at)} Uhr`)}</p>
-        <p>{t.mailComes}</p>
+        <p>{received.mailed ? t.mailComes : t.noMail}</p>
+        {!received.mailed && (
+          <div className="pt-3 [overflow-wrap:anywhere]">
+            {[t.declaration, values.name, values.contract, values.email].map((line) => (
+              <p key={line}>{line}</p>
+            ))}
+          </div>
+        )}
       </div>
     );
   }
