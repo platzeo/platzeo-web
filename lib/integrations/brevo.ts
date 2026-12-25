@@ -4,7 +4,7 @@
  * account that has the tag "optin"; Brevo creates the contact when the guest
  * has clicked the link in it.
  */
-import type { Choice, NewsletterService } from "./newsletter-service";
+import type { Choice, NewsletterService, Unsubscribed } from "./newsletter-service";
 import { ServiceError, allPages, refusing, rows, serviceRequest, unclear, type ServiceAnswer } from "./service-request";
 
 const base = () => process.env.BREVO_API_URL || "https://api.brevo.com/v3";
@@ -123,7 +123,7 @@ export const brevo: NewsletterService = {
       const { status, body } = await call(credentials, "GET", `/contacts?limit=1000&offset=${n * 1000}&sort=asc${query}`);
       return status === 200 ? (body as { contacts?: unknown } | null)?.contacts : null;
     });
-    return contacts.flatMap((c) => {
+    return contacts.flatMap((c): Unsubscribed[] => {
       const [email, at] = [String(c.email ?? "").toLowerCase(), new Date(String(c.modifiedAt))];
       if (!email || Number.isNaN(at.getTime())) return [];
       if (c.emailBlacklisted === true) return [{ email, at, listId: null }];
