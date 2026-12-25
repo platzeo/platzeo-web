@@ -111,7 +111,7 @@ export function RolesPage() {
           />
         ) : (
           <>
-            <SectionTitle>Rollen</SectionTitle>
+            <SectionTitle className="max-md:sr-only">Rollen</SectionTitle>
             <Muted className="mt-1 max-w-2xl">
               Eine Rolle legt fest, was jemand in {restaurantName} sehen und tun darf. Wer welche
               Rolle hat, steht unter{" "}

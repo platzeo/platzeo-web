@@ -67,7 +67,7 @@ export function DataExport() {
           Alle Daten exportieren
         </h3>
         <p className="text-sm text-[var(--color-on-surface-variant)] leading-relaxed">
-          Laden Sie alles, was platzeo für {restaurantName} speichert, als ZIP-Datei herunter: Einstellungen,
+          Laden Sie alles, was Platzeo für {restaurantName} speichert, als ZIP-Datei herunter: Einstellungen,
           Tische und Bereiche, Öffnungszeiten, Reservierungen, Gäste, Treuekarten mit ihren Buchungen,
           Veranstaltungen mit Anmeldungen sowie Aktivitäten mit Buchungen. Die Daten liegen als JSON bei,
           Reservierungen und Gäste zusätzlich als CSV für Excel.

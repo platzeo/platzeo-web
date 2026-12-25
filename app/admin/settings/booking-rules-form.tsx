@@ -292,7 +292,7 @@ export function BookingRulesForm({
     // `@container`: the two-column rows follow the width of this column. On
     // a portrait tablet the window is 820 px wide but the column only 300.
     <section className="@container max-w-lg space-y-6">
-      <h3 className="font-display text-base font-semibold text-[var(--color-on-surface)] mb-4">
+      <h3 className="font-display text-base font-semibold text-[var(--color-on-surface)] max-md:sr-only mb-4">
         Buchungseinstellungen
       </h3>
       {!canEdit && <ReadOnlyNote what="die Buchungseinstellungen" />}

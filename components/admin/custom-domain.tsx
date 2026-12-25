@@ -200,7 +200,7 @@ export function CustomDomainSettings({
   }
 
   const heading = (
-    <h3 className="font-display text-base font-semibold text-[var(--color-on-surface)]">Eigene Domain</h3>
+    <h3 className="font-display text-base font-semibold text-[var(--color-on-surface)] max-md:sr-only">Eigene Domain</h3>
   );
 
   if (!answer) {

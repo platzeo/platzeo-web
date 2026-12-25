@@ -177,7 +177,7 @@ export function OpeningHoursEditor({ initialShifts, onSaved, restaurant, onResta
     // window. On a portrait tablet the column is about 300 px wide although
     // the window is 820 px; the old four-column row left 0 px for the name.
     <section ref={sectionRef} className="@container max-w-2xl">
-      <h3 className="font-display text-base font-semibold text-[var(--color-on-surface)] mb-4">
+      <h3 className="font-display text-base font-semibold text-[var(--color-on-surface)] max-md:sr-only mb-4">
         Öffnungszeiten
       </h3>
       {!canEdit && (

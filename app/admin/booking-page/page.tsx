@@ -648,7 +648,7 @@ function BookingPageEditor() {
           {/* ── Design & Layout ── */}
           {activeTab === "design" && (
             <section className="max-w-lg space-y-6">
-              <h3 className="font-display text-base font-semibold text-[var(--color-on-surface)] mb-4">
+              <h3 className="font-display text-base font-semibold text-[var(--color-on-surface)] max-md:sr-only mb-4">
                 Design & Layout
               </h3>
               <div className="space-y-5">
@@ -743,7 +743,7 @@ function BookingPageEditor() {
                     ]}
                   />
                   <p className="text-xs text-[var(--color-on-surface-variant)] mt-2">
-                    Die Schriften liefert platzeo selbst aus. Ihre Gäste werden dafür mit keinem anderen Anbieter verbunden.
+                    Die Schriften liefert Platzeo selbst aus. Ihre Gäste werden dafür mit keinem anderen Anbieter verbunden.
                   </p>
                 </div>
 
@@ -778,7 +778,7 @@ function BookingPageEditor() {
                     Fortgeschritten: Der Code wird in <code>.platzeo-booking-page {"{"} … {"}"}</code> eingebettet. Erlaubt sind daher
                     CSS-Deklarationen (z.&nbsp;B. <code>letter-spacing: 0.02em;</code>) oder verschachtelte Regeln
                     (CSS Nesting, z.&nbsp;B. <code>h1 {"{"} text-transform: uppercase; {"}"}</code>). Ganze Selektoren auf oberster Ebene funktionieren nicht.
-                    Bilder in <code>url(…)</code> müssen von platzeo kommen (z.&nbsp;B. Ihr hochgeladenes Titelbild), nicht von anderen Servern.
+                    Bilder in <code>url(…)</code> müssen von Platzeo kommen (z.&nbsp;B. Ihr hochgeladenes Titelbild), nicht von anderen Servern.
                   </p>
                   <textarea
                     id="custom-css"
@@ -799,7 +799,7 @@ function BookingPageEditor() {
           {/* ── Content ── */}
           {activeTab === "content" && (
             <section className="max-w-lg space-y-6">
-              <h3 className="font-display text-base font-semibold text-[var(--color-on-surface)] mb-4">
+              <h3 className="font-display text-base font-semibold text-[var(--color-on-surface)] max-md:sr-only mb-4">
                 Inhalte & Texte
               </h3>
               <div className="space-y-5">
@@ -929,7 +929,7 @@ function BookingPageEditor() {
           {/* ── Fields ── */}
           {activeTab === "fields" && (
             <section className="max-w-lg space-y-6">
-              <h3 className="font-display text-base font-semibold text-[var(--color-on-surface)] mb-4">
+              <h3 className="font-display text-base font-semibold text-[var(--color-on-surface)] max-md:sr-only mb-4">
                 Formularfelder
               </h3>
               <div className="space-y-1">

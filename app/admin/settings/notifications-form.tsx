@@ -146,7 +146,7 @@ export function NotificationsForm() {
           Benachrichtigungen per E-Mail
         </h3>
         <p className="text-sm text-[var(--color-on-surface-variant)] leading-relaxed mb-5">
-          platzeo schreibt Ihnen, wenn ein Gast online anfragt, reserviert oder storniert. Was Ihr Team selbst
+          Platzeo schreibt Ihnen, wenn ein Gast online anfragt, reserviert oder storniert. Was Ihr Team selbst
           einträgt, wird nicht gemeldet.
         </p>
         {!canEdit && <div className="mb-4"><ReadOnlyNote what="die Benachrichtigungen" /></div>}
