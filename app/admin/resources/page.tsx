@@ -298,7 +298,7 @@ export default function ResourcesPage() {
                           </span>
                           {(r.comingBookings ?? 0) > 0 && (
                             <span className="text-[var(--color-on-surface-variant)]">
-                             , {plural(r.comingBookings ?? 0, "kommende Buchung", "kommende Buchungen")}
+                              {plural(r.comingBookings ?? 0, "kommende Buchung", "kommende Buchungen")}
                             </span>
                           )}
                         </p>

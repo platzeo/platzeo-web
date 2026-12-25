@@ -994,10 +994,7 @@ export default function StaffAppPage() {
                           Letzte Aktivität: {relativeTime(s.lastSeenAt)}, Läuft ab:{" "}
                           {new Date(s.expiresAt).toLocaleDateString("de-DE")}
                           {s.revokedAt && (
-                            <>
-                              
-                             , Widerrufen: {new Date(s.revokedAt).toLocaleString("de-DE")}
-                            </>
+                            `, widerrufen: ${new Date(s.revokedAt).toLocaleString("de-DE")}`
                           )}
                         </div>
                       </div>
