@@ -45,7 +45,7 @@ describe("the demo restaurant of the home page", () => {
   });
 
   it("has its screenshots and the share image in public/", () => {
-    for (const file of ["booking-desktop.webp", "booking-mobile.webp"]) {
+    for (const file of ["booking-desktop.webp", "booking-mobile.webp", "admin-desktop.webp", "admin-mobile.webp"]) {
       expect(existsSync(join(WEB_DIR, "public", "photos", file)), file).toBe(true);
     }
     const share = join(WEB_DIR, "public", ...SHARE_IMAGE.url.split("/").filter(Boolean));
@@ -111,7 +111,7 @@ function publicSources(withTerms = false): [string, string][] {
     "reset-password",
     "invite",
   ];
-  const files: string[] = ["app/page.tsx", "app/not-found.tsx", "components/beta-banner.tsx"];
+  const files: string[] = ["app/page.tsx", "app/not-found.tsx"];
   const walk = (dir: string) => {
     for (const entry of readdirSync(join(WEB_DIR, dir), { withFileTypes: true })) {
       const path = `${dir}/${entry.name}`;

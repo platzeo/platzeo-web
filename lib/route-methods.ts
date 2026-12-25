@@ -177,6 +177,7 @@ export const ROUTE_METHODS: Readonly<Record<string, readonly string[]>> = {
   "/api/booking/[slug]/waitlist/entry": ["POST"],
   "/api/calendar/[token]": ["GET"],
   "/api/client-errors": ["POST"],
+  "/api/contact": ["POST"],
   "/api/cron/billing": ["GET"],
   "/api/cron/events": ["GET"],
   "/api/cron/reminders": ["GET"],

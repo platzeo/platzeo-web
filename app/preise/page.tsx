@@ -10,7 +10,8 @@ import {
   TrialButton,
   itemHeadingClass,
 } from "@/components/marketing/page-shell";
-import { marketingMetadata } from "@/components/marketing/site";
+import { SUPPORT_PHONE, marketingMetadata } from "@/components/marketing/site";
+import { contactHref } from "@/lib/contact/rules";
 import {
   LOYALTY_ADDON,
   LOYALTY_REDEEM_GRACE_DAYS,
@@ -28,7 +29,6 @@ import {
   type PlanId,
 } from "@/lib/billing/plans";
 import {
-  FOUNDING_PARTNER_EMAIL,
   FOUNDING_PARTNER_OFFER,
   GRACE_BY_PLAN,
   LOYALTY_PRICE,
@@ -146,8 +146,16 @@ export default function PreisePage() {
   return (
     <MarketingPageShell>
       <PageHeader
-        title="Einfache, faire Preisgestaltung"
-        subtitle="Alle Funktionen in jedem Tarif. Sie wählen nur, wie viele Reservierungen Sie pro Monat benötigen."
+        title="Preise"
+        subtitle={
+          <>
+            Alle Funktionen in jedem Tarif, keine Provision, monatlich kündbar. Fragen beantworten wir unter{" "}
+            <a href={SUPPORT_PHONE.href} className="whitespace-nowrap underline underline-offset-4">
+              {SUPPORT_PHONE.text}
+            </a>
+            .
+          </>
+        }
         action={<ArrowLink href="/tarif-finder">Welcher Tarif passt zu mir?</ArrowLink>}
       />
 
@@ -201,16 +209,14 @@ export default function PreisePage() {
           <div className="flex flex-col gap-3 lg:items-start">
             <TrialButton />
             <p className="text-center text-[0.9375rem] lg:text-left">
-              Ohne Reservierungslimit. Probieren Sie die Plattform
-              uneingeschränkt aus und finden Sie heraus, welcher Tarif am
-              besten zu Ihnen passt.
+              Die Testphase hat kein Reservierungslimit.
             </p>
           </div>
         </div>
       </section>
 
       {/* Add-ons */}
-      <Section title="Erweitern Sie Ihren Tarif">
+      <Section title="Dazu buchbar">
         <ItemGrid>
           <Item title={LOYALTY_ADDON.name}>
             <p className="text-[2.5rem] font-extrabold leading-none tracking-[-0.035em] text-[var(--color-on-surface)]">
@@ -243,12 +249,9 @@ export default function PreisePage() {
         <div className="flex max-w-[720px] flex-col items-start gap-3">
           <p className="lg:text-lg">
             platzeo.de ist neu, und wir suchen Restaurants, die es als Erste
-            einsetzen. {FOUNDING_PARTNER_OFFER} Schreiben Sie uns, wenn Sie
-            Gründungspartner werden möchten.
+            einsetzen. {FOUNDING_PARTNER_OFFER}
           </p>
-          <ArrowLink href={`mailto:${FOUNDING_PARTNER_EMAIL}?subject=Gr%C3%BCndungspartner`}>
-            {FOUNDING_PARTNER_EMAIL}
-          </ArrowLink>
+          <ArrowLink href={contactHref("gruendungspartner")}>Gründungspartner werden</ArrowLink>
         </div>
       </Section>
 

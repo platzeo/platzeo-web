@@ -4,17 +4,14 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Loader2 } from "lucide-react";
-import { cn } from "@/lib/utils";
 import {
   AuthButton,
   AuthField,
   AuthMessage,
-  authHeadingClass,
-  authPageClass,
+  AuthShell,
+  authLinkClass,
 } from "@/components/marketing/auth";
 import { GoogleButton, OrDivider } from "@/components/marketing/google-button";
-import { SkipLink } from "@/components/marketing/page-shell";
-import { PlatzeoLogo } from "@/components/platzeo-logo";
 import { PLANS, TRIAL_DAYS, VAT_INCLUDED_SHORT, type PlanId } from "@/lib/billing/plans";
 import { euro, quotaText, restaurantsText } from "@/lib/billing/plan-texts";
 import {
@@ -358,194 +355,173 @@ export function SignupForm({ planId, google }: { planId: PlanId | null; google: 
   const viaGoogle = !!identity && identity.email === form.email.trim().toLowerCase();
 
   return (
-    <div className={authPageClass}>
-      <SkipLink />
-      <header className="flex h-16 items-center justify-between px-5">
-        <Link href="/" aria-label="platzeo Startseite" className="flex min-h-11 items-center">
-          <PlatzeoLogo className="h-8 w-auto" />
-        </Link>
-        <Link
-          href="/login"
-          className="flex min-h-11 items-center font-medium text-[var(--color-on-surface-variant)] transition-colors hover:text-[var(--color-on-surface)]"
-        >
-          Anmelden
-        </Link>
-      </header>
+    <AuthShell title="Kostenlos testen">
+      <form onSubmit={onSubmit} noValidate>
+        {google && !identity && (
+          <>
+            <GoogleButton />
+            <OrDivider />
+          </>
+        )}
 
-      <main id="inhalt" tabIndex={-1} className="flex flex-1 items-start justify-center px-5 pb-16 pt-6 outline-none sm:pt-10">
-        <form onSubmit={onSubmit} noValidate className="w-full max-w-[440px]">
-          <div className="mb-8">
-            <h1 className={cn(authHeadingClass, "mb-3")}>Willkommen bei platzeo.</h1>
-            <p className="leading-relaxed">
-              Ein Formular, danach sind Sie im Dashboard. Öffnungszeiten und Tische tragen Sie dort ein.
-            </p>
-            <div className="mt-5 space-y-2 text-[0.9375rem] leading-relaxed">
+        <div className="space-y-6">
+          {viaGoogle && (
+            <AuthMessage tone="info">
+              Google hat Ihre Adresse bestätigt. Sie brauchen kein Passwort und melden sich später mit Google
+              oder einem Code per E-Mail an.
+            </AuthMessage>
+          )}
+          <div className="grid grid-cols-1 gap-6 min-[400px]:grid-cols-2 min-[400px]:gap-5">
+            <AuthField
+              id="signup-firstName"
+              label="Vorname"
+              value={form.firstName}
+              onChange={(e) => setField("firstName", e.target.value)}
+              placeholder="Maria"
+              autoComplete="given-name"
+              autoFocus
+              error={errors.firstName}
+            />
+            <AuthField
+              id="signup-lastName"
+              label="Nachname"
+              value={form.lastName}
+              onChange={(e) => setField("lastName", e.target.value)}
+              placeholder="Müller"
+              autoComplete="family-name"
+              error={errors.lastName}
+            />
+          </div>
+          <AuthField
+            id="signup-email"
+            label="E-Mail-Adresse"
+            type="email"
+            inputMode="email"
+            value={form.email}
+            onChange={(e) => setField("email", e.target.value)}
+            placeholder="maria@restaurant.de"
+            autoComplete="username"
+            error={errors.email}
+          />
+          {emailTaken && (
+            <Link
+              href={`/login?email=${encodeURIComponent(form.email.trim())}`}
+              className="-mt-4 inline-flex min-h-11 items-center font-medium text-[var(--color-primary)] underline underline-offset-2"
+            >
+              Mit dieser Adresse anmelden
+            </Link>
+          )}
+          {!viaGoogle && (
+            <AuthField
+              id="signup-password"
+              label="Passwort"
+              type="password"
+              value={password}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                setErrors((er) => {
+                  const n = { ...er };
+                  delete n.password;
+                  return n;
+                });
+              }}
+              hint="Mindestens 8 Zeichen"
+              autoComplete="new-password"
+              error={errors.password}
+            />
+          )}
+          <AuthField
+            id="signup-restaurantName"
+            label="Name des Restaurants"
+            value={form.restaurantName}
+            onChange={(e) => setField("restaurantName", e.target.value)}
+            placeholder="Bella Italia Mitte"
+            autoComplete="organization"
+            error={errors.restaurantName}
+            hint={
+              !showSlug && form.slug ? (
+                <>
+                  Ihre Gäste buchen unter{" "}
+                  <span className="break-all font-medium text-[var(--color-on-surface)]">{form.slug}.platzeo.de</span>{" "}
+                  <button
+                    type="button"
+                    onClick={() => setShowSlug(true)}
+                    className="cursor-pointer font-medium text-[var(--color-primary)] underline underline-offset-2"
+                  >
+                    Adresse ändern
+                  </button>
+                </>
+              ) : undefined
+            }
+          />
+          {showSlug && (
+            <AuthField
+              id="signup-slug"
+              label="Adresse Ihrer Buchungsseite"
+              value={form.slug}
+              onChange={(e) => {
+                setSlugEdited(true);
+                setField("slug", slugWhileTyping(e.target.value));
+              }}
+              placeholder="bella-italia-mitte"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              hint={
+                form.slug ? (
+                  <>
+                    Ihre Gäste buchen unter{" "}
+                    <span className="break-all font-medium text-[var(--color-on-surface)]">{form.slug}.platzeo.de</span>
+                  </>
+                ) : (
+                  "Kleinbuchstaben, Zahlen und Bindestriche. Daraus wird ihr-name.platzeo.de."
+                )
+              }
+              error={errors.slug}
+            />
+          )}
+
+          {submitError && <AuthMessage>{submitError}</AuthMessage>}
+
+          <div className="space-y-3 pt-2">
+            <AuthButton type="submit" disabled={loading}>
+              {loading ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  Konto wird erstellt…
+                </>
+              ) : (
+                <>
+                  {TRIAL_DAYS}-Tage-Test starten
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </>
+              )}
+            </AuthButton>
+            <div className="space-y-3 pt-1 text-[0.9375rem] leading-relaxed">
               {chosenPlan && (
                 <p>
                   Gewählter Tarif:{" "}
                   <strong className="font-bold text-[var(--color-on-surface)]">{chosenPlan.name}</strong>,{" "}
-                  {euro(chosenPlan.priceCents)} pro Monat {VAT_INCLUDED_SHORT}, {restaurantsText(chosenPlan)}, {quotaText(chosenPlan)}.{" "}
+                  {euro(chosenPlan.priceCents)} pro Monat {VAT_INCLUDED_SHORT}, {restaurantsText(chosenPlan)},{" "}
+                  {quotaText(chosenPlan)}.{" "}
                   <Link href="/preise" className="font-medium text-[var(--color-primary)] underline underline-offset-2">
                     Anderen Tarif wählen
                   </Link>
                 </p>
               )}
               <p>
-                Die Testphase dauert {TRIAL_DAYS} Tage, ist kostenlos, hat kein Reservierungslimit und enthält das
-                Treueprogramm. Es wird nichts automatisch abgebucht: {chosenPlan ? "Den Tarif" : "Einen Tarif"} buchen
-                Sie selbst auf der Seite „Abrechnung“, vor oder nach dem Ende der Testphase.
-              </p>
-            </div>
-          </div>
-
-          {google && !identity && (
-            <>
-              <GoogleButton />
-              <OrDivider />
-            </>
-          )}
-
-          <div className="space-y-6">
-            {viaGoogle && (
-              <AuthMessage tone="info">
-                Google hat Ihre Adresse bestätigt. Sie brauchen kein Passwort und melden sich später mit Google
-                oder einem Code per E-Mail an.
-              </AuthMessage>
-            )}
-            <div className="grid grid-cols-1 gap-6 min-[400px]:grid-cols-2 min-[400px]:gap-5">
-              <AuthField
-                id="signup-firstName"
-                label="Vorname"
-                value={form.firstName}
-                onChange={(e) => setField("firstName", e.target.value)}
-                placeholder="Maria"
-                autoComplete="given-name"
-                autoFocus
-                error={errors.firstName}
-              />
-              <AuthField
-                id="signup-lastName"
-                label="Nachname"
-                value={form.lastName}
-                onChange={(e) => setField("lastName", e.target.value)}
-                placeholder="Müller"
-                autoComplete="family-name"
-                error={errors.lastName}
-              />
-            </div>
-            <AuthField
-              id="signup-email"
-              label="E-Mail-Adresse"
-              type="email"
-              inputMode="email"
-              value={form.email}
-              onChange={(e) => setField("email", e.target.value)}
-              placeholder="maria@restaurant.de"
-              autoComplete="username"
-              error={errors.email}
-            />
-            {emailTaken && (
-              <Link
-                href={`/login?email=${encodeURIComponent(form.email.trim())}`}
-                className="-mt-4 inline-flex min-h-11 items-center font-medium text-[var(--color-primary)] underline underline-offset-2"
-              >
-                Mit dieser Adresse anmelden
-              </Link>
-            )}
-            {!viaGoogle && (
-              <AuthField
-                id="signup-password"
-                label="Passwort"
-                type="password"
-                value={password}
-                onChange={(e) => {
-                  setPassword(e.target.value);
-                  setErrors((er) => {
-                    const n = { ...er };
-                    delete n.password;
-                    return n;
-                  });
-                }}
-                hint="Mindestens 8 Zeichen"
-                autoComplete="new-password"
-                error={errors.password}
-              />
-            )}
-            <AuthField
-              id="signup-restaurantName"
-              label="Name des Restaurants"
-              value={form.restaurantName}
-              onChange={(e) => setField("restaurantName", e.target.value)}
-              placeholder="Bella Italia Mitte"
-              autoComplete="organization"
-              error={errors.restaurantName}
-              hint={
-                !showSlug && form.slug ? (
-                  <>
-                    Ihre Gäste buchen unter{" "}
-                    <span className="break-all font-medium text-[var(--color-on-surface)]">{form.slug}.platzeo.de</span>{" "}
-                    <button
-                      type="button"
-                      onClick={() => setShowSlug(true)}
-                      className="cursor-pointer font-medium text-[var(--color-primary)] underline underline-offset-2"
-                    >
-                      Adresse ändern
-                    </button>
-                  </>
-                ) : undefined
-              }
-            />
-            {showSlug && (
-              <AuthField
-                id="signup-slug"
-                label="Adresse Ihrer Buchungsseite"
-                value={form.slug}
-                onChange={(e) => {
-                  setSlugEdited(true);
-                  setField("slug", slugWhileTyping(e.target.value));
-                }}
-                placeholder="bella-italia-mitte"
-                autoCapitalize="none"
-                autoCorrect="off"
-                spellCheck={false}
-                hint={
-                  form.slug ? (
-                    <>
-                      Ihre Gäste buchen unter{" "}
-                      <span className="break-all font-medium text-[var(--color-on-surface)]">{form.slug}.platzeo.de</span>
-                    </>
-                  ) : (
-                    "Kleinbuchstaben, Zahlen und Bindestriche. Daraus wird ihr-name.platzeo.de."
-                  )
-                }
-                error={errors.slug}
-              />
-            )}
-
-            {submitError && <AuthMessage>{submitError}</AuthMessage>}
-
-            <div className="space-y-3 pt-2">
-              <AuthButton type="submit" disabled={loading}>
-                {loading ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                    Konto wird erstellt…
-                  </>
-                ) : (
-                  <>
-                    {TRIAL_DAYS}-Tage-Test starten
-                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                  </>
-                )}
-              </AuthButton>
-              <p className="text-center text-[0.9375rem]">
-                Keine Kreditkarte, {TRIAL_DAYS} Tage kostenlos, jederzeit kündbar
+                Die Testphase dauert {TRIAL_DAYS} Tage, hat kein Reservierungslimit und enthält das Treueprogramm.
+                Es wird nichts automatisch abgebucht: {chosenPlan ? "Den Tarif" : "Einen Tarif"} buchen Sie selbst
+                auf der Seite „Abrechnung“.
               </p>
               <LegalNote />
             </div>
+            <Link href="/login" className={authLinkClass}>
+              Schon ein Konto? Anmelden
+            </Link>
           </div>
-        </form>
-      </main>
-    </div>
+        </div>
+      </form>
+    </AuthShell>
   );
 }

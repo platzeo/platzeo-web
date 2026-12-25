@@ -97,8 +97,7 @@ export default function FeaturesPage() {
   return (
     <MarketingPageShell>
       <PageHeader
-        title="Alles, was Sie brauchen"
-        subtitle="Eine Plattform, die den gesamten Weg einer Reservierung abdeckt, von der Buchung bis zum Tisch."
+        title="Funktionen"
       />
 
       {groups.map(({ title, items }) => (
@@ -113,7 +112,7 @@ export default function FeaturesPage() {
         </Section>
       ))}
 
-      <TrialCta title="Probieren Sie es mit Ihrem Restaurant aus." />
+      <TrialCta title="Probieren Sie es mit Ihrem Restaurant aus" />
     </MarketingPageShell>
   );
 }

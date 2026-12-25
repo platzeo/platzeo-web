@@ -45,7 +45,6 @@ export default function RootLayout({
           - <SessionProvider> lives in app/admin/layout.tsx,
             app/platform/layout.tsx and app/login/layout.tsx (the only places
             that call useSession), so public pages don't hit /api/auth/session.
-          - <BetaBanner> is rendered by the marketing shell / home page only.
         */}
         {children}
       </body>

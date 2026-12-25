@@ -66,8 +66,7 @@ export default function IntegrationenPage() {
   return (
     <MarketingPageShell>
       <PageHeader
-        title="Überall erreichbar"
-        subtitle="Von WordPress bis zur Wallet-App: platzeo.de fügt sich in die Werkzeuge ein, die Sie und Ihre Gäste bereits nutzen."
+        title="Integrationen"
       />
 
       <section className="marketing-gutter grid grid-cols-1 gap-x-8 gap-y-10 pb-[72px] sm:grid-cols-2 lg:grid-cols-3 lg:gap-y-14 lg:pb-32">

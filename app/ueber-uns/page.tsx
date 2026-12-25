@@ -1,4 +1,5 @@
 import {
+  ArrowLink,
   Item,
   ItemGrid,
   MarketingPageShell,
@@ -6,34 +7,32 @@ import {
   Section,
 } from "@/components/marketing/page-shell";
 import { marketingMetadata } from "@/components/marketing/site";
+import { contactHref } from "@/lib/contact/rules";
 
 export const metadata = marketingMetadata({
   title: "Über uns: wer hinter platzeo.de steht",
   description:
-    "Warum es platzeo.de gibt, wofür wir stehen und wie wir die Reservierungsplattform gemeinsam mit Restaurants entwickeln.",
+    "Warum es platzeo.de gibt, wer es entwickelt und wofür wir stehen: feste Preise ohne Provision und Hosting in Deutschland.",
   path: "/ueber-uns",
 });
 
 const values = [
   {
-    title: "Ehrlichkeit vor Marketing",
-    description:
-      "Kein Feature-Theater. Was auf unseren Seiten steht, existiert wirklich.",
+    title: "Keine Provision",
+    description: "Sie zahlen einen festen Preis im Monat, egal wie viele Gäste kommen.",
   },
   {
-    title: "Gastronomen zuerst",
+    title: "Ihre Gäste, Ihre Daten",
     description:
-      "Wir bauen, was Wirten das Leben leichter macht, nicht was im Pitchdeck am besten aussieht.",
+      "Die Buchungsseite trägt Ihren Namen. Gäste und Reservierungen exportieren Sie jederzeit selbst.",
   },
   {
-    title: "Daten bleiben zuhause",
-    description:
-      "Hosting in Deutschland, keine Drittanbieter-Tracker. DSGVO ist für uns Grundlage, nicht Anstrengung.",
+    title: "Hosting in Deutschland",
+    description: "Die Daten liegen in Deutschland, und auf unseren Seiten laufen keine Tracker von anderen.",
   },
   {
-    title: "Langfristig denken",
-    description:
-      "Wir bauen platzeo.de für ein Jahrzehnt, nicht für den schnellen Exit. Das formt jede Entscheidung.",
+    title: "Nur, was es gibt",
+    description: "Auf diesen Seiten steht, was Sie heute benutzen können. Geplantes nennen wir nicht.",
   },
 ];
 
@@ -41,31 +40,27 @@ export default function UeberUnsPage() {
   return (
     <MarketingPageShell>
       <PageHeader
-        title="Reservierungen, richtig gemacht"
-        subtitle="platzeo.de ist eine unabhängige Plattform für die deutsche Gastronomie, entwickelt von einem kleinen Team in Deutschland."
+        title="Über uns"
+        subtitle="platzeo.de ist ein neues Reservierungssystem für Restaurants, entwickelt von einem kleinen Team in Hildesheim."
       />
 
       <Section title="Warum es platzeo.de gibt">
         <div className="flex max-w-[720px] flex-col gap-5 lg:text-lg">
           <p>
-            Die Idee zu platzeo.de entstand aus einer simplen Beobachtung:
-            Reservierungssysteme für Restaurants sind entweder teuer und
-            kompliziert oder kostenlos, aber voller Haken. Wir wollten eine
-            dritte Option.
+            Reservierungssysteme für Restaurants sind oft teuer, oder sie
+            verlangen eine Gebühr für jeden Gast. Wir wollten eines, das wenig
+            kostet und nichts am Gast verdient.
           </p>
           <p>
-            Unsere Plattform richtet sich an Gastronomen, die ihre Gäste, ihre
-            Marke und ihre Daten nicht an einen großen Marketplace abgeben
-            möchten. platzeo.de gehört Ihnen: mit eigener Buchungsseite,
-            eigener Adresse und ohne Provisionen pro Reservierung.
+            platzeo.de ist für Gastronomen, die ihre Gäste und ihre Daten nicht
+            an ein großes Portal abgeben möchten: mit eigener Buchungsseite und
+            eigener Adresse.
           </p>
           <p>
-            Wir sind ein kleines Team mit Erfahrung in Produktentwicklung,
-            Design und Operations. Gemeinsam mit unseren Beta-Restaurants bauen
-            wir Woche für Woche an einer Plattform, die sich nicht wie Software
-            anfühlt, sondern wie ein Werkzeug, das sich in den Service-Alltag
-            einfügt.
+            Das Produkt ist neu. Wir suchen Restaurants, die es als Erste
+            einsetzen und uns sagen, was im Service fehlt.
           </p>
+          <ArrowLink href={contactHref("gruendungspartner")}>Gründungspartner werden</ArrowLink>
         </div>
       </Section>
 
