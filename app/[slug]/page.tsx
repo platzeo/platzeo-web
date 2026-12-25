@@ -58,6 +58,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
       description,
       url: origin,
       images,
+      locale: t.htmlLang === "en" ? "en_GB" : "de_DE",
       type: "website",
     },
     twitter: {
