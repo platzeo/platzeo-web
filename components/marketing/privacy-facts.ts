@@ -22,3 +22,21 @@ export const STRIPE_EVENT_DAYS = 90;
 export const SESSION_DAYS = 30;
 /** Events of the booking form's usage statistics (lib/analytics/booking-events-retention.ts). */
 export const BOOKING_EVENTS_MONTHS = 13;
+/** An address (as a hash) an account signed in from (KNOWN_ADDRESS_MS in lib/api-rate-limit.ts). */
+export const KNOWN_ADDRESS_DAYS = 90;
+/** That a mail went out or did not, for guests and restaurants. */
+export const MAIL_LOG_DAYS = 30;
+/** Links, invitations and sessions after they were used or ran out. */
+export const ACCOUNT_LINK_DAYS = 30;
+/** A sign-up whose address was never confirmed. */
+export const UNCONFIRMED_DAYS = 7;
+/** What an import did, for undoing it. */
+export const IMPORT_UNDO_DAYS = 7;
+/** A guest is asked for a review once in this many days. */
+export const REVIEW_PAUSE_DAYS = 90;
+/** What it takes to empty the wallet passes of a deleted loyalty card. */
+export const WALLET_PASS_DAYS = 30;
+/** The web server's log. Set on the server: no test can see it. */
+export const SERVER_LOG_DAYS = 30;
+/** Error reports. Set in the error tracker: no test can see it. */
+export const ERROR_REPORT_DAYS = 90;

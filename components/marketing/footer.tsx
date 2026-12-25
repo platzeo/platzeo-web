@@ -21,6 +21,7 @@ const columns = [
       { label: "API-Referenz", href: "/api-referenz" },
       { label: "WordPress-Plugin", href: "/wordpress-plugin" },
       { label: "Support", href: "/support" },
+      { label: "Quellcode", href: "https://github.com/platzeo/platzeo-web" },
       { label: "Tisch finden", href: "/restaurants" },
     ],
   },
@@ -48,6 +49,7 @@ const ENGLISH: Record<string, string> = {
   Dokumentation: "Documentation",
   "API-Referenz": "API reference",
   "WordPress-Plugin": "WordPress plugin",
+  Quellcode: "Source code",
   "Tisch finden": "Find a table",
   "Über uns": "About us",
   Datenschutz: "Privacy",
@@ -55,7 +57,6 @@ const ENGLISH: Record<string, string> = {
   Impressum: "Imprint",
   Rechtliches: "Legal",
   "platzeo Startseite": "platzeo home page",
-  "© 2026 platzeo.de. Alle Rechte vorbehalten.": "© 2026 platzeo.de. All rights reserved.",
 };
 
 /** `lang` is given by the guests' pages, which load nothing ahead (see MarketingNav). */
@@ -101,7 +102,7 @@ export async function MarketingFooter({ lang }: { lang?: "de" | "en" }) {
 
       <div className="mt-9 grid grid-cols-1 items-center gap-x-8 gap-y-2 border-t border-white/10 pt-3 text-[0.9375rem] lg:mt-12 lg:grid-cols-3 lg:pt-4">
         <p className="order-last lg:order-none">
-          {t("© 2026 platzeo.de. Alle Rechte vorbehalten.")}
+          {t("© 2026 platzeo.de")}
         </p>
         <nav
           aria-label={t("Rechtliches")}

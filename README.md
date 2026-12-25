@@ -189,3 +189,11 @@ Repository settings the deploy needs: secrets `DEPLOY_SSH_KEY` and
 - [tests/README.md](tests/README.md): the test suites
 - `/dokumentation` and `/api-referenz` on the site: the docs restaurants and
   API users read
+
+## Licence
+
+[AGPL-3.0](LICENSE): use it, change it, run it. Whoever offers a changed version
+over the network publishes the changes.
+
+The plugins in `integrations/` carry the licence their system asks for. The name and
+logo of platzeo, the fonts and the photos in `public/photos` are not part of it.
