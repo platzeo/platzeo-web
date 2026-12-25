@@ -813,6 +813,41 @@ Der QR-Code führt zu Ihrer Buchungsseite, unter Ihrer eigenen Domain, wenn Sie 
 
 > Wenn Sie die Web-Adresse Ihrer Buchungsseite ändern, führt der gedruckte Code noch zwölf Monate zur neuen Adresse. Drucken Sie die Karten danach neu.`,
       },
+      {
+        slug: "gutscheine",
+        title: "Gutscheine verkaufen und einlösen",
+        summary: "Im Restaurant und auf der Buchungsseite verkaufen, in Teilen einlösen, Widerrufe klären.",
+        body: `# Gutscheine verkaufen und einlösen
+
+Unter **Einstellungen → Gutscheine** schalten Sie den Verkauf ein und legen die Beträge fest. Danach steht *Gutscheine* im Menü.
+
+## Verkaufen
+
+- **Im Restaurant:** Klicken Sie unter **Gutscheine** auf *Verkaufen*, geben Sie den Betrag ein und wählen Sie, wie bezahlt wurde. Danach drucken Sie den Gutschein aus.
+- **Auf der Buchungsseite:** Dafür brauchen Sie ein Stripe-Konto. Unter dem Formular steht dann *Gutschein verschenken*. Der Käufer bekommt den Gutschein sofort per E-Mail oder lässt ihn an einem gewählten Tag verschicken.
+
+Ein Gutschein gilt bis zum Ende des dritten Jahres nach dem Kauf, in allen Restaurants Ihrer Organisation.
+
+## Einlösen
+
+1. Scannen Sie unter **Gutscheine** den Code oder tippen Sie ihn ein.
+2. Geben Sie den Betrag der Rechnung ein.
+3. Klicken Sie auf *Einlösen*.
+
+Was übrig ist, bleibt auf dem Gutschein. Bis 4 Uhr am nächsten Morgen können Sie eine Einlösung zurücknehmen.
+
+## Gutschein verloren
+
+Suchen Sie ihn mit der E-Mail-Adresse des Käufers und klicken Sie auf *Noch einmal senden*. Dabei können Inhaber und Manager einen neuen Code vergeben, der alte gilt dann nicht mehr.
+
+## Widerruf
+
+Einen online gekauften Gutschein kann der Käufer 14 Tage lang widerrufen. Liegt ein Widerruf vor, steht er beim Gutschein. Erstatten Sie das Geld oder klären Sie ihn mit dem Käufer, dann *Widerruf erledigt*.
+
+## Für die Buchhaltung
+
+Unter **Gutscheine** sehen Sie, wie viel an einem Tag auf allen Gutscheinen offen war. Offene Gutscheine sowie Verkäufe und Einlösungen laden Sie dort als CSV-Datei.`,
+      },
     ],
   },
 
