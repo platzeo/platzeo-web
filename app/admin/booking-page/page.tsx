@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Suspense, useState, useEffect, useMemo } from "react";
 import { useSearchParams } from "next/navigation";
 import { Check, Loader2, Plus, X, Copy, ClipboardCheck, ExternalLink, Monitor, Smartphone, Eye, Printer } from "lucide-react";
@@ -979,14 +980,25 @@ function BookingPageEditor() {
                   </div>
                 )}
 
-                <ToggleRow
-                  label="Newsletter-Checkbox aktivieren"
-                  description="Opt-in für Newsletter anzeigen"
-                  checked={r.newsletterEnabled ?? false}
-                  onChange={v => setField("newsletterEnabled", v)}
-                />
+                {restaurant?.newsletterConnected ? (
+                  <ToggleRow
+                    label="Newsletter-Checkbox aktivieren"
+                    checked={r.newsletterEnabled ?? false}
+                    onChange={v => setField("newsletterEnabled", v)}
+                  />
+                ) : (
+                  <div className="flex items-center justify-between gap-4 py-3 border-t border-[var(--color-surface-container)]">
+                    <p className="text-sm font-medium text-[var(--color-on-surface)]">Newsletter-Checkbox</p>
+                    <Link
+                      href="/admin/settings/connections"
+                      className="inline-flex items-center text-sm font-medium text-[var(--color-primary)] hover:underline pointer-coarse:min-h-11"
+                    >
+                      Newsletter-Dienst verbinden
+                    </Link>
+                  </div>
+                )}
 
-                {(r.newsletterEnabled ?? false) && (
+                {restaurant?.newsletterConnected && (r.newsletterEnabled ?? false) && (
                   <div className="pl-1 pb-3">
                     <Input
                       label="Newsletter-Label"

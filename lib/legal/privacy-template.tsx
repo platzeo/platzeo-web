@@ -10,6 +10,8 @@
  * statement about what is stored and for how long describes what the code
  * does: the periods come from the constants the code enforces.
  */
+import { newsletterServiceText, statisticsText } from "./service-sentences";
+import type { NewsletterKind, TrackingKind } from "@/lib/integrations/services";
 import type { ReactNode } from "react";
 import { GUEST_RETENTION_MONTHS } from "@/lib/guests/retention-period";
 import { AUDIT_GUEST_MONTHS, WEBHOOK_LOG_DAYS } from "@/components/marketing/privacy-facts";
@@ -35,6 +37,8 @@ export type PrivacyTemplateContext = {
     loyalty: boolean;
     newsletter: boolean;
   };
+  /** The connected services that get data of guests, each with its sentence in ./service-sentences.ts. */
+  services: { newsletter: NewsletterKind | null; statistics: TrackingKind[] };
   /** Platzeo's own privacy policy, for the parts Platzeo is responsible for. */
   platzeoPrivacyUrl: string;
 };
@@ -223,11 +227,19 @@ function sectionsDe(c: PrivacyTemplateContext): PrivacySection[] {
           Im Reservierungsformular können Sie ankreuzen, dass Sie den Newsletter von {n} erhalten möchten. Nur
           dann speichern wir Ihre Einwilligung, mit Zeitpunkt und dem Text, den Sie gesehen haben.
           Rechtsgrundlage ist Ihre Einwilligung (Art. 6 Abs. 1 lit. a DSGVO). Den Newsletter versendet {n}{" "}
-          selbst, nicht über Platzeo. Sie können die Einwilligung jederzeit mit Wirkung für die Zukunft
-          widerrufen: mit einer Nachricht an {n} oder, wenn Sie ein Gäste-Konto bei Platzeo haben, dort unter
-          „Newsletter“.
+          selbst, nicht über Platzeo.{" "}
+          {c.services.newsletter && <>{newsletterServiceText(c.services.newsletter, "de")} </>}Sie können die
+          Einwilligung jederzeit mit Wirkung für die Zukunft widerrufen: mit dem Link im Newsletter, mit einer
+          Nachricht an {n} oder, wenn Sie ein Gäste-Konto bei Platzeo haben, dort unter „Newsletter“.
         </p>
       ),
+    });
+  }
+
+  if (c.services.statistics.length > 0) {
+    sections.push({
+      title: "Statistikdienste",
+      body: <p>{statisticsText(c.services.statistics, n, "de")}</p>,
     });
   }
 
@@ -292,7 +304,9 @@ function sectionsDe(c: PrivacyTemplateContext): PrivacySection[] {
             Statistik erhalten. Als Besuch zählt auch, wenn Sie eine Treuekarte erhalten haben oder auf ihr
             Stempel oder Punkte gesammelt oder eingelöst haben; eine Treuekarte, die {GUEST_RETENTION_MONTHS}{" "}
             Monate lang nicht genutzt wurde, verhindert die Anonymisierung nicht. Ausgenommen sind Gäste, deren
-            Profil mit einem Gäste-Konto bei Platzeo verbunden ist, solange die Verbindung besteht. Anmeldungen zu
+            Profil mit einem Gäste-Konto bei Platzeo verbunden ist, solange die Verbindung besteht.{" "}
+            {c.offers.newsletter && <>Haben Sie den Newsletter bestellt, bleiben danach nur Ihr Name, Ihre E-Mail-Adresse und Ihre Einwilligung gespeichert, bis Sie ihn abbestellen. </>}
+            Anmeldungen zu
             Veranstaltungen ohne Gästeprofil werden {GUEST_RETENTION_MONTHS} Monate nach der Veranstaltung
             geleert.
           </p>
@@ -480,11 +494,19 @@ function sectionsEn(c: PrivacyTemplateContext): PrivacySection[] {
         <p>
           In the reservation form you can tick that you would like to receive the newsletter of {n}. Only then do
           we store your consent, with its time and the text you were shown. The legal basis is your consent
-          (Art. 6(1)(a) GDPR). {n} sends the newsletter itself, not through Platzeo. You can withdraw your consent
-          at any time with effect for the future: with a message to {n} or, if you have a guest account with
+          (Art. 6(1)(a) GDPR). {n} sends the newsletter itself, not through Platzeo.{" "}
+          {c.services.newsletter && <>{newsletterServiceText(c.services.newsletter, "en")} </>}You can withdraw your
+          consent at any time with effect for the future: with the link in the newsletter, with a message to {n} or, if you have a guest account with
           Platzeo, under &ldquo;Newsletter&rdquo; there.
         </p>
       ),
+    });
+  }
+
+  if (c.services.statistics.length > 0) {
+    sections.push({
+      title: "Statistics services",
+      body: <p>{statisticsText(c.services.statistics, n, "en")}</p>,
     });
   }
 
@@ -544,7 +566,9 @@ function sectionsEn(c: PrivacyTemplateContext): PrivacySection[] {
             the reservation itself stays for the statistics without any link to you. Receiving a loyalty card and
             collecting or redeeming stamps or points on it count as a visit; a loyalty card not used for{" "}
             {GUEST_RETENTION_MONTHS} months does not prevent the anonymisation. Excepted are guests whose profile is
-            linked to a Platzeo guest account, as long as the link exists. Event sign-ups without a guest profile are emptied {GUEST_RETENTION_MONTHS} months
+            linked to a Platzeo guest account, as long as the link exists.{" "}
+            {c.offers.newsletter && <>If you ordered the newsletter, only your name, your email address and your consent are kept after that, until you unsubscribe. </>}
+            Event sign-ups without a guest profile are emptied {GUEST_RETENTION_MONTHS} months
             after the event.
           </p>
           <p className="mt-3">

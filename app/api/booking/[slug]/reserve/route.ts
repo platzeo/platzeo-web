@@ -19,6 +19,7 @@ import { matchCustomFieldAnswers } from "@/lib/booking-fields";
 import { dispatchWebhook } from "@/lib/webhooks";
 import { recordEvent, recordReservationCreated, shortGuestName } from "@/lib/events";
 import { newsletterConsentText } from "@/lib/consent-text";
+import { newsletterOffered, scheduleNewsletterDrain, wantNewsletter } from "@/lib/integrations/newsletter";
 import {
   clientIp,
   generateSecureToken,
@@ -128,7 +129,7 @@ export async function POST(
 
   // Fetch restaurant first so every error below is in its booking language.
   const [restaurant] = await db
-    .select()
+    .select({ ...getTableColumns(restaurants), newsletterOffered })
     .from(restaurants)
     .where(eq(restaurants.slug, slug))
     .limit(1);
@@ -205,7 +206,7 @@ export async function POST(
   // Marketing opt-in is only honoured when the restaurant actually shows the
   // newsletter checkbox, so a forged request can't subscribe a guest silently.
   const marketingConsent =
-    !!restaurant.newsletterEnabled && parsed.data.newsletterOptIn === true;
+    restaurant.newsletterOffered && parsed.data.newsletterOptIn === true;
 
   // The requested slot must be one the public slots endpoint would have
   // offered: inside the hours of that date, on the slot grid, within the
@@ -473,11 +474,13 @@ export async function POST(
         });
       const { inserted, ...guest } = guestRow;
 
-      // A known guest who ticks the newsletter box is not subscribed (see
-      // above), but the wish is not lost either: it goes into the activity
-      // log of the restaurant, where staff can see it and ask at the visit.
-      // What would make it a consent is a confirmation from the mailbox
-      // (double opt-in), which does not exist yet.
+      // The newsletter service asks the mailbox itself (double opt-in), so a
+      // known guest can be sent there too.
+      if (marketingConsent) await wantNewsletter(tx, guest);
+
+      // Our own record of a known guest stays as it is (see above): only the
+      // service learns whether the mailbox said yes. The wish goes into the
+      // activity log of the restaurant.
       if (!inserted && marketingConsent && !guest.marketingConsent) {
         await recordEvent(
           { guest },
@@ -486,9 +489,9 @@ export async function POST(
             restaurantId: restaurant.id,
             organisationId: restaurant.orgId,
             entity: { type: "guest", id: guest.id, label: shortGuestName(guest) },
-            summary: `Newsletter bei der Online-Buchung gewünscht, nicht eingetragen (Adresse nicht bestätigt): ${shortGuestName(guest)}`,
-            // The guest record reads it back for every role (V2A-301).
-            meta: { newsletterWish: true },
+            summary: `Newsletter bei der Online-Buchung gewünscht, Bestätigung per E-Mail angefragt: ${shortGuestName(guest)}`,
+            // Read back when the guest is deleted (askedInLog).
+            meta: { askedToConfirm: true },
             realtime: false,
           },
           tx,
@@ -631,6 +634,7 @@ export async function POST(
   }
 
   const { reservation, guest, isNewGuest, usage } = result;
+  if (marketingConsent) scheduleNewsletterDrain();
 
   // One more booking for this restaurant in this minute (see slugLimitKey).
   await rateLimitDb(slugLimitKey, 60, 60_000);

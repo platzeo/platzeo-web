@@ -18,6 +18,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { test as base, expect, type BrowserContext, type Page, type Route } from "@playwright/test";
 import { eq } from "drizzle-orm";
+import { todayStr } from "@/lib/dates";
 import { login } from "../helpers/auth";
 import { db, schema } from "../helpers/db";
 import { OWN_DOMAINS } from "../helpers/custom-domain";
@@ -293,4 +294,23 @@ export async function loginThroughForm(page: Page, email: string, password: stri
   if (!account?.enabledAt) return;
   // A complete code is sent at once.
   await page.getByLabel("Code aus Ihrer Authenticator-App").fill(await freshCode(email.toLowerCase()));
+}
+
+/**
+ * Pick a day in the booking calendar. The calendar opens on the current
+ * month; `date` may be in this month or the next.
+ */
+export async function pickDate(page: Page, date: string): Promise<void> {
+  const calendar = page.locator("div:has(> div.grid.grid-cols-7)").last();
+  const days = calendar.locator("div.grid.grid-cols-7").last();
+  await expect(days.locator("button").first()).toBeVisible();
+  if (date.slice(0, 7) !== todayStr().slice(0, 7)) {
+    // The month arrows carry no accessible name (finding TT-016): the
+    // second button of the header row is "next month".
+    await calendar.locator("> div").first().locator("button").nth(1).click();
+  }
+  // A day's accessible name is its full date ("10. Oktober 2026"); what is
+  // printed in the cell is the number.
+  const day = String(Number(date.slice(8, 10)));
+  await days.locator("button", { hasText: new RegExp(`^${day}$`) }).click();
 }

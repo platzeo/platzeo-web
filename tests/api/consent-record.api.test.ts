@@ -9,6 +9,7 @@ import { and, eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { addDaysStr, todayStr } from "@/lib/dates";
 import { login } from "../helpers/auth";
+import { connectNewsletter } from "../helpers/connections";
 import { db, resetDb, schema } from "../helpers/db";
 import { uniqueEmail } from "../helpers/env";
 import { createOwnedRestaurant, type OwnedRestaurant } from "../helpers/fixtures";
@@ -23,6 +24,7 @@ let owner: CookieJar;
 beforeAll(async () => {
   await resetDb();
   home = await createOwnedRestaurant({ newsletterEnabled: true, newsletterLabel: LABEL });
+  await connectNewsletter(home.restaurant.id);
   owner = await login(home.owner.email, home.owner.password);
   await db.insert(schema.loyaltyPrograms).values({
     restaurantId: home.restaurant.id,

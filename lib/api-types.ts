@@ -57,6 +57,8 @@ export type AdminRestaurant = RestaurantForCaller & {
   slugRedirects: { oldSlug: string; expiresAt: string }[];
   /** Whether guests can pay here: off (not on this server), none (no Stripe account), unusable, ready. */
   guestPayments: "off" | "none" | "unusable" | "ready";
+  /** A newsletter service is connected; without one guests see no newsletter box. */
+  newsletterConnected: boolean;
 };
 
 // ── Tables, areas, tags, opening hours ──────────────────────────────
@@ -98,7 +100,7 @@ export type GuestLookup = Pick<GuestRow, "id" | "firstName" | "lastName" | "emai
 
 /** Answer of GET /api/admin/guests/[id]: the guest, every reservation, the loyalty card. */
 export type GuestDetail = GuestRow & {
-  /** When the guest last asked for the newsletter at an online booking without being subscribed; null otherwise. */
+  /** When the guest was sent to the newsletter service to confirm, without a consent on our record; null otherwise. */
   newsletterWishAt: string | null;
   reservations: (ReservationRow & { table: TableRow | null })[];
   loyaltyCard:

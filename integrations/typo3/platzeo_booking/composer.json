@@ -1,0 +1,21 @@
+{
+    "name": "platzeo/typo3-booking",
+    "type": "typo3-cms-extension",
+    "description": "The platzeo booking form as a content element",
+    "license": "GPL-2.0-or-later",
+    "homepage": "https://platzeo.de",
+    "require": {
+        "typo3/cms-core": "^13.4 || ^14.3",
+        "typo3/cms-frontend": "^13.4 || ^14.3"
+    },
+    "autoload": {
+        "psr-4": {
+            "Platzeo\\Booking\\": "Classes/"
+        }
+    },
+    "extra": {
+        "typo3/cms": {
+            "extension-key": "platzeo_booking"
+        }
+    }
+}

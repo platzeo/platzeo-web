@@ -20,6 +20,8 @@ import { activeRedirectsOf, recordSlugChange, slugHeldByRedirect } from "@/lib/s
 import { deleteUnusedPictures } from "@/lib/directory/pictures";
 import { mayStorePicture } from "@/lib/restaurant-image";
 import { FOREIGN_IMAGE_MESSAGE } from "@/lib/own-image";
+import { shownConnections } from "@/lib/integrations/connections";
+import { isNewsletterKind } from "@/lib/integrations/services";
 import { compactImpressum, hasImprint } from "@/lib/legal/impressum";
 import { accountForPayment, paymentAccountOf } from "@/lib/payments/account";
 import { canCharge } from "@/lib/payments/account-state";
@@ -195,6 +197,9 @@ async function guestPaymentsOf(orgId: string | null): Promise<"off" | "none" | "
   return !account?.stripeAccountId ? "none" : canCharge(account) ? "ready" : "unusable";
 }
 
+const newsletterConnected = async (restaurantId: string) =>
+  (await shownConnections(restaurantId)).some((c) => isNewsletterKind(c.kind));
+
 export async function GET() {
   const ctx = await authorize("settings.read");
   if (ctx instanceof Response) return ctx;
@@ -212,6 +217,8 @@ export async function GET() {
     // Old addresses that still lead here (shown next to the slug field).
     slugRedirects: await activeRedirectsOf(restaurant.id),
     guestPayments: await guestPaymentsOf(restaurant.orgId),
+    // The newsletter box is shown to guests only with a service behind it.
+    newsletterConnected: await newsletterConnected(restaurant.id),
   });
 }
 
@@ -442,5 +449,6 @@ export async function PUT(request: NextRequest) {
     ...restaurantForCaller(updated),
     slugRedirects: await activeRedirectsOf(updated.id),
     guestPayments: await guestPaymentsOf(updated.orgId),
+    newsletterConnected: await newsletterConnected(updated.id),
   });
 }

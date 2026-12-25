@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<extension type="plugin" group="content" method="upgrade">
+	<name>plg_content_platzeo</name>
+	<version>1.0.0</version>
+	<creationDate>2026-12</creationDate>
+	<author>platzeo</author>
+	<authorUrl>https://platzeo.de</authorUrl>
+	<license>GPL-2.0-or-later, see LICENSE.txt</license>
+	<description>PLG_CONTENT_PLATZEO_DESCRIPTION</description>
+	<namespace path="src">Platzeo\Plugin\Content\Platzeo</namespace>
+	<files>
+		<folder plugin="platzeo">services</folder>
+		<folder>src</folder>
+		<folder>language</folder>
+		<filename>LICENSE.txt</filename>
+	</files>
+	<updateservers>
+		<server type="extension" name="platzeo">https://platzeo.de/platzeo-joomla.xml</server>
+	</updateservers>
+	<config>
+		<fields name="params">
+			<fieldset name="basic">
+				<field
+					name="restaurant"
+					type="text"
+					label="PLG_CONTENT_PLATZEO_RESTAURANT"
+					description="PLG_CONTENT_PLATZEO_RESTAURANT_DESC"
+					hint="alte-muehle"
+					required="true"
+				/>
+			</fieldset>
+		</fields>
+	</config>
+</extension>

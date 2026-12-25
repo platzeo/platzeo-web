@@ -68,6 +68,8 @@ export const API_ERRORS = {
   WEBHOOK_PAUSED: { status: 409, error: "Dieser Webhook ist pausiert. Bitte aktivieren Sie ihn zuerst." },
   WEBHOOK_DELIVERY_RUNNING: { status: 409, error: "Diese Zustellung wird gerade gesendet. Das Ergebnis steht gleich im Verlauf." },
   CALENDAR_NEEDS_MEMBER: { status: 409, error: "Ein Kalender-Abo richtet jede Person des Teams selbst ein, angemeldet im Browser." },
+  SERVICE_UNAVAILABLE: { status: 502, error: "Der Dienst antwortet gerade nicht. Bitte versuchen Sie es in ein paar Minuten erneut." },
+  NEWSLETTER_CONNECTED: { status: 409, error: "Es ist schon ein anderer Newsletter-Dienst verbunden." },
   CHANNEL_LIMIT: { status: 409, error: "Mehr als 20 Kanäle sind nicht möglich." },
   WEBHOOK_EVENT_UNKNOWN: { status: 400, error: "Dieses Ereignis gibt es nicht." },
 

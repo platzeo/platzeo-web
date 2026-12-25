@@ -6,6 +6,7 @@ import { and, eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { addDaysStr, dayOfWeekStr, todayStr, zonedDateTime } from "@/lib/dates";
 import { apiKeyRequest, login } from "../helpers/auth";
+import { connectNewsletter } from "../helpers/connections";
 import { db, resetDb, schema } from "../helpers/db";
 import { uniqueEmail, uniqueId } from "../helpers/env";
 import {
@@ -90,6 +91,7 @@ describe("what a booking gives away and what it changes", () => {
   let home: BookableRestaurant;
   beforeAll(async () => {
     home = await createBookableRestaurant({ newsletterEnabled: true });
+    await connectNewsletter(home.restaurant.id);
   });
 
   it("answers with what the confirmation screen needs and nothing internal", async () => {

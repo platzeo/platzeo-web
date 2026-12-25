@@ -1,16 +1,16 @@
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import {
-  auditLog,
   guests,
   reservations,
   tables as tablesSchema,
   loyaltyCards,
   loyaltyPrograms,
 } from "@/lib/db/schema";
-import { eq, and, desc, ne, sql } from "drizzle-orm";
+import { eq, and, desc, ne } from "drizzle-orm";
 import { authorize, notFound } from "@/lib/permissions/authorize";
 import { z } from "zod";
+import { leaveNewsletter, newsletterAskedAt, scheduleNewsletterDrain } from "@/lib/integrations/newsletter";
 import { dispatchWebhook } from "@/lib/webhooks";
 import { recordEvent, touched, shortGuestName } from "@/lib/events";
 import {
@@ -156,28 +156,13 @@ export async function GET(
       }
     : null;
 
-  // A known guest who ticked the newsletter box at an online booking is not
-  // subscribed (the address is not confirmed); the wish is an entry in the
-  // activity log, which manager and host may not read. The record says it
-  // for everybody who sees the guest (V2A-301). Older entries carry no
-  // marker, only their wording.
-  let newsletterWishAt: string | null = null;
+  // A known guest who ticked the newsletter box is not subscribed in our
+  // record: the service asks the mailbox, and only it knows the answer. The
+  // record says it for everybody who sees the guest (V2A-301).
+  let newsletterWishAt: Date | null = null;
   if (!guest.marketingConsent) {
-    const [wish] = await db
-      .select({ createdAt: auditLog.createdAt })
-      .from(auditLog)
-      .where(
-        and(
-          eq(auditLog.restaurantId, ctx.restaurantId),
-          eq(auditLog.action, "guest.updated"),
-          eq(auditLog.entityType, "guest"),
-          eq(auditLog.entityId, guest.id),
-          sql`(${auditLog.meta} ->> 'newsletterWish' = 'true' OR ${auditLog.summary} LIKE ${"Newsletter bei der Online-Buchung gewünscht%"})`,
-        ),
-      )
-      .orderBy(desc(auditLog.createdAt))
-      .limit(1);
-    newsletterWishAt = wish ? wish.createdAt.toISOString() : null;
+    const [wish] = await db.select({ at: newsletterAskedAt }).from(guests).where(eq(guests.id, guest.id));
+    newsletterWishAt = wish?.at ?? null;
   }
 
   return Response.json({
@@ -235,11 +220,6 @@ export async function PUT(
     ...fields,
     ...(fields.allergies !== undefined ? { allergies: fields.allergies || null } : {}),
   };
-  // Withdrawn: the consent goes with its time and sentence (MF-13).
-  if (newsletter === false) {
-    Object.assign(changes, { marketingConsent: false, marketingConsentAt: null, marketingConsentText: null });
-  }
-
   // The address. A guest without one is stored with a placeholder, which the
   // admin shows as empty: an empty field then means "still none".
   if (givenEmail !== undefined) {
@@ -267,6 +247,13 @@ export async function PUT(
   }
 
   const emailChanges = changes.email !== undefined && changes.email !== existing.email;
+  // The consent was given for the old address: it ends with it, and the new
+  // one is signed up only when the guest asks for it.
+  const leaves = newsletter === false || emailChanges;
+  let left = false;
+  if (leaves) {
+    Object.assign(changes, { marketingConsent: false, marketingConsentAt: null, marketingConsentText: null });
+  }
   if (emailChanges) {
     const [other] = await db
       .select({ firstName: guests.firstName, lastName: guests.lastName })
@@ -281,6 +268,9 @@ export async function PUT(
   let updated: typeof guests.$inferSelect | undefined;
   try {
     updated = await db.transaction(async (tx) => {
+      if (leaves) {
+        left = await leaveNewsletter(tx, { ...existing, restaurantId: ctx.restaurantId, consented: existing.marketingConsent });
+      }
       const [row] = await tx
         .update(guests)
         .set({
@@ -308,12 +298,15 @@ export async function PUT(
   }
 
   if (!updated) return notFound("Gast nicht gefunden");
+  if (left) scheduleNewsletterDrain();
 
   // Personal data: the entry says which fields changed, never their content.
   await recordEvent(ctx, {
     action: "guest.updated",
     entity: { type: "guest", id: updated.id, label: shortGuestName(updated) },
-    changes: touched(existing, updated, ["firstName", "lastName", "email", "phone", "notes", "allergies", "vip", "marketingConsent"]),
+    changes: touched({ ...existing, marketingConsent: existing.marketingConsent || left }, updated, [
+      "firstName", "lastName", "email", "phone", "notes", "allergies", "vip", "marketingConsent",
+    ]),
   });
 
   dispatchWebhook({

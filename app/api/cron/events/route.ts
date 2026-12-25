@@ -11,6 +11,7 @@ import { pruneEvents } from "@/lib/events/retention";
 import { runGuestRetention } from "@/lib/guests/retention";
 import { workOnPayments } from "@/lib/payments/work";
 import { pruneImports, resumeImports } from "@/lib/import/job";
+import { drainNewsletter } from "@/lib/integrations/newsletter";
 import { markNoShows } from "@/lib/no-shows";
 import { pruneIdempotencyKeys } from "@/lib/loyalty/idempotency";
 import { outdateChangeRequests } from "@/lib/guest-change";
@@ -34,6 +35,8 @@ import { drainWebhookOutbox, pruneWebhooks } from "@/lib/webhooks";
  *    morning the summary of the day for the restaurants that asked for one
  *    (lib/events/mail/drain.ts).
  *  - `guestMail`: mails to guests (lib/events/mail/guest-drain.ts).
+ *  - `newsletter`: sign-ups and withdrawals for the connected newsletter
+ *    services (lib/integrations/newsletter.ts).
  *  - `domains`: where the restaurants' own names point (lib/custom-domain).
  *  - `waitlist`: offers that ran out, and tables that became free for
  *    somebody who waits (lib/waitlist). First, so its mails leave at once.
@@ -75,11 +78,12 @@ async function push() {
   // The drains catch their own errors.
   const waitlist = await checkWaitlists();
   await attempt("change requests", () => outdateChangeRequests());
-  const [guestMail, webhooks, mail, domains, payments, noShows] = await Promise.all([
+  const [guestMail, webhooks, mail, domains, newsletter, payments, noShows] = await Promise.all([
     drainGuestMail(),
     drainWebhookOutbox(),
     drainRestaurantMail({ summaries: true }),
     checkDueDomains(),
+    drainNewsletter(),
     workOnPayments().catch((err: unknown) => {
       console.error("[cron/events] could not work on payments:", err);
       return null;
@@ -87,7 +91,7 @@ async function push() {
     attempt("no-shows", () => markNoShows()),
     attempt("imports", () => resumeImports()),
   ]);
-  return { job: "push", ...report, webhooks, mail, guestMail, domains, waitlist, payments, noShows };
+  return { job: "push", ...report, webhooks, mail, guestMail, domains, newsletter, waitlist, payments, noShows };
 }
 
 async function prune() {

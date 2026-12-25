@@ -6,26 +6,7 @@ import { login } from "../helpers/auth";
 import { createBookableRestaurant, createOwnedRestaurant } from "../helpers/fixtures";
 import { mailLink, toTestUrl, waitForMail } from "../helpers/mailpit";
 import { request } from "../helpers/http";
-import { expect, expectNoHorizontalOverflow, test, type Page } from "./fixtures";
-
-/**
- * Pick a day in the booking calendar. The calendar opens on the current
- * month; `date` may be in this month or the next.
- */
-async function pickDate(page: Page, date: string): Promise<void> {
-  const calendar = page.locator("div:has(> div.grid.grid-cols-7)").last();
-  const days = calendar.locator("div.grid.grid-cols-7").last();
-  await expect(days.locator("button").first()).toBeVisible();
-  if (date.slice(0, 7) !== todayStr().slice(0, 7)) {
-    // The month arrows carry no accessible name (finding TT-016): the
-    // second button of the header row is "next month".
-    await calendar.locator("> div").first().locator("button").nth(1).click();
-  }
-  // A day's accessible name is its full date ("10. Oktober 2026"); what is
-  // printed in the cell is the number.
-  const day = String(Number(date.slice(8, 10)));
-  await days.locator("button", { hasText: new RegExp(`^${day}$`) }).click();
-}
+import { expect, expectNoHorizontalOverflow, pickDate, test } from "./fixtures";
 
 test("a guest books a table on the restaurant's own site and gets a working manage link by mail", { tag: "@phone" }, async ({
   page,
