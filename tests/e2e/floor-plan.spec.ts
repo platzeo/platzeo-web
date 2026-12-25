@@ -259,6 +259,41 @@ test("on a phone the tables are as large as a thumb, and two fingers move only t
   await expect.poll(shorterSide).toBeLessThan(size);
 });
 
+test("a long name stays inside its table at every zoom", { tag: "@phone" }, async ({ page, context }) => {
+  const home = await restaurantWithSmallTables();
+  const names: Record<string, string> = { W1: "Stammtisch", T1: "Fensterplatz", T2: "Runde Ecke am Kamin", T3: "Gartenzimmer" };
+  for (const t of home.tables) await db.update(schema.tables).set({ name: names[t.name] }).where(eq(schema.tables.id, t.id));
+  await loginAs(context, home.owner.email, home.owner.password);
+  await page.goto("/admin/tables");
+  await expect(page.locator("[data-table-id]")).toHaveCount(4);
+
+  /** How far the letters reach over the edge of their table, in pixels. */
+  const over = () =>
+    page.locator("[data-table-id]").evaluateAll((tables) =>
+      tables.flatMap((table) => {
+        const name = table.querySelector<HTMLElement>("[data-token-name]")!;
+        const t = table.getBoundingClientRect();
+        const round = getComputedStyle(table.querySelector<HTMLElement>(":scope > div")!).borderRadius.includes("%") || Math.abs(t.width - t.height) < 0.5;
+        return [...name.querySelectorAll("span")].map((line) => {
+          const range = document.createRange();
+          range.selectNodeContents(line);
+          const r = range.getBoundingClientRect();
+          const cut = name.getBoundingClientRect();
+          const [left, right] = [Math.max(r.left, cut.left), Math.min(r.right, cut.right)];
+          if (!round) return Math.max(t.left - left, right - t.right, t.top - r.top, r.bottom - t.bottom);
+          const [cx, cy] = [t.left + t.width / 2, t.top + t.height / 2];
+          return Math.hypot(Math.max(cx - left, right - cx), Math.max(cy - r.top, r.bottom - cy)) - t.width / 2;
+        });
+      }),
+    );
+  const zooms = ["Herauszoomen", "Herauszoomen", "Hineinzoomen", "Hineinzoomen", "Hineinzoomen", "Hineinzoomen", "Hineinzoomen"];
+  for (const button of [null, ...zooms]) {
+    if (button) await page.getByRole("button", { name: button }).click();
+    await page.waitForTimeout(100);
+    expect(Math.max(...(await over())), `after ${button ?? "opening"}`).toBeLessThanOrEqual(0.5);
+  }
+});
+
 test("the table form refuses a name that another table has", async ({ page, context }) => {
   const home = await restaurantWithPlan();
   await loginAs(context, home.owner.email, home.owner.password);
