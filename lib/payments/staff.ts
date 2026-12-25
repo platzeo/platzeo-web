@@ -19,6 +19,7 @@ import { guestHasUntil } from "./fee-due";
 import { recordPayment } from "./settle";
 import { bankDecides, correctedFeeIsOut, lockPayment, mostToReturn, newKey, openAttempt, paymentOfReservation, requestRefund, setPayment, type Payment } from "./store";
 import { sendRefund } from "./refunds";
+import { mostOfSubject } from "./subjects";
 
 /** Who may collect a fee and give money back. Nobody who is inside a restaurant for the platform. */
 export const mayMoveMoney = (ctx: { can(permission: "payments.manage"): boolean; via: string }): boolean =>
@@ -182,7 +183,7 @@ export async function refundPayment(action: Action & { note?: string | null }): 
         409,
       );
     }
-    const most = await mostToReturn(tx, payment.id);
+    const most = await mostOfSubject(tx, payment, await mostToReturn(tx, payment.id));
     if (action.amount > most) {
       throw new BillingError(
         "AMOUNT_TOO_HIGH",

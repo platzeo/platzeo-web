@@ -11,7 +11,7 @@ import { announce, type AfterCommit } from "./announce";
 import { recordPayment } from "./settle";
 import { shareChanged } from "./our-share";
 import { OPEN_DISPUTES, lockPayment, newKey, wakePaymentWork, type Attempt, type Refund } from "./store";
-import { queueRefundMail } from "./subjects";
+import { queueRefundMail, subjectMoneyMoved } from "./subjects";
 
 const RANK: Record<Refund["state"], number> = { requested: 0, pending: 1, succeeded: 2, failed: 3, canceled: 3 };
 
@@ -41,6 +41,7 @@ export async function applyRefund(
       updatedAt: new Date(),
     })
     .where(eq(paymentRefunds.id, refundId));
+  await subjectMoneyMoved(tx, locked.payment);
   await shareChanged(tx, refund.attemptId);
   // Stripe has it: now it is true. A cancelled booking has a mail of its
   // own that says so, and what the restaurant sent from Stripe's pages it
@@ -149,6 +150,7 @@ export async function disputeReported(tx: Tx, stripeAccount: string, dispute: St
   } else if (OPEN_DISPUTES.includes(known.state)) {
     await tx.update(paymentDisputes).set(said).where(eq(paymentDisputes.id, known.id));
   }
+  await subjectMoneyMoved(tx, locked.payment);
   // Won: refunds that waited for it go out. Lost: the guest has the money, and
   // our share of it goes back to the restaurant.
   if (known?.state !== dispute.status) {

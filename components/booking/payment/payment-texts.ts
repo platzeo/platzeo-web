@@ -44,6 +44,15 @@ const TEXTS = {
       cancelled: "Diese Buchung wurde storniert.",
       again: "Noch einmal buchen",
     },
+    voucher: {
+      done: "Bezahlt, hier ist Ihr Gutschein",
+      away: "Gerade fehlt die Verbindung zur Zahlung. Bitte versuchen Sie es noch einmal.",
+      timeUp: "Die Zeit zum Bezahlen ist vorbei. Es wurde nichts abgebucht.",
+      cancelled: "Dieser Kauf wurde abgebrochen.",
+      again: "Zurück zum Gutschein",
+      open: "Gutschein öffnen und drucken",
+      mail: "Er kommt auch per E-Mail.",
+    },
   },
   en: {
     title: "Complete your reservation",
@@ -84,6 +93,15 @@ const TEXTS = {
       refused: "Payment is not possible, because the restaurant cannot take payments right now. Nothing was charged and nothing was booked. The restaurant knows about it, please contact them.",
       cancelled: "This booking was cancelled.",
       again: "Book again",
+    },
+    voucher: {
+      done: "Paid, here is your voucher",
+      away: "There is no connection to the payment service right now. Please try again.",
+      timeUp: "The time to pay is over. Nothing was charged.",
+      cancelled: "This purchase was cancelled.",
+      again: "Back to the voucher",
+      open: "Open and print the voucher",
+      mail: "It also comes by email.",
     },
   },
 } as const;

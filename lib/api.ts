@@ -55,6 +55,9 @@ import type {
 import type { CustomDomainAnswer } from "@/lib/custom-domain/view";
 import type { FoundGuest } from "@/lib/guests/search";
 import type { SeriesOutcome } from "@/lib/series";
+import type { VoucherAtTill, VoucherDetail, VoucherRow } from "@/lib/vouchers/find";
+import type { Redeemed } from "@/lib/vouchers/ledger";
+import type { VoucherSettings } from "@/lib/vouchers/rules";
 
 export { ApiError };
 export type { DuplicateGuest, FoundGuest, ImportCheck };
@@ -154,6 +157,22 @@ export const api = {
       request<{ paid: number; refunded: number }>(`/api/admin/payments/${paymentId}/refund`, { method: "POST", body: JSON.stringify(data) }),
     getPayment: (paymentId: string) => request<{ payment: PaymentDetail }>(`/api/admin/payments/${paymentId}`),
     getPayments: (month: string) => request<LedgerAnswer>(`/api/admin/payments?month=${month}`),
+    getVouchers: (q: string, offset = 0) => request<{ rows: VoucherRow[]; more: boolean }>("/api/admin/vouchers/search", { method: "POST", body: JSON.stringify({ q, offset }) }),
+    getVoucher: (id: string) => request<VoucherDetail & { payment: PaymentDetail | null }>(`/api/admin/vouchers/${id}`),
+    sellVoucher: (data: { value: number; paidWith: "cash" | "card"; recipientName: string; message: string; buyerEmail: string; actionId: string }) =>
+      request<VoucherDetail>("/api/admin/vouchers", { method: "POST", body: JSON.stringify(data) }),
+    lookUpVoucher: (code: string) => request<VoucherAtTill>("/api/admin/vouchers/lookup", { method: "POST", body: JSON.stringify({ code }) }),
+    redeemVoucher: (data: { code: string; bill: number; actionId: string; acceptExpired?: boolean }) =>
+      request<Redeemed>("/api/admin/vouchers/redeem", { method: "POST", body: JSON.stringify(data) }),
+    undoRedemption: (entry: number) => request<{ balance: number }>("/api/admin/vouchers/redeem", { method: "DELETE", body: JSON.stringify({ entry }) }),
+    sendVoucher: (id: string, data: { email: string; newCode: boolean }) =>
+      request<{ code: string }>(`/api/admin/vouchers/${id}/send`, { method: "POST", body: JSON.stringify(data) }),
+    payOutVoucher: (id: string, data: { amount: number; balance: number; reason?: string }) =>
+      request<{ balance: number }>(`/api/admin/vouchers/${id}/pay-out`, { method: "POST", body: JSON.stringify(data) }),
+    forgetVoucher: (id: string) => request<Done>(`/api/admin/vouchers/${id}/forget`, { method: "POST" }),
+    getOpenVouchers: (date: string) => request<{ date: string; count: number; open: number }>(`/api/admin/vouchers/books?date=${date}`),
+    getVoucherSettings: () => request<VoucherSettings>("/api/admin/settings/vouchers"),
+    saveVoucherSettings: (data: VoucherSettings) => request<VoucherSettings>("/api/admin/settings/vouchers", { method: "PUT", body: JSON.stringify(data) }),
     getPaymentAccount: () => request<AccountView>("/api/platform/my-organisation/payments"),
     openPaymentAccount: (action: "setup" | "dashboard") =>
       request<{ url: string }>("/api/platform/my-organisation/payments", { method: "POST", body: JSON.stringify({ action }) }),

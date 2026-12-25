@@ -146,7 +146,7 @@ async function restaurantWithSmallTables(): Promise<OwnedRestaurant> {
   return { ...home, tables: [...home.tables, round] };
 }
 
-test("on a touch screen every table of the live plan is a finger-sized target (AO-30)", { tag: ["@tablet", "@phone", "@no-desktop"] }, async ({ page, context }, testInfo) => {
+test("on a touch screen every table of the live plan is a finger-sized target (AO-30)", { tag: ["@tablet", "@no-desktop"] }, async ({ page, context }) => {
   test.slow();
   const home = await restaurantWithSmallTables();
   await loginAs(context, home.owner.email, home.owner.password);
@@ -170,13 +170,11 @@ test("on a touch screen every table of the live plan is a finger-sized target (A
     await expect(details(name)).not.toBeInViewport();
   };
 
-  // The tablet in both orientations (the project's own is upright), the
-  // phone as it is.
-  const screens = testInfo.project.name === "tablet" ? [{ width: 1180, height: 820 }, { width: 820, height: 1180 }] : [null];
-  for (const screen of screens) {
-    if (screen) await page.setViewportSize(screen);
+  // Both orientations. On a phone the tables themselves are that large, see below.
+  for (const screen of [{ width: 1180, height: 820 }, { width: 820, height: 1180 }]) {
+    await page.setViewportSize(screen);
     await page.goto("/admin/tables");
-    const at = screen ? `${screen.width} px` : "phone";
+    const at = `${screen.width} px`;
 
     // Sides of each table that face no close neighbour (T1 and T2 share the
     // room between them, which is checked below).
@@ -218,6 +216,47 @@ test("on a touch screen every table of the live plan is a finger-sized target (A
       await expect(details(name), `a tap far from every table at ${at}`).not.toBeInViewport();
     }
   }
+});
+
+test("on a phone the tables are as large as a thumb, and two fingers move only the plan", { tag: ["@phone", "@no-desktop"] }, async ({ page, context }) => {
+  const home = await restaurantWithSmallTables();
+  await loginAs(context, home.owner.email, home.owner.password);
+  await page.goto("/admin/tables");
+  const canvas = page.locator("[data-fp-viewport]");
+  const t1 = page.locator(`[data-table-id="${home.tables.find((t) => t.name === "T1")!.id}"]`);
+  const shorterSide = async () => {
+    const box = (await t1.boundingBox())!;
+    return Math.min(box.width, box.height);
+  };
+  await expect.poll(shorterSide).toBeGreaterThanOrEqual(43.5);
+
+  // Everything around the plan stays where it is while two fingers spread on it.
+  const around = () =>
+    canvas.evaluate((el) => {
+      const at = [window.scrollX, window.scrollY, window.visualViewport!.scale];
+      for (let p = el.parentElement; p; p = p.parentElement) at.push(p.scrollTop, p.scrollLeft);
+      return at;
+    });
+  const before = await around();
+  const size = await shorterSide();
+  const box = (await canvas.boundingBox())!;
+  const mid = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const fingers = (apart: number, down: number) => [
+    { id: 0, x: mid.x, y: mid.y - apart + down },
+    { id: 1, x: mid.x, y: mid.y + apart + down },
+  ];
+  const cdp = await context.newCDPSession(page);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: fingers(40, 0) });
+  for (let i = 1; i <= 8; i++) {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: fingers(40 + i * 8, i * 6) });
+  }
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await expect.poll(shorterSide).toBeGreaterThan(size * 1.5);
+  expect(await around()).toEqual(before);
+
+  // The whole plan is one tap away.
+  await page.getByRole("button", { name: "An Inhalt anpassen" }).click();
+  await expect.poll(shorterSide).toBeLessThan(size);
 });
 
 test("the table form refuses a name that another table has", async ({ page, context }) => {

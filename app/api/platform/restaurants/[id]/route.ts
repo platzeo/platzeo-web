@@ -5,6 +5,7 @@ import {
   organisations,
   platformPlanEnum,
   restaurantStatusEnum,
+  vouchers,
 } from "@/lib/db/schema";
 import { and, eq, ne } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
@@ -19,6 +20,14 @@ import { organisationName } from "@/lib/events/billing";
 import { bookingPageOn, loadSetupState } from "@/lib/organisation/setup";
 import { loadLockInfo } from "@/lib/platform/lock";
 import { loadPlatformRestaurants } from "@/lib/platform/restaurants";
+import { formatCents } from "@/lib/payments/guarantee";
+import { heldOn } from "@/lib/vouchers/ledger";
+
+class VouchersHoldMoney extends Error {
+  constructor(cents: number) {
+    super(`Auf Gutscheinen dieses Restaurants sind noch ${formatCents(cents, "de")}. Sie gelten nur in der bisherigen Organisation. Bitte erst einlösen, auszahlen oder erstatten.`);
+  }
+}
 
 // A slug becomes a host name (<slug>.platzeo.de): one DNS label.
 const slugSchema = z
@@ -318,7 +327,12 @@ export async function PUT(
   let updated: typeof restaurants.$inferSelect | undefined;
   try {
     updated = await db.transaction(async (tx) => {
-      if (joinsOrgId) await assertRestaurantLimit(tx, joinsOrgId);
+      if (joinsOrgId) {
+        await assertRestaurantLimit(tx, joinsOrgId);
+        // They belong to the organisation that sold them: nobody could redeem them here any more.
+        const held = await heldOn(tx, eq(vouchers.restaurantId, current.id));
+        if (held.cents > 0) throw new VouchersHoldMoney(held.cents);
+      }
       const [before] = await tx
         .select()
         .from(restaurants)
@@ -372,6 +386,7 @@ export async function PUT(
       return row;
     });
   } catch (err) {
+    if (err instanceof VouchersHoldMoney) return conflict("VOUCHERS_HOLD_MONEY", err.message, "orgId");
     if (err instanceof RestaurantLimitError) {
       return Response.json(
         { error: err.message, code: err.code, errors: { orgId: err.message } },

@@ -193,7 +193,7 @@ test("the mobile menu keeps the focus, gives it back and unlocks the page", { ta
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await expect(open).toBeFocused();
-  expect(await page.evaluate(() => document.body.style.overflow)).toBe("");
+  await expect.poll(() => page.evaluate(() => document.body.style.overflow)).toBe("");
 
   // Rotating or widening to the desktop layout closes an open menu, so
   // the page behind it can be scrolled again.
@@ -201,7 +201,7 @@ test("the mobile menu keeps the focus, gives it back and unlocks the page", { ta
   await expect(dialog).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(dialog).toHaveCount(0);
-  expect(await page.evaluate(() => document.body.style.overflow)).toBe("");
+  await expect.poll(() => page.evaluate(() => document.body.style.overflow)).toBe("");
 });
 
 // ── Head data and links ──────────────────────────────────────────────
@@ -473,4 +473,14 @@ test("the login page says what it is and offers the ways on", async ({ page }) =
   // An empty form names the fields that are missing, tied to them.
   await page.getByRole("button", { name: "Anmelden" }).click();
   await expect(page.getByLabel("E-Mail")).toHaveAttribute("aria-invalid", "true");
+});
+
+test("the menu fits beside its button from the narrowest window that shows it", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.goto("/preise");
+  const header = page.getByRole("banner");
+  const box = async (name: string) => (await header.getByRole("link", { name, exact: true }).boundingBox())!;
+  const [last, login, trial] = [await box("Dokumentation"), await box("Anmelden"), await box("Kostenlos testen")];
+  expect(last.x + last.width).toBeLessThan(login.x);
+  expect(trial.x + trial.width).toBeLessThanOrEqual(1024 - 24);
 });

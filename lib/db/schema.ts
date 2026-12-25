@@ -19,6 +19,7 @@ import {
   primaryKey,
   check,
   customType,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import { relations, sql } from "drizzle-orm";
 import type { ImpressumData } from "../legal/impressum";
@@ -3571,5 +3572,148 @@ export const newsletterContacts = pgTable(
     uniqueIndex("newsletter_contacts_email_idx").on(t.connectionId, t.email),
     index("newsletter_contacts_guest_idx").on(t.guestId),
     index("newsletter_contacts_due_idx").on(t.nextAttemptAt).where(sql`${t.status} = 'pending'`),
+  ],
+);
+
+// ─── Gift vouchers (0089, lib/vouchers) ─────────────────────────────
+
+/** Whether a restaurant sells vouchers, and for how much. No row: off. */
+export const voucherSettings = pgTable(
+  "voucher_settings",
+  {
+    restaurantId: uuid("restaurant_id")
+      .primaryKey()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    enabled: boolean("enabled").notNull().default(false),
+    /** On offer, in cents. */
+    amounts: jsonb("amounts").$type<number[]>().notNull().default([2500, 5000, 10000]),
+    /** The limits of a free amount. */
+    minCents: integer("min_cents").notNull().default(1000),
+    maxCents: integer("max_cents").notNull().default(50000),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check("voucher_settings_limits", sql`${t.minCents} >= 100 AND ${t.maxCents} BETWEEN ${t.minCents} AND 100000`)],
+);
+
+export const vouchers = pgTable(
+  "vouchers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** It counts in every restaurant of the organisation. */
+    orgId: uuid("org_id").references(() => organisations.id, { onDelete: "set null" }),
+    /** Where it was sold. */
+    restaurantId: uuid("restaurant_id").references(() => restaurants.id, { onDelete: "set null" }),
+    /** What the guest shows, without the dashes (lib/vouchers/code.ts). */
+    code: varchar("code", { length: 12 }).notNull(),
+    /** Replaced ones, which no longer count. */
+    oldCodes: jsonb("old_codes").$type<string[]>().notNull().default([]),
+    /** Sold for, in cents. Never changes; what is left is in the entries. */
+    value: integer("value").notNull(),
+    /** pending: waits for the payment. cancelled: never paid. */
+    status: varchar("status", { length: 12 }).$type<"pending" | "active" | "cancelled">().notNull().default("pending"),
+    soldBy: varchar("sold_by", { length: 8 }).$type<"online" | "counter">().notNull(),
+    /** Over the counter: how it was paid there. */
+    paidWith: varchar("paid_with", { length: 8 }).$type<"cash" | "card">(),
+    recipientName: varchar("recipient_name", { length: 100 }).notNull().default(""),
+    message: varchar("message", { length: 300 }).notNull().default(""),
+    /** The seller charged no VAT on the day of the sale (lib/payments/vat.ts). */
+    smallBusiness: boolean("small_business").notNull().default(false),
+    buyerEmail: varchar("buyer_email", { length: 255 }),
+    /** Whom it is for, and the day they get it. */
+    deliverTo: varchar("deliver_to", { length: 255 }),
+    deliverOn: date("deliver_on"),
+    /** Its mail was queued. What became of that is in the next two. */
+    deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+    giftSentAt: timestamp("gift_sent_at", { withTimezone: true }),
+    giftFailedAt: timestamp("gift_failed_at", { withTimezone: true }),
+    /** The buyer was told that it waits, because no restaurant is open. */
+    waitToldAt: timestamp("wait_told_at", { withTimezone: true }),
+    lang: varchar("lang", { length: 2 }).$type<"de" | "en">().notNull().default("de"),
+    issuedAt: timestamp("issued_at", { withTimezone: true }),
+    validUntil: date("valid_until"),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("vouchers_code_idx").on(t.code),
+    index("vouchers_org_idx").on(t.orgId, t.createdAt),
+    index("vouchers_restaurant_idx").on(t.restaurantId, t.createdAt),
+    index("vouchers_buyer_idx").on(sql`lower(${t.buyerEmail})`).where(sql`${t.buyerEmail} IS NOT NULL`),
+    index("vouchers_due_idx")
+      .on(t.deliverOn)
+      .where(sql`${t.status} = 'active' AND ${t.deliverTo} IS NOT NULL AND ${t.deliveredAt} IS NULL`),
+    index("vouchers_created_by_idx").on(t.createdBy),
+    check("vouchers_value", sql`${t.value} > 0`),
+    check("vouchers_status", sql`${t.status} IN ('pending', 'active', 'cancelled')`),
+    check(
+      "vouchers_sold",
+      sql`(${t.soldBy} = 'online' AND ${t.paidWith} IS NULL) OR (${t.soldBy} = 'counter' AND ${t.paidWith} IS NOT NULL AND ${t.paidWith} IN ('cash', 'card'))`,
+    ),
+    check("vouchers_issued", sql`(${t.status} = 'active') = (${t.issuedAt} IS NOT NULL AND ${t.validUntil} IS NOT NULL)`),
+  ],
+);
+
+/** What a buyer declared with "Vertrag widerrufen" (§ 356a BGB, lib/vouchers/withdrawal.ts). */
+export const voucherWithdrawals = pgTable(
+  "voucher_withdrawals",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    restaurantId: uuid("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    /** The one it names, when it is one of ours. */
+    voucherId: uuid("voucher_id").references(() => vouchers.id, { onDelete: "set null" }),
+    name: varchar("name", { length: 100 }).notNull(),
+    /** What the buyer wrote about the purchase; a code in it is shortened. */
+    contract: varchar("contract", { length: 200 }).notNull(),
+    email: varchar("email", { length: 255 }),
+    lang: varchar("lang", { length: 2 }).$type<"de" | "en">().notNull().default("de"),
+    receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("voucher_withdrawals_restaurant_idx").on(t.restaurantId, t.receivedAt),
+    index("voucher_withdrawals_voucher_idx").on(t.voucherId),
+  ],
+);
+
+/**
+ * Every movement of a voucher, one row each, only added. `seq` and
+ * `balance` are written by a trigger under the lock on the voucher; it
+ * refuses an entry that leaves less than nothing or more than the value.
+ */
+export const voucherEntries = pgTable(
+  "voucher_entries",
+  {
+    seq: bigserial("seq", { mode: "number" }).primaryKey(),
+    voucherId: uuid("voucher_id")
+      .notNull()
+      .references(() => vouchers.id, { onDelete: "restrict" }),
+    /** refund, dispute: money of the purchase went back, or came back after all. */
+    kind: varchar("kind", { length: 12 }).$type<"issue" | "redeem" | "undo" | "refund" | "dispute">().notNull(),
+    amount: integer("amount").notNull(),
+    /** What was left after it. */
+    balance: integer("balance").notNull().default(0),
+    /** Where it was redeemed. */
+    restaurantId: uuid("restaurant_id").references(() => restaurants.id, { onDelete: "set null" }),
+    /** One press of a button: repeated, it answers with the first result. */
+    actionId: uuid("action_id").notNull().defaultRandom(),
+    undoes: bigint("undoes", { mode: "number" }).references((): AnyPgColumn => voucherEntries.seq, { onDelete: "restrict" }),
+    note: varchar("note", { length: 300 }),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    index("voucher_entries_voucher_idx").on(t.voucherId, t.seq),
+    index("voucher_entries_restaurant_idx").on(t.restaurantId, t.createdAt),
+    uniqueIndex("voucher_entries_action_idx").on(t.actionId),
+    uniqueIndex("voucher_entries_undoes_idx").on(t.undoes),
+    uniqueIndex("voucher_entries_issue_idx").on(t.voucherId).where(sql`${t.kind} = 'issue'`),
+    index("voucher_entries_created_by_idx").on(t.createdBy),
+    check(
+      "voucher_entries_kind",
+      sql`CASE ${t.kind} WHEN 'issue' THEN ${t.amount} > 0 WHEN 'redeem' THEN ${t.amount} < 0 WHEN 'undo' THEN ${t.amount} > 0 AND ${t.undoes} IS NOT NULL WHEN 'refund' THEN ${t.amount} <> 0 WHEN 'dispute' THEN ${t.amount} <> 0 ELSE false END`,
+    ),
+    check("voucher_entries_balance", sql`${t.balance} >= 0`),
   ],
 );

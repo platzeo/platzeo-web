@@ -16,7 +16,8 @@
  * Both run in one transaction that locks the organisation row first, so an
  * archive, a restore and "add a restaurant" cannot overtake each other.
  */
-import { and, eq, gt, gte, inArray, or, sql } from "drizzle-orm";
+import { and, eq, gt, gte, inArray, ne, notInArray, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/lib/db";
 import {
   eventSignups,
@@ -27,6 +28,7 @@ import {
   restaurants,
   staffDevices,
   userRestaurants,
+  vouchers,
 } from "@/lib/db/schema";
 import {
   ARCHIVED_STATUS,
@@ -37,6 +39,7 @@ import {
 import { resolveBillingState } from "@/lib/billing/state";
 import { logStatusChange, restaurantStatusChange, type StatusCause } from "@/lib/billing/status-log";
 import { dateStrInTz, minuteOfDayInTz } from "@/lib/dates";
+import { CLOSED, heldOn } from "@/lib/vouchers/ledger";
 
 type RestaurantRow = typeof restaurants.$inferSelect;
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -179,6 +182,9 @@ export type ArchiveImpact = {
   staffClosedOut: number;
   /** Paired staff-app devices; all of them stop working. */
   devices: number;
+  /** What is left on the vouchers sold here, in cents, and whether another restaurant of the organisation still takes them. */
+  openVouchers: number;
+  vouchersCountElsewhere: boolean;
 };
 
 /** What archiving a restaurant touches, for the question before it is done. */
@@ -187,7 +193,8 @@ export async function archiveImpact(restaurantId: string, now: Date = new Date()
   const minute = minuteOfDayInTz(now);
   const clock = `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}:00`;
   const count = sql<number>`count(*)::int`;
-  const [[r], [s], [b], [staff], [devices]] = await Promise.all([
+  const sister = alias(restaurants, "sister");
+  const [[r], [s], [b], [staff], [devices], held, [elsewhere]] = await Promise.all([
     db
       .select({ n: count })
       .from(reservations)
@@ -229,6 +236,12 @@ export async function archiveImpact(restaurantId: string, now: Date = new Date()
         ),
       ),
     db.select({ n: count }).from(staffDevices).where(eq(staffDevices.restaurantId, restaurantId)),
+    heldOn(db, eq(vouchers.restaurantId, restaurantId)),
+    db
+      .select({ n: count })
+      .from(restaurants)
+      .innerJoin(sister, and(eq(sister.orgId, restaurants.orgId), ne(sister.id, restaurants.id)))
+      .where(and(eq(restaurants.id, restaurantId), notInArray(sister.status, [...CLOSED]))),
   ]);
   return {
     upcomingReservations: r?.n ?? 0,
@@ -236,5 +249,7 @@ export async function archiveImpact(restaurantId: string, now: Date = new Date()
     upcomingActivityBookings: b?.n ?? 0,
     staffClosedOut: staff?.n ?? 0,
     devices: devices?.n ?? 0,
+    openVouchers: held.cents,
+    vouchersCountElsewhere: (elsewhere?.n ?? 0) > 0,
   };
 }

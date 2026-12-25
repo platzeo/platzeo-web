@@ -127,6 +127,7 @@ const LOG_WITHOUT_NAME: Record<string, { action: AuditAction; type: string }> = 
   activity: { action: "resource.booking.mail_failed", type: "resource_booking" },
   waitlist: { action: "waitlist.mail_failed", type: "waitlist_entry" },
   loyalty: { action: "loyalty.card.mail_failed", type: "loyalty_card" },
+  voucher: { action: "voucher.mail_failed", type: "voucher" },
 };
 
 export async function giveUp(
@@ -153,6 +154,10 @@ export async function giveUp(
       .returning({ id: guestMailOutbox.id });
     if (updated.length === 0) return false;
     if (sms) await settleText(tx, row.id, "unsent");
+    if (row.kind === "voucher.gift" && row.entityId) {
+      const { giftFailed } = await import("@/lib/vouchers/mail");
+      await giftFailed(tx, row.entityId, now);
+    }
     if (!row.restaurantId) return true;
     const plain = sms ? { action: "reservation.sms_failed" as const, type: "reservation" } : LOG_WITHOUT_NAME[row.kind.split(".")[0]];
     const action = log?.action ?? plain?.action;

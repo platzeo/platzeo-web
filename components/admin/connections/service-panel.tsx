@@ -88,7 +88,7 @@ export function ServicePanel({ kind, service, privacyText, onChanged }: {
   const [ending, setEnding] = useState(false);
   const action = useAccessAction();
   return (
-    <InlinePanel title={service ? SERVICE_LABELS[kind] : `${SERVICE_LABELS[kind]} verbinden`} className="mt-3">
+    <InlinePanel title={service ? SERVICE_LABELS[kind] : `${SERVICE_LABELS[kind]} verbinden`} titleHidden className="mt-4">
       {isNewsletterKind(kind) ? (
         <NewsletterForm kind={kind} service={service} onDone={onChanged} />
       ) : (
@@ -101,11 +101,13 @@ export function ServicePanel({ kind, service, privacyText, onChanged }: {
         </p>
       )}
       {service && privacyText && (
-        <div className="mt-5 max-w-2xl">
-          <p className="text-sm font-medium text-[var(--color-on-surface)]">Für Ihre Datenschutzerklärung</p>
-          <Muted className="mb-2 mt-1">{privacyText}</Muted>
+        <details className="mt-3 max-w-2xl">
+          <summary className="w-fit cursor-pointer py-2 text-sm font-medium text-[var(--color-on-surface)] pointer-coarse:py-3">
+            Text für Ihre Datenschutzerklärung
+          </summary>
+          <Muted className="mb-3">{privacyText}</Muted>
           <CopyButton value={privacyText} label="Text kopieren" />
-        </div>
+        </details>
       )}
       {service &&
         (ending ? (
@@ -119,7 +121,6 @@ export function ServicePanel({ kind, service, privacyText, onChanged }: {
             <div className="flex flex-wrap gap-2">
               <Button
                 variant="destructive"
-               
                 disabled={action.pending}
                 onClick={async () => {
                   if ((await action.run(() => accessRequest(path(kind), { method: "DELETE" }))) !== undefined) await onChanged();
@@ -180,7 +181,7 @@ function TrackingForm({ kind, service, onDone }: { kind: TrackingKind; service: 
       />
       <Muted className="mt-3 max-w-2xl">Gäste werden auf der Buchungsseite zuerst gefragt. Gemessen wird nur, wer zustimmt.</Muted>
       <InlineError message={action.error} className="mt-3" />
-      <Button type="submit" className={`mt-4 `} disabled={action.pending}>
+      <Button type="submit" className="mt-4" disabled={action.pending}>
         {service ? "Speichern" : "Verbinden"}
       </Button>
     </form>
@@ -269,7 +270,6 @@ function NewsletterForm({ kind, service, onDone }: { kind: NewsletterKind; servi
         <p className="text-sm text-[var(--color-on-surface)]">
           {listLabel}: {service.settings.listName}
         </p>
-        {service.lastError && <p className="mt-1 max-w-2xl text-sm text-[var(--color-error)]">{service.lastError}</p>}
         <InlineError message={action.error ?? Object.values(errors)[0] ?? null} className="mt-2" />
         <div className="mt-2 flex flex-wrap items-center gap-x-6">
           <TextAction disabled={action.pending} onClick={() => void loadChoices(undefined)}>

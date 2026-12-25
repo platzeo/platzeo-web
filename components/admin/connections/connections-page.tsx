@@ -253,7 +253,7 @@ function groupsOf(data: Overview, mayManage: boolean, reload: () => Promise<void
       id: kind,
       name: SERVICE_LABELS[kind],
       about: SERVICE_ABOUT[kind],
-      state: service ? (service.lastError ? `Letzter Fehler: ${service.lastError}` : since(service.createdAt)) : null,
+      state: service ? (service.lastError ? service.lastError : since(service.createdAt)) : null,
       failed: !!service?.lastError,
       button: service ? "Verwalten" : "Einrichten",
       panel: mayManage ? (

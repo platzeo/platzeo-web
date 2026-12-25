@@ -12,7 +12,7 @@ import type { RestaurantPermission } from "@/lib/permissions/catalogue";
 const READS: Record<PaymentSubject, RestaurantPermission> = {
   reservation: "reservations.read",
   signup: "events.signups.read",
-  activity: "resources.bookings.read",
+  activity: "resources.bookings.read", voucher: "vouchers.read",
 };
 
 /** GET /api/admin/payments/[id]: one payment in full, whatever it is for. */

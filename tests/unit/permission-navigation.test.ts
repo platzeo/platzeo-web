@@ -19,6 +19,7 @@ const ALL_NAV = [
   "Analytics",
   "Buchungsseite",
   "Treueprogramm",
+  "Gutscheine",
   "Staff App",
   "Abrechnung",
   "Zahlungen",
@@ -41,7 +42,7 @@ const ROLES: Array<{
     // Both hold `settings.profile` (the notification mails) and
     // `integrations.oauth.authorize` (connected applications). Only the
     // owner holds `settings.export`, the data export (S3PR-05).
-    settings: ["Profil", "Öffnungszeiten", "Buchungseinstellungen", "Benachrichtigungen", "Nachrichten an Gäste", "Tische & Raumplan", "Team", "Rollen", "Verbindungen", "Datenimport", "Datenexport", "Mein Konto"],
+    settings: ["Profil", "Öffnungszeiten", "Buchungseinstellungen", "Benachrichtigungen", "Nachrichten an Gäste", "Gutscheine", "Tische & Raumplan", "Team", "Rollen", "Verbindungen", "Datenimport", "Datenexport", "Mein Konto"],
   },
   {
     role: "manager",
@@ -50,19 +51,19 @@ const ROLES: Array<{
     home: "/admin/dashboard",
     // Both hold `settings.profile` (the notification mails) and
     // `integrations.oauth.authorize` (connected applications).
-    settings: ["Profil", "Öffnungszeiten", "Buchungseinstellungen", "Benachrichtigungen", "Nachrichten an Gäste", "Tische & Raumplan", "Team", "Rollen", "Verbindungen", "Datenimport", "Mein Konto"],
+    settings: ["Profil", "Öffnungszeiten", "Buchungseinstellungen", "Benachrichtigungen", "Nachrichten an Gäste", "Gutscheine", "Tische & Raumplan", "Team", "Rollen", "Verbindungen", "Datenimport", "Mein Konto"],
   },
   {
     role: "host",
     label: "Empfang",
-    nav: ["Dashboard", "Kalender", "Reservierungen", "Veranstaltungen", "Aktivitäten", "Tische", "Gäste", "Analytics", "Treueprogramm", "Einstellungen"],
+    nav: ["Dashboard", "Kalender", "Reservierungen", "Veranstaltungen", "Aktivitäten", "Tische", "Gäste", "Analytics", "Treueprogramm", "Gutscheine", "Einstellungen"],
     home: "/admin/dashboard",
     settings: ["Verbindungen", "Mein Konto"],
   },
   {
     role: "service",
     label: "Service",
-    nav: ["Dashboard", "Kalender", "Reservierungen", "Tische", "Einstellungen"],
+    nav: ["Dashboard", "Kalender", "Reservierungen", "Tische", "Gutscheine", "Einstellungen"],
     home: "/admin/dashboard",
     settings: ["Verbindungen", "Mein Konto"],
   },

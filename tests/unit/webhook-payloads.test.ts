@@ -149,6 +149,9 @@ describe("payloads", () => {
       } else if (event.startsWith("payment.")) {
         expect(Object.keys(data.payment), event).toEqual(Object.keys(WEBHOOK_FIELDS.payment));
         expect(Object.keys(data), event).toEqual(["payment", "amount", "guest"]);
+      } else if (event.startsWith("voucher.")) {
+        expect(Object.keys(data.voucher), event).toEqual(Object.keys(WEBHOOK_FIELDS.voucher));
+        expect(Object.keys(data), event).toEqual(["voucher", "amount"]);
       } else {
         expect(Object.keys(data.card), event).toEqual(Object.keys(WEBHOOK_FIELDS.card));
         expect("delta" in data, event).toBe(event !== "loyalty.card.created");
