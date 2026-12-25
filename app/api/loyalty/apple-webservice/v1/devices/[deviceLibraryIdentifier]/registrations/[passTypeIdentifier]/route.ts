@@ -5,6 +5,7 @@ import {
 } from "@/lib/db/schema";
 import { and, eq, gt, sql } from "drizzle-orm";
 import { isOurPassType } from "@/lib/loyalty/apple-webservice-auth";
+import { passesToEmptyOn } from "@/lib/loyalty/wallet-retire";
 
 /**
  * Apple PassKit Web Service - list passes updated for a device.
@@ -75,16 +76,25 @@ export async function GET(
       ),
     );
 
-  if (rows.length === 0) {
+  // Passes of deleted cards, whatever the tag: they are named until the phone
+  // has fetched the empty one.
+  const deleted = await passesToEmptyOn(deviceLibraryIdentifier);
+
+  if (rows.length === 0 && deleted.length === 0) {
     return new Response(null, { status: 204 });
   }
 
-  let lastUpdated = 0;
+  let lastUpdated = since ?? 0;
   const serialNumbers: string[] = [];
   for (const r of rows) {
     const ts = new Date(r.updatedAt).getTime();
     if (ts > lastUpdated) lastUpdated = ts;
     serialNumbers.push(r.serialNumber ?? r.cardId);
+  }
+
+  for (const { serial, since: at } of deleted) {
+    lastUpdated = Math.max(lastUpdated, at.getTime());
+    serialNumbers.push(serial);
   }
 
   return Response.json({

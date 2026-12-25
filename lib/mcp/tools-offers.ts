@@ -11,6 +11,7 @@ import {
   resourceCategoryUpdateSchema,
   resourceOpeningHoursUpdateSchema,
 } from "@/lib/validations";
+import { paymentsConfigured } from "@/lib/payments/config";
 import { callRoute, handler } from "./call";
 import { answer, colorField, confirmField, DELETE, list, noChange, omit, READ_ONLY, tool, UPDATE, uuidField, WRITE, type McpTool } from "./kit";
 import * as eventsRoute from "@/app/api/admin/events/route";
@@ -40,6 +41,11 @@ const eventRequired = {
   endsAt: E.endsAt.unwrap().describe("End as YYYY-MM-DDTHH:MM in restaurant time"),
 };
 
+/** Paying online is not mentioned where guests cannot pay. */
+const PAYMENTS = paymentsConfigured();
+/** The fields as they are, and none of them where guests cannot pay. */
+const paidOnline = <T extends object>(fields: T): T => (PAYMENTS ? fields : ({} as T));
+
 const eventFields = {
   title: eventRequired.title.optional(),
   slug: eventRequired.slug.optional(),
@@ -51,8 +57,10 @@ const eventFields = {
   signupCapacity: E.signupCapacity.describe("Most persons that can sign up; null for no limit"),
   signupClosesAt: E.signupClosesAt.describe("Signing up ends then (YYYY-MM-DDTHH:MM), at the latest when the event starts"),
   signupPriceCents: E.signupPriceCents.describe("Price per person in cent, shown to guests. null for free."),
-  paymentMode: E.paymentMode.describe('"on_site": paid at the restaurant. "online": paid with the sign-up; needs a price and a Stripe account that works.'),
-  refundHours: E.refundHours.describe("Paid online: guests who cancel get their money back until this many hours before the start (default 48)"),
+  ...paidOnline({
+    paymentMode: E.paymentMode.describe('"on_site": paid at the restaurant. "online": paid with the sign-up; needs a price and a Stripe account that works.'),
+    refundHours: E.refundHours.describe("Paid online: guests who cancel get their money back until this many hours before the start (default 48)"),
+  }),
   blockEnabled: E.blockEnabled.describe("Block tables for table bookings while the event runs"),
   blockWholeHouse: E.blockWholeHouse.describe("Block every table while the event runs"),
   blockedTableIds: E.blockedTableIds.describe("The tables to block, from list_tables"),
@@ -83,7 +91,7 @@ const EVENTS: McpTool[] = [
     name: "update_event",
     title: "Veranstaltung ändern",
     description:
-      "Changes an event. Send only what changes. A new startsAt is mailed to everybody who is signed up (guestsNotified), and who has paid may cancel for a full refund until then: ask the person before moving an event with sign-ups.",
+      `Changes an event. Send only what changes. A new startsAt is mailed to everybody who is signed up (guestsNotified)${PAYMENTS ? ", and who has paid may cancel for a full refund until then" : ""}: ask the person before moving an event with sign-ups.`,
     needs: ["events.manage"],
     input: z.object({ id: uuidField("event, from list_events"), ...eventFields }),
     annotations: UPDATE,
@@ -142,9 +150,11 @@ const activityFields = {
   priceMode: A.priceMode.describe('"free", "per_hour", "per_booking" or "per_person"'),
   priceCents: A.priceCents.describe("Price in cent, gross"),
   taxRate: A.taxRate.describe("VAT in percent, usually 19"),
-  cancellationHours: A.cancellationHours.describe("Guests can cancel online until this many hours before; what they paid online then goes back"),
-  paymentMode: A.paymentMode.describe('"on_site": paid at the restaurant. "online": paid with the booking, or after the yes to a request; needs a price and a Stripe account that works.'),
-  payWithinHours: A.payWithinHours.describe("Paid online after a yes: hours a guest has to pay (default 24)"),
+  cancellationHours: A.cancellationHours.describe(`Guests can cancel online until this many hours before${PAYMENTS ? "; what they paid online then goes back" : ""}`),
+  ...paidOnline({
+    paymentMode: A.paymentMode.describe('"on_site": paid at the restaurant. "online": paid with the booking, or after the yes to a request; needs a price and a Stripe account that works.'),
+    payWithinHours: A.payWithinHours.describe("Paid online after a yes: hours a guest has to pay (default 24)"),
+  }),
   confirmationMode: A.confirmationMode.describe('"instant" or "request" (the restaurant confirms each booking)'),
   isOnlineBookable: A.isOnlineBookable,
   isActive: A.isActive,
