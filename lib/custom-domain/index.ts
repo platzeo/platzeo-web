@@ -6,6 +6,7 @@
 import { randomInt } from "node:crypto";
 import { domainToUnicode } from "node:url";
 import { and, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import type { Broken } from "@/lib/cron";
 import { db } from "@/lib/db";
 import { customDomains, restaurants } from "@/lib/db/schema";
 import { sendCustomDomainMail } from "@/lib/email/custom-domain";
@@ -310,7 +311,7 @@ export async function checkCustomDomain(restaurantId: string): Promise<void> {
  * Looks at every name that is due. Runs every minute (job=push of
  * /api/cron/events); returns how many changed their state.
  */
-export async function checkDueDomains(limit = 60): Promise<{ changed: number }> {
+export async function checkDueDomains(limit = 60): Promise<{ changed: number } & Broken> {
   try {
     // Taken for five minutes, so a second process does not ask as well.
     const due = await db
@@ -335,7 +336,7 @@ export async function checkDueDomains(limit = 60): Promise<{ changed: number }> 
     return { changed: changed.filter(Boolean).length };
   } catch (err) {
     reportError(err, { source: "cron", job: "push" });
-    return { changed: 0 };
+    return { changed: 0, broken: true };
   }
 }
 
