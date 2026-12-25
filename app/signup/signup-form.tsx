@@ -239,7 +239,9 @@ export function SignupForm({ planId, google }: { planId: PlanId | null; google: 
   }, []);
 
   useEffect(() => {
-    if (!restored || done.current) return;
+    // Before the draft was brought back only what a person typed is saved, or
+    // the empty form would replace it.
+    if ((!restored && !touched.current) || done.current) return;
     writeDraft({ form, slugEdited });
   }, [restored, form, slugEdited]);
 
