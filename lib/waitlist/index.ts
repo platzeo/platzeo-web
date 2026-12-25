@@ -139,7 +139,7 @@ export async function removeEntry(restaurantId: string, entryId: string, by: Eve
 }
 
 /** The entry is locked by the caller. */
-async function removeIn(tx: Tx, entry: WaitlistEntry, by: EventBy, now: Date): Promise<void> {
+async function removeIn(tx: Tx, entry: WaitlistEntry, by: EventBy, now: Date, tell = !("guest" in by)): Promise<void> {
   if (entry.reservationId) await deleteOffer(tx, entry, by, now);
   await tx.delete(waitlistEntries).where(eq(waitlistEntries.id, entry.id));
   await recordEvent(
@@ -148,7 +148,7 @@ async function removeIn(tx: Tx, entry: WaitlistEntry, by: EventBy, now: Date): P
     tx,
   );
   // Whoever did not leave by themselves would wait for nothing.
-  if (!("guest" in by)) await queueWaitlistMail(tx, "waitlist.closed", entry, { snapshot: true, now });
+  if (tell) await queueWaitlistMail(tx, "waitlist.closed", entry, { snapshot: true, now });
 }
 
 /**
@@ -181,6 +181,37 @@ export async function closeWaitlists(tx: Tx, restaurantId: string, by: EventBy, 
   const closed = rows.filter((row) => row.waitingFor !== "payment").map((row) => row.entry);
   for (const entry of closed) await removeIn(tx, entry, by, now);
   return closed;
+}
+
+/**
+ * Two guest records become one (lib/guests/merge.ts): the entries under the
+ * old address go to the new one. On a day both wait for, one stays: the one
+ * with an offer, else the one that has waited longer. Nobody is told, the
+ * person is still on the list. Returns who went, for `announceClosed`.
+ */
+export async function moveEntries(tx: Tx, restaurantId: string, from: string, to: string, by: EventBy, now: Date): Promise<WaitlistEntry[]> {
+  const under = (address: string) =>
+    and(eq(waitlistEntries.restaurantId, restaurantId), eq(waitlistEntries.email, address), ne(waitlistEntries.status, "booked"));
+  const seen = await tx.select().from(waitlistEntries).where(or(under(from), under(to))).orderBy(waitlistEntries.id);
+  const entries: WaitlistEntry[] = [];
+  for (const { id } of seen) {
+    const entry = await lockEntry(tx, restaurantId, id);
+    if (entry && entry.status !== "booked") entries.push(entry);
+  }
+  const rank = (e: WaitlistEntry) => (e.status === "offered" ? 0 : 1);
+  const gone: WaitlistEntry[] = [];
+  for (const date of new Set(entries.map((e) => e.date))) {
+    const [, ...rest] = entries
+      .filter((e) => e.date === date)
+      .sort((a, b) => rank(a) - rank(b) || a.createdAt.getTime() - b.createdAt.getTime());
+    gone.push(...rest);
+  }
+  for (const entry of gone) await removeIn(tx, entry, by, now, false);
+  await tx
+    .update(waitlistEntries)
+    .set({ email: to, updatedAt: now })
+    .where(and(eq(waitlistEntries.restaurantId, restaurantId), eq(waitlistEntries.email, from)));
+  return gone;
 }
 
 export function announceClosed(entries: readonly WaitlistEntry[]): void {
