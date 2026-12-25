@@ -10,9 +10,11 @@ name: Deploy
 # The old version keeps serving until the new one passes its checks, so a
 # deploy causes no 502, and a build that fails the checks never goes live.
 #
-# Needs in the repository settings:
+# Needs in the settings of the environment "production", which only master may
+# use, so no other branch can read the key:
 #   secret   DEPLOY_SSH_KEY      private key of the deploy user on the server
 #   secret   DEPLOY_KNOWN_HOSTS  the server's host key lines (ssh-keyscan)
+# Needs in the repository settings:
 #   variable DEPLOY_HOST         server address
 #   variable DEPLOY_USER         SSH user (may sudo)
 #
@@ -42,6 +44,7 @@ jobs:
   deploy:
     if: ${{ inputs.confirm == 'deploy' && github.ref == 'refs/heads/master' }}
     runs-on: ubuntu-latest
+    environment: production
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
