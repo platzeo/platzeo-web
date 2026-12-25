@@ -808,7 +808,7 @@ export function ReservationDetail() {
           </Button>
         )}
         <Button variant="secondary" className="w-full h-12" disabled={busy} onClick={() => setConfirming(null)}>
-          Abbrechen
+          Zurück
         </Button>
       </div>
     </div>

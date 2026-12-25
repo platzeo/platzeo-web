@@ -103,7 +103,7 @@ export const FIELD_LABELS: Record<string, string> = {
   // Booking page
   primaryColor: "Primärfarbe",
   logoUrl: "Logo",
-  heroImageUrl: "Hero-Bild",
+  heroImageUrl: "Titelbild",
   ogImageUrl: "Vorschaubild",
   bookingPageActive: "Buchungsseite aktiv",
   deactivationMessage: "Hinweis bei deaktivierter Seite",

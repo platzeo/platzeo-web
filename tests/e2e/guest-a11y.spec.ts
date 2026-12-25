@@ -112,9 +112,15 @@ test("a guest books with the keyboard alone", async ({ page }) => {
   await page.keyboard.press("ArrowRight");
   const second = page.locator("[data-date]:focus");
   // On the last day of a month there is nothing to the right.
-  if ((await second.getAttribute("data-date")) !== start) await page.keyboard.press("Enter");
+  if ((await second.getAttribute("data-date")) !== start) {
+    // The times of the new day replace those on the screen.
+    const times = page.waitForResponse((r) => /\/slots\?/.test(r.url()));
+    await page.keyboard.press("Enter");
+    await times;
+  }
   await page.getByRole("button", { name: "18:00", exact: true }).focus();
   await page.keyboard.press("Enter");
+  await expect(next(page)).toBeEnabled();
   await next(page).focus();
   await page.keyboard.press("Enter");
   await expect(page.locator("[aria-current=step]")).toBeFocused();

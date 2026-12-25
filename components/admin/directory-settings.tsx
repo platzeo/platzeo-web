@@ -144,7 +144,7 @@ export function DirectorySettings({
           maxLength={DIRECTORY_LIMITS.text}
           disabled={!canEdit}
           placeholder={(draft.description ?? "").trim() || "z. B. Hausgemachte Pasta und Weine aus dem Piemont."}
-          className="input-underline w-full resize-none bg-transparent py-2 text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] pointer-coarse:min-h-11 pointer-coarse:text-base"
+          className="input-underline w-full resize-none [field-sizing:content] min-h-20 bg-transparent py-2 text-sm text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] pointer-coarse:min-h-11 pointer-coarse:text-base"
         />
         <Problem text={errors.directoryText} />
       </div>
@@ -247,7 +247,7 @@ function Pictures({
       )}
       {!own && pictures.length > 0 && (
         <p className="mb-3 text-xs text-[var(--color-on-surface-variant)]">
-          Ohne eigene Bilder wird das Hero-Bild verwendet.
+          Ohne eigene Bilder wird das Titelbild verwendet.
         </p>
       )}
       <input

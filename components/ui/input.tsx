@@ -27,7 +27,7 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
           aria-describedby={[error && errorId, describedBy].filter(Boolean).join(" ") || undefined}
           className={cn(
             "input-underline w-full py-2 text-sm pointer-coarse:min-h-11 pointer-coarse:text-base text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent",
-            error && "border-b-[var(--color-error)] bg-[var(--color-error-container)]/20 px-2",
+            error && "border-b-[var(--color-error)]",
             className
           )}
           {...props}

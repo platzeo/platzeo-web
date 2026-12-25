@@ -44,7 +44,7 @@ async function world(bookings: Booking[]): Promise<OwnedRestaurant> {
 async function openOccupancy(page: Page, range: "Tag" | "Woche" | "Monat") {
   await page.goto("/admin/calendar");
   await page.getByRole("tab", { name: "Belegung", exact: true }).click();
-  await expect(page.getByText("Belegungsübersicht")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(/ % ausgelastet$/)).toBeVisible({ timeout: 30_000 });
   await page.getByRole("group", { name: "Zeitraum der Belegung" }).getByRole("button", { name: range, exact: true }).click();
   await expect(page.locator("main .animate-spin")).toHaveCount(0, { timeout: 30_000 });
 }

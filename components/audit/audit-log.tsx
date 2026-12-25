@@ -223,7 +223,7 @@ export function AuditLog({ scope }: { scope: "restaurant" | "platform" }) {
           <div className={cn("grid grid-cols-2 gap-x-6 gap-y-4", scope === "platform" ? "lg:grid-cols-5" : "lg:grid-cols-4")}>
             {scope === "platform" && (
               <>
-                <label className="flex flex-col gap-1">
+                <label className="max-lg:col-span-2 flex flex-col gap-1">
                   <span className={labelClass}>Organisation</span>
                   <select
                     value={filters.organisation}

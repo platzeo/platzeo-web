@@ -274,7 +274,7 @@ export default function PlatformDocumentationPage() {
                 </button>
                 <DocIcon
                   name={cat.icon}
-                  className="w-4 h-4 text-[var(--color-primary)]"
+                  className="max-sm:hidden w-4 h-4 text-[var(--color-primary)]"
                 />
                 <div className="flex-1 min-w-0">
                   <h2 className="font-display text-sm font-semibold text-[var(--color-on-surface)] sm:truncate break-words">
