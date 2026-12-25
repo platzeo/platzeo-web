@@ -10,7 +10,7 @@ import { guestOrigin } from "@/lib/custom-domain/active";
 import { dateStrInTz, minuteOfDayInTz } from "@/lib/dates";
 import { withRestaurantBrand } from "@/lib/email/brand";
 import { guestTyped } from "@/lib/email/guest-typed";
-import { TEXT_PRIMARY, detailRow, detailTable, headline, layout, paragraph, restaurantContactLine } from "@/lib/email/templates";
+import { detailRow, detailTable, headline, layout, paragraph, restaurantContactLine } from "@/lib/email/templates";
 import type { MailMessage } from "@/lib/email/transport";
 import type { Tx } from "@/lib/events";
 import { queueVoucherMail } from "@/lib/events/mail/guest-queue";
@@ -110,7 +110,7 @@ export async function voucherMail(kind: GuestMailKind, voucherId: string, payloa
         send(
           en ? `Refund from ${restaurant.name}` : `Erstattung von ${restaurant.name}`,
           [
-            headline(en ? "You get money back" : "Sie erhalten Geld zurück", TEXT_PRIMARY),
+            headline(en ? "You get money back" : "Sie erhalten Geld zurück"),
             paragraph(
               en
                 ? `You get ${amount} back for your voucher, usually within 5 to 10 days.`
@@ -147,7 +147,7 @@ export async function voucherMail(kind: GuestMailKind, voucherId: string, payloa
         send(
           en ? `A voucher for you from ${restaurant.name}` : `Ein Gutschein für Sie von ${restaurant.name}`,
           [
-            headline(name ? (en ? `For ${h(name)}` : `Für ${h(name)}`) : en ? "A voucher for you" : "Ein Gutschein für Sie", TEXT_PRIMARY),
+            headline(name ? (en ? `For ${h(name)}` : `Für ${h(name)}`) : en ? "A voucher for you" : "Ein Gutschein für Sie"),
             ...(words ? [paragraph(h(words).replace(/\r?\n/g, "<br>"))] : []),
             facts,
             paragraph(en ? "Show the code at the restaurant. The voucher to print is attached." : "Zeigen Sie den Code im Restaurant. Zum Ausdrucken hängt der Gutschein an."),
@@ -164,7 +164,7 @@ export async function voucherMail(kind: GuestMailKind, voucherId: string, payloa
       send(
         `${voucherTitle(voucher.value, lang)} – ${restaurant.name}`,
         [
-          headline(en ? "Your voucher" : "Ihr Gutschein", TEXT_PRIMARY),
+          headline(en ? "Your voucher" : "Ihr Gutschein"),
           paragraph(en ? "The voucher to print is attached." : "Zum Ausdrucken hängt der Gutschein an."),
           ...(voucher.deliverTo
             ? [
