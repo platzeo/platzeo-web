@@ -271,6 +271,38 @@ describe("the waitlist", () => {
     await waitForMail({ to: email, subject: "Reservierung bestätigt" });
   });
 
+  it("is offered a table while staff merge the guest into another record", async () => {
+    const { email, entry } = await waitingWithFreeTable();
+    const kept = await reservation({ time: "12:00" });
+    const [other] = await db
+      .insert(schema.guests)
+      .values({ restaurantId: home.restaurant.id, firstName: "Willi", lastName: "Wartet", email, phone: "" })
+      .returning();
+    const gate = await sql.reserve();
+    const waiting = async () => {
+      const [{ n }] = await sql<{ n: number }[]>`
+        select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`;
+      return n;
+    };
+    let answers;
+    try {
+      await gate`begin`;
+      await gate`select id from waitlist_entries where id = ${entry.id} for update`;
+      const offered = offer(entry.id);
+      await expect.poll(waiting, { timeout: 10_000 }).toBeGreaterThanOrEqual(1);
+      const merged = request(`/api/admin/guests/${kept.guestId}/merge`, { jar: owner, json: { otherId: other.id } });
+      await expect.poll(waiting, { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
+      await gate`commit`;
+      answers = await Promise.all([offered, merged]);
+    } finally {
+      gate.release();
+    }
+    expect(answers.map((a) => a.status)).toEqual([200, 200]);
+    const held = await entryOf(kept.email);
+    expect(held).toMatchObject({ id: entry.id, status: "offered" });
+    expect((await load(held.reservationId!)).guestId).toBe(kept.guestId);
+  });
+
   it("leaves nothing of an offer that ran out but the place on the list", async () => {
     const { email, entry } = await waitingWithFreeTable();
     await offer(entry.id);
