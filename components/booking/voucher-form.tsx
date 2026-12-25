@@ -100,7 +100,6 @@ export function VoucherForm({
   useEffect(() => {
     const early = (selector: string) => form.current?.querySelector<HTMLInputElement>(selector);
     const amount = early("[type=radio]:checked")?.value;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- once, takes over what is there
     if (amount) setChosen(amount === "other" ? amount : Number(amount));
     setEmail((typed) => typed || (early("[type=email]")?.value ?? ""));
     setSend((ticked) => ticked || Boolean(early("[type=checkbox]")?.checked));
