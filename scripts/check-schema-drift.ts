@@ -19,7 +19,7 @@ import * as schema from "../lib/db/schema";
  * names them while it runs next to this one during a deploy. The migration
  * that drops them empties this list.
  */
-const ABOUT_TO_GO = new Set(["shifts.capacity", "restaurants.capacity_unit", "restaurants.custom_domain"]);
+const ABOUT_TO_GO = new Set<string>([]);
 
 type DbColumn = {
   table_name: string;
