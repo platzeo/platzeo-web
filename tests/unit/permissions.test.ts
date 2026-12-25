@@ -240,6 +240,7 @@ describe("built-in roles", () => {
         "settings.read",
         "tables.read",
         "tables.set_status",
+        "vouchers.redeem",
       ].sort(),
     );
   });

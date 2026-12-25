@@ -6,6 +6,7 @@
  */
 import { escapeHtml as h } from "@/lib/security";
 import { formatCents, formatMoment } from "@/lib/payments/guarantee";
+import { guestTyped } from "./guest-typed";
 import type { NoticeMail } from "./restaurant-notices";
 import { detailRow, detailTable, headline, layout, paragraph, primaryButton } from "./templates";
 
@@ -93,6 +94,43 @@ export function feeDueNotice(data: { restaurant: string; rows: FeeDueRow[]; admi
     )}
     ${paragraph("Danach wird die Karte gelöscht.")}
     ${primaryButton(data.adminUrl, one ? "Reservierung öffnen" : "Reservierungen öffnen")}`,
+      data.restaurant,
+    ),
+  };
+}
+
+export function withdrawalNotice(data: {
+  restaurant: string;
+  /** As the buyer typed them. */
+  name: string;
+  contract: string;
+  email: string;
+  receivedAt: Date;
+  /** Null: what the buyer wrote names none that was sold here. */
+  voucher: { cents: number; soldAt: Date } | null;
+  adminUrl: string;
+}): NoticeMail {
+  const { voucher } = data;
+  return {
+    subject: "Widerruf zu einem Gutschein",
+    html: wrap(
+      `
+    ${headline("Ein Käufer hat den Kauf eines Gutscheins widerrufen")}
+    ${paragraph(
+      voucher
+        ? "Bitte prüfen Sie den Gutschein. Ist die Frist eingehalten, erstatten Sie das Geld innerhalb von 14 Tagen."
+        : "Zu den Angaben gibt es keinen eindeutigen Gutschein. Bitte suchen Sie ihn und melden Sie sich beim Käufer.",
+    )}
+    ${detailTable(
+      [
+        detailRow("Name", h(guestTyped(data.name))),
+        detailRow("Kauf", h(guestTyped(data.contract))),
+        detailRow("E-Mail", h(data.email)),
+        ...(voucher ? [detailRow("Gutschein", h(`${formatCents(voucher.cents, "de")}, verkauft am ${formatMoment(voucher.soldAt, "de")}`))] : []),
+        detailRow("Eingegangen", h(formatMoment(data.receivedAt, "de")), true),
+      ].join("\n"),
+    )}
+    ${primaryButton(data.adminUrl, voucher ? "Gutschein ansehen" : "Gutscheine öffnen")}`,
       data.restaurant,
     ),
   };

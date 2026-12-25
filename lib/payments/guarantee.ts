@@ -9,9 +9,9 @@ import { dateStrInTz, timeStrInTz, zonedDateTime } from "@/lib/dates";
 
 export type PaymentLang = "de" | "en";
 
-/** "ticket": an event or an activity, paid in full. */
+/** "ticket": an event, an activity or a voucher, paid in full. */
 export type PaymentKind = "card" | "deposit" | "ticket";
-export type PaymentSubject = "reservation" | "signup" | "activity";
+export type PaymentSubject = "reservation" | "signup" | "activity" | "voucher";
 /** How an event or an activity is paid. */
 export type PaymentMode = "on_site" | "online";
 

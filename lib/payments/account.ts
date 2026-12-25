@@ -4,7 +4,7 @@
  * collects what it has to know and carries the losses. We get a share of the
  * money that was collected (application fee).
  */
-import { and, count, eq, gt, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import { and, count, eq, gt, gte, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import type Stripe from "stripe";
 import { db } from "@/lib/db";
 import {
@@ -18,6 +18,8 @@ import {
   reservations,
   resourceBookings,
   restaurants,
+  voucherEntries,
+  vouchers,
 } from "@/lib/db/schema";
 import { BillingError } from "@/lib/billing/errors";
 import { sendBillingMail } from "@/lib/billing/notify";
@@ -379,6 +381,19 @@ export async function whatIsOpen(accountId: string, conn: Conn = db): Promise<st
       ),
     );
   if (tickets.n > 0) return "Für kommende Veranstaltungen oder Aktivitäten haben Gäste schon bezahlt.";
+  const [open] = await conn
+    .select({ n: count() })
+    .from(guestPayments)
+    .innerJoin(vouchers, and(eq(guestPayments.subjectType, "voucher"), eq(vouchers.id, guestPayments.subjectId)))
+    .where(
+      and(
+        mine,
+        eq(guestPayments.status, "paid"),
+        gte(vouchers.validUntil, todayStr()),
+        sql`(SELECT e.balance FROM ${voucherEntries} e WHERE e.voucher_id = ${vouchers.id} ORDER BY e.seq DESC LIMIT 1) > 0`,
+      ),
+    );
+  if (open.n > 0) return "Auf online verkauften Gutscheinen ist noch Geld.";
   const [deposits] = await conn
     .select({ n: count() })
     .from(guestPayments)

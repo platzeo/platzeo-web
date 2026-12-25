@@ -87,6 +87,8 @@ export type GuestExport = {
     source: string;
     createdAt: Date;
   }>;
+  /** Bought by this guest. */
+  vouchers: Array<{ value: number; soldAt: Date; validUntil: string; recipientName: string; message: string; deliverTo: string | null }>;
 };
 
 export type ExportFormat = "json" | "csv";
@@ -244,6 +246,14 @@ export function exportAsObject(data: GuestExport) {
       kanal: word(SOURCE, b.source),
       gebuchtAm: iso(b.createdAt),
     })),
+    gutscheine: data.vouchers.map((v) => ({
+      wertEuro: v.value / 100,
+      gekauftAm: iso(v.soldAt),
+      gueltigBis: v.validUntil,
+      fuer: v.recipientName,
+      widmung: v.message,
+      gesendetAn: v.deliverTo ?? "",
+    })),
   };
 }
 
@@ -386,6 +396,11 @@ export function exportAsCsv(data: GuestExport, tz: string = DEFAULT_TIMEZONE): s
         word(SOURCE, b.source),
         when(b.createdAt),
       ]),
+    ),
+    ...section(
+      "Gutscheine",
+      ["Wert (Euro)", "Gekauft am", "Gültig bis", "Für", "Widmung", "Gesendet an"],
+      data.vouchers.map((v) => [euros(v.value), when(v.soldAt), germanDay(v.validUntil), v.recipientName, v.message, v.deliverTo ?? ""]),
     ),
   ];
   return `﻿${lines.join("\r\n")}`;

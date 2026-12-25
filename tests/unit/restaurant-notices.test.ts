@@ -93,6 +93,7 @@ describe("which setting switches which mail", () => {
       "payment.dispute",
       "payment.refund_failed",
       "payment.fee_due",
+      "payment.withdrawal",
     ]);
   });
 });

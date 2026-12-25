@@ -193,7 +193,7 @@ test("the mobile menu keeps the focus, gives it back and unlocks the page", { ta
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await expect(open).toBeFocused();
-  expect(await page.evaluate(() => document.body.style.overflow)).toBe("");
+  await expect.poll(() => page.evaluate(() => document.body.style.overflow)).toBe("");
 
   // Rotating or widening to the desktop layout closes an open menu, so
   // the page behind it can be scrolled again.
@@ -201,7 +201,7 @@ test("the mobile menu keeps the focus, gives it back and unlocks the page", { ta
   await expect(dialog).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(dialog).toHaveCount(0);
-  expect(await page.evaluate(() => document.body.style.overflow)).toBe("");
+  await expect.poll(() => page.evaluate(() => document.body.style.overflow)).toBe("");
 });
 
 // ── Head data and links ──────────────────────────────────────────────

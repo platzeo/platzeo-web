@@ -18,6 +18,16 @@ export type NavEntry = {
 /** Only in the menu once the organisation has a Stripe account (components/admin/sidebar.tsx). */
 export const PAYMENTS_PAGE = "/admin/payments";
 
+export const VOUCHERS_PAGE = "/admin/vouchers";
+
+/**
+ * Not in the menu before the sale was switched on once (settings, tab
+ * "Gutscheine"). Whoever redeems keeps the entry while guests hold vouchers
+ * with money on them; after that only the books are left, for who reads them.
+ */
+export const vouchersInMenu = (use: "none" | "past" | "live", held: readonly Permission[]): boolean =>
+  use === "live" || (use === "past" && held.includes("vouchers.read"));
+
 export const ADMIN_NAV: readonly NavEntry[] = [
   { href: "/admin/dashboard", label: "Dashboard", anyOf: ["reservations.read"] },
   { href: "/admin/calendar", label: "Kalender", anyOf: ["reservations.read"] },
@@ -29,6 +39,7 @@ export const ADMIN_NAV: readonly NavEntry[] = [
   { href: "/admin/analytics", label: "Analytics", anyOf: ["analytics.read"] },
   { href: "/admin/booking-page", label: "Buchungsseite", anyOf: ["settings.booking_page"] },
   { href: "/admin/loyalty", label: "Treueprogramm", anyOf: ["loyalty.read"] },
+  { href: VOUCHERS_PAGE, label: "Gutscheine", anyOf: ["vouchers.redeem", "vouchers.read"] },
   { href: "/admin/staff-app", label: "Staff App", anyOf: ["devices.read"] },
   { href: "/admin/billing", label: "Abrechnung", anyOf: ["billing.read"] },
   { href: PAYMENTS_PAGE, label: "Zahlungen", anyOf: ["payments.read"] },
@@ -45,6 +56,7 @@ export const ADMIN_SETTINGS_TABS: Readonly<Record<string, readonly Permission[]>
   booking: ["settings.booking_rules"],
   notifications: ["settings.profile"],
   messages: ["settings.profile"],
+  vouchers: ["vouchers.manage"],
   tables: ["tables.manage", "floorplan.edit"],
   team: ["staff.read"],
   roles: ["staff.read", "roles.manage"],

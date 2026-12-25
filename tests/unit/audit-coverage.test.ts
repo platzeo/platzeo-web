@@ -28,6 +28,9 @@ it("every write route of the admin, the platform and billing is hooked or listed
     "POST /api/admin/settings/guest-texts/preview", // shows the mail, or sends it to the person who asks
     "POST /api/admin/events/check-in", // recorded in lib/tickets/arrival.ts
     "POST /api/admin/events/[id]/cancel", // recorded in lib/tickets/call-off.ts
+    "POST /api/admin/vouchers", // recorded in lib/vouchers/sell.ts
+    "POST /api/admin/vouchers/search", // both only read; a POST keeps codes out of the log of the web server
+    "POST /api/admin/vouchers/lookup",
     "POST /api/admin/reservation-series", // every date is recorded in lib/reservation-create.ts
     "POST /api/admin/me/restaurant", // switches the caller's own active restaurant
     "POST /api/admin/webhooks/[id]/test", // sends a test request, changes nothing

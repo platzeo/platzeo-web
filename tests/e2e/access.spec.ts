@@ -354,7 +354,7 @@ test("the owner builds a custom role from a built-in one, assigns it, and the me
 
   await expect(page.getByRole("heading", { name: "Eigene Rolle anlegen" })).toBeVisible();
   await expect(page.getByLabel("Ausgangspunkt")).toHaveValue("service");
-  await expect(page.getByText("7 Berechtigungen ausgewählt")).toBeVisible();
+  await expect(page.getByText("8 Berechtigungen ausgewählt")).toBeVisible();
   await expect(page.getByLabel("Tagesplan ansehen (Reservierungen von heute)")).toBeChecked();
 
   // Editing guests needs seeing them: selected along, and said so.
@@ -370,7 +370,7 @@ test("the owner builds a custom role from a built-in one, assigns it, and the me
   await expect(page.getByRole("status").filter({ hasText: "Mit entfernt" })).toContainText(
     "Stempel oder Punkte gutschreiben",
   );
-  await expect(page.getByText("7 Berechtigungen ausgewählt")).toBeVisible();
+  await expect(page.getByText("8 Berechtigungen ausgewählt")).toBeVisible();
 
   // A name is required.
   await page.getByRole("button", { name: "Rolle anlegen" }).click();
@@ -409,6 +409,7 @@ test("the owner builds a custom role from a built-in one, assigns it, and the me
       "settings.read",
       "tables.read",
       "tables.set_status",
+      "vouchers.redeem",
     ].sort(),
   );
   await theirPage.goto("/admin/guests");
@@ -613,6 +614,7 @@ test("pairing asks what the device may do and stores the choice", async ({ page,
       "settings.read",
       "tables.read",
       "tables.set_status",
+      "vouchers.redeem",
     ].sort(),
   );
   expect(issues.all()).toEqual([]);

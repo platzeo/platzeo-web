@@ -6,7 +6,7 @@ export type LedgerRow = {
   id: string;
   at: string;
   restaurant: string | null;
-  /** What was paid: "Anzahlung", "No-Show-Gebühr", "Veranstaltung", "Aktivität". */
+  /** What was paid: "Anzahlung", "No-Show-Gebühr", "Veranstaltung", "Aktivität", "Gutschein". */
   what: string;
   /** Of a sign-up `id` is the event. */
   about: { type: PaymentSubject; id: string; label: string } | null;

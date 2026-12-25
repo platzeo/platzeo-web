@@ -10,7 +10,7 @@ import { paymentsConfigured } from "./config";
 import { feeIsDue } from "./fee-due";
 import type { PaymentSubject } from "./guarantee";
 import { DECIDING_DISPUTES, LIVE_PAYMENTS, OPEN_ATTEMPTS, OPEN_DISPUTES, OPEN_REFUNDS, mostToReturn, termsOf, type Attempt, type Payment, type Refund } from "./store";
-import { ENTITY_OF, aboutPayments, type About } from "./subjects";
+import { ENTITY_OF, aboutPayments, mostOfSubject, type About } from "./subjects";
 import { moneyBackUntil, type Accepted } from "@/lib/tickets/terms";
 import { paymentWords, type PaymentBrief, type PaymentState } from "./words";
 
@@ -176,7 +176,7 @@ export async function paymentDetail(id: string, type: PaymentSubject = "reservat
         }
       : null,
     waitsForStripe: parts.attempts.some((a) => a.purpose === "collect" && isOneOf(OPEN_ATTEMPTS, a.state) && (a.withdrawnAt || a.state !== "open")),
-    refundable: dispute && isOneOf(DECIDING_DISPUTES, dispute.state) ? 0 : await db.transaction((tx) => mostToReturn(tx, payment.id)),
+    refundable: dispute && isOneOf(DECIDING_DISPUTES, dispute.state) ? 0 : await db.transaction(async (tx) => mostOfSubject(tx, payment, await mostToReturn(tx, payment.id))),
     disputeDue: dispute?.dueBy?.toISOString() ?? null,
     refunds: parts.refunds
       .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
