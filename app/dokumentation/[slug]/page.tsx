@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
-import { ArrowLink, MarketingPageShell, Section } from "@/components/marketing/page-shell";
+import { MarketingPageShell } from "@/components/marketing/marketing-page";
+import { ArrowLink, Section } from "@/components/marketing/page-shell";
 import { DocContent } from "@/components/marketing/doc-content";
 import { marketingMetadata } from "@/components/marketing/site";
 import { getPublishedArticleBySlug } from "@/lib/docs";

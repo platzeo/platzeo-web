@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { z } from "zod";
+import { MarketingPageShell } from "@/components/marketing/marketing-page";
 import {
   ArrowLink,
-  MarketingPageShell,
   PageHeader,
   Section,
   headingClass,

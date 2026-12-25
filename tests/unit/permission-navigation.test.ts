@@ -47,7 +47,7 @@ const ROLES: Array<{
     home: "/admin/dashboard",
     // Both hold `settings.profile` (the notification mails) and
     // `integrations.oauth.authorize` (connected applications).
-    settings: ["Profil", "Öffnungszeiten", "Buchungseinstellungen", "Benachrichtigungen", "Nachrichten an Gäste", "Tische & Raumplan", "Team", "Rollen", "Verbindungen", "Team-App", "Datenimport", "Protokoll", "Mein Konto"],
+    settings: ["Profil", "Öffnungszeiten", "Buchungseinstellungen", "Benachrichtigungen", "Nachrichten an Gäste", "Tische & Raumplan", "Team", "Rollen", "Verbindungen", "Team-App", "Datenimport", "Mein Konto"],
   },
   {
     role: "host",

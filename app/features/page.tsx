@@ -1,7 +1,7 @@
+import { MarketingPageShell } from "@/components/marketing/marketing-page";
 import {
   Item,
   ItemGrid,
-  MarketingPageShell,
   PageHeader,
   Section,
   TrialCta,

@@ -1,7 +1,7 @@
+import { MarketingPageShell } from "@/components/marketing/marketing-page";
 import {
   ArrowLink,
   Item,
-  MarketingPageShell,
   PageHeader,
   Section,
 } from "@/components/marketing/page-shell";

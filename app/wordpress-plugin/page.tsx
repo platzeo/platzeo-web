@@ -1,7 +1,7 @@
 import { Download } from "lucide-react";
+import { MarketingPageShell } from "@/components/marketing/marketing-page";
 import {
   Item,
-  MarketingPageShell,
   PageHeader,
   Section,
   TrialCta,

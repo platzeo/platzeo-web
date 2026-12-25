@@ -19,7 +19,6 @@ import {
 import {
   FOUNDING_PARTNER_OFFER,
   LOYALTY_PRICE,
-  MAX_RESTAURANTS,
   PACK_PRICE,
   euroAmount,
   quotaText,
