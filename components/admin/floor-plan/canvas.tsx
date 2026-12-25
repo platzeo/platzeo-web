@@ -307,6 +307,24 @@ export function Canvas(props: CanvasProps) {
     return () => ro.disconnect();
   }, []);
 
+  // Two fingers belong to the plan, also when the second one lands beside it:
+  // without this the browser zooms or scrolls the page along (Safari does not
+  // look at `touch-action` then). React's own listeners cannot prevent it.
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length > 1 && e.cancelable) e.preventDefault();
+    };
+    const onGesture = (e: Event) => e.preventDefault();
+    el.addEventListener("touchmove", onTouchMove, { passive: false });
+    el.addEventListener("gesturestart", onGesture);
+    return () => {
+      el.removeEventListener("touchmove", onTouchMove);
+      el.removeEventListener("gesturestart", onGesture);
+    };
+  }, []);
+
   // ── Coordinate conversion ─────────────────────────────────────────
   const screenToWorld = useCallback(
     (clientX: number, clientY: number): FloorPoint => {
@@ -1184,7 +1202,7 @@ export function Canvas(props: CanvasProps) {
   return (
     <div
       ref={viewportRef}
-      className="relative flex-1 rounded-xl overflow-hidden border border-[var(--color-outline-variant)] bg-[var(--color-surface-dim)]"
+      className="relative flex-1 rounded-xl max-sm:rounded-none max-sm:border-x-0 overflow-hidden border border-[var(--color-outline-variant)] bg-[var(--color-surface-dim)]"
       style={{ cursor, touchAction: "none" }}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}

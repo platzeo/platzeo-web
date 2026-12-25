@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, useCallback } from "react";
-import { CalendarClock, Users, Loader2, Check } from "lucide-react";
+import { CalendarClock, Users, Loader2 } from "lucide-react";
 import { browserKey, forgetBrowserKey } from "@/components/booking/payment/browser-key";
 import { paymentTexts } from "@/components/booking/payment/payment-texts";
 import { TicketCheckout } from "@/components/booking/payment/ticket-checkout";
@@ -17,7 +17,8 @@ import {
   formatEventInstant,
   formatEventRange,
 } from "@/components/booking/event-format";
-import { DIALOG_INPUT_CLASS, DIALOG_LABEL_CLASS, GuestDialog } from "@/components/booking/guest-dialog";
+import { buttonClass } from "@/components/ui/button";
+import { DIALOG_INPUT_CLASS, DIALOG_LABEL_CLASS, DialogDone, GuestDialog, PartySizeField } from "@/components/booking/guest-dialog";
 import { useHistoryDepth } from "@/components/booking/history-depth";
 import { PrivacyNote } from "@/components/booking/privacy-note";
 
@@ -391,16 +392,17 @@ export function EventsList({ slug, heading, lang = "de", privacyUrl, restaurantN
       {active && (
         <GuestDialog
           title={active.title}
-          subtitle={
+          // The step with the payment names day, persons and price itself.
+          subtitle={payment ? undefined : (
             <>
               <p>{formatEventRange(active.startsAt, active.endsAt, resolvedLang)}</p>
               {activePrice && <p>{activePrice}</p>}
-              {!done && !payment && active.seatsRemaining != null && active.seatsRemaining > 0 && (
+              {!done && active.seatsRemaining != null && active.seatsRemaining > 0 && (
                 <p>{t.seatsFree(active.seatsRemaining)}</p>
               )}
               {!done && activeDeadline && <p>{activeDeadline}</p>}
             </>
-          }
+          )}
           closeLabel={t.close}
           onClose={close}
           inline={embedded}
@@ -426,24 +428,12 @@ export function EventsList({ slug, heading, lang = "de", privacyUrl, restaurantN
               onAgain={() => setPayment(null)}
             />
           ) : done ? (
-            <div className="text-center py-6" role="status">
-              <div className="w-12 h-12 rounded-full bg-[var(--color-primary-text)]/15 flex items-center justify-center mx-auto mb-3">
-                <Check className="w-6 h-6 text-[var(--color-primary-text)]" aria-hidden="true" />
-              </div>
-              <p className="text-base font-semibold text-[var(--color-on-surface)] mb-1">
-                {repeated ? paymentTexts(resolvedLang).repeatedTitle : t.doneTitle}
-              </p>
-              <p className="text-sm text-[var(--color-on-surface-variant)]">
-                {repeated ? paymentTexts(resolvedLang).repeatedBody(form.email) : t.doneText}
-              </p>
-              <button
-                type="button"
-                onClick={close}
-                className="mt-4 min-h-11 px-4 text-sm font-medium text-[var(--color-primary-text)] hover:underline"
-              >
-                {t.close}
-              </button>
-            </div>
+            <DialogDone
+              title={repeated ? paymentTexts(resolvedLang).repeatedTitle : t.doneTitle}
+              text={repeated ? paymentTexts(resolvedLang).repeatedBody(form.email) : t.doneText}
+              closeLabel={t.close}
+              onClose={close}
+            />
           ) : (
             <form onSubmit={submit} className="space-y-3">
               <div className="grid grid-cols-2 gap-3">
@@ -514,22 +504,11 @@ export function EventsList({ slug, heading, lang = "de", privacyUrl, restaurantN
                   <label htmlFor={`${uid}-party`} className={DIALOG_LABEL_CLASS}>
                     {t.guests}
                   </label>
-                  <input
+                  <PartySizeField
                     id={`${uid}-party`}
-                    name="partySize"
-                    type="number"
-                    inputMode="numeric"
-                    min={1}
-                    max={Number.isFinite(partyMax) ? partyMax : undefined}
-                    required
                     value={form.partySize}
-                    onChange={(e) =>
-                      setForm((f) => ({
-                        ...f,
-                        partySize: Math.max(1, parseInt(e.target.value, 10) || 1),
-                      }))
-                    }
-                    className={DIALOG_INPUT_CLASS}
+                    max={partyMax}
+                    onChange={(partySize) => setForm((f) => ({ ...f, partySize }))}
                   />
                 </div>
               </div>
@@ -558,7 +537,7 @@ export function EventsList({ slug, heading, lang = "de", privacyUrl, restaurantN
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full mt-2 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-md bg-[var(--color-primary)] primary-edge text-[var(--color-on-primary)] text-sm font-semibold disabled:opacity-50 cursor-pointer"
+                className={buttonClass("primary", "lg", "w-full mt-2")}
               >
                 {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
                 {active.paidOnline && active.signupPriceCents

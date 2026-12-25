@@ -15,7 +15,7 @@
 import { rootOrigin } from "@/lib/restaurant-url";
 import { isGeneratedPrivacyUrl } from "@/lib/legal/generated-privacy";
 
-export type PrivacyNotePurpose = "reservation" | "signup" | "booking";
+export type PrivacyNotePurpose = "reservation" | "signup" | "booking" | "voucher";
 
 const TEXT = {
   de: {
@@ -24,6 +24,7 @@ const TEXT = {
       reservation: (name: string) => `Ihre Angaben erhält ${name}, um Ihre Reservierung zu bearbeiten.`,
       signup: (name: string) => `Ihre Angaben erhält ${name}, um Ihre Anmeldung zu bearbeiten.`,
       booking: (name: string) => `Ihre Angaben erhält ${name}, um Ihre Buchung zu bearbeiten.`,
+      voucher: (name: string) => `Die Angaben erhält ${name}, um den Gutschein auszustellen und zu senden.`,
     },
     privacy: "Datenschutz",
     processor: "Platzeo stellt dieses Formular bereit und verarbeitet die Angaben im Auftrag des Restaurants:",
@@ -38,6 +39,7 @@ const TEXT = {
       reservation: (name: string) => `Your details go to ${name} to handle your reservation.`,
       signup: (name: string) => `Your details go to ${name} to handle your sign-up.`,
       booking: (name: string) => `Your details go to ${name} to handle your booking.`,
+      voucher: (name: string) => `These details go to ${name} to issue and send the voucher.`,
     },
     privacy: "Privacy policy",
     processor: "Platzeo provides this form and processes your details on the restaurant's behalf:",

@@ -53,6 +53,7 @@ function sample(): GuestExport {
     ],
     eventSignups: [],
     resourceBookings: [],
+    vouchers: [],
   };
 }
 

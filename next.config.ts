@@ -103,6 +103,8 @@ const nextConfig: NextConfig = {
   turbopack: {
     root: __dirname,
   },
+  // Reads its own files at run time (lib/vouchers/pdf.ts).
+  serverExternalPackages: ["pdfkit"],
   // No "X-Powered-By: Next.js" on every answer (M-042).
   poweredByHeader: false,
   experimental: {
@@ -150,13 +152,18 @@ const nextConfig: NextConfig = {
         has: [{ type: "host", value: TENANT_HOST }],
         headers: paymentHeaders,
       },
-      // The door: the page reads codes with the camera.
       {
-        source: "/admin/events/checkin",
-        headers: [{ key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=()" }],
+        source: "/gutschein",
+        has: [{ type: "host", value: TENANT_HOST }],
+        headers: paymentHeaders,
       },
+      // The door and the till: these pages read codes with the camera.
+      ...["/admin/events/checkin", "/admin/vouchers"].map((source) => ({
+        source,
+        headers: [{ key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=()" }],
+      })),
       // The same pages under a restaurant's own name.
-      ...["/", "/pay", "/manage/waitlist"].map((source) => ({
+      ...["/", "/pay", "/manage/waitlist", "/gutschein"].map((source) => ({
         source,
         missing: [{ type: "host" as const, value: OWN_HOSTS }],
         headers: paymentHeaders,

@@ -190,8 +190,9 @@ export function billingStateWords(
   if (state.status === "trialing") {
     return {
       label: state.trialEndsAt ? `Testphase bis ${formatBerlinDate(state.trialEndsAt)}` : "Testphase",
-      detail:
-        "In der Testphase gibt es kein Reservierungslimit. Danach bleibt die Online-Buchung nur mit einem gebuchten Tarif geöffnet.",
+      detail: state.trialEndsAt
+        ? "In der Testphase gibt es kein Reservierungslimit. Danach bleibt die Online-Buchung nur mit einem gebuchten Tarif geöffnet."
+        : "In der Testphase gibt es kein Reservierungslimit.",
     };
   }
   if (state.status === "past_due") {

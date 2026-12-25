@@ -103,6 +103,7 @@ function sample(overrides: Partial<GuestExport> = {}): GuestExport {
         createdAt: at("2026-10-02T09:00:00Z"),
       },
     ],
+    vouchers: [],
     resourceBookings: [
       {
         resourceName: "Kegelbahn 1",
@@ -213,6 +214,7 @@ describe("guest export as JSON", () => {
       "treuekarten",
       "veranstaltungen",
       "aktivitaeten",
+      "gutscheine",
     ]);
     expect(parsed.gast).toMatchObject({ vorname: "Jürgen", nachname: "Weißmüller", newsletter: true, noShows: 1 });
     expect(parsed.reservierungen[0]).toMatchObject({

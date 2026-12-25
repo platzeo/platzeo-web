@@ -2,7 +2,6 @@
 
 import { useEffect, useId, useRef, useState, useCallback, useMemo } from "react";
 import {
-  Check,
   CircleDot,
   Clock,
   Dices,
@@ -28,9 +27,11 @@ import { TicketCheckout } from "@/components/booking/payment/ticket-checkout";
 import { bookingApi } from "@/lib/api-booking";
 import { translateBookingError } from "@/lib/booking-i18n";
 import type { PaymentView } from "@/lib/payments/booking";
+import { formatCents } from "@/lib/payments/guarantee";
 import { checkoutTexts } from "@/lib/tickets/terms";
 import { ownImagePath } from "@/lib/own-image";
-import { DIALOG_INPUT_CLASS, DIALOG_LABEL_CLASS, GuestDialog } from "@/components/booking/guest-dialog";
+import { buttonClass } from "@/components/ui/button";
+import { DIALOG_INPUT_CLASS, DIALOG_LABEL_CLASS, DialogDone, GuestDialog, PartySizeField } from "@/components/booking/guest-dialog";
 import { useHistoryDepth } from "@/components/booking/history-depth";
 import { PrivacyNote } from "@/components/booking/privacy-note";
 
@@ -517,7 +518,7 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, rest
         {Array.from(grouped.entries()).map(([catId, list]) => {
           const cat = catId ? categories.find((c) => c.id === catId) : null;
           const groupName = cat ? cat.name : grouped.size > 1 ? t.otherActivities : null;
-          const Placeholder = (cat?.icon && CATEGORY_ICONS[cat.icon]) || Gamepad2;
+          const Placeholder = cat?.icon ? CATEGORY_ICONS[cat.icon] : undefined;
           return (
             <div key={catId ?? "_none"}>
               {groupName && (
@@ -554,7 +555,7 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, rest
                       ) : (
                         // No picture (G-33): a panel in the restaurant's
                         // colour with the activity's initial set large and
-                        // cut by the edge, and its category's icon small.
+                        // cut by the edge, and its category's icon small, where it has one.
                         <div
                           aria-hidden="true"
                           className="h-24 rounded-md relative overflow-hidden"
@@ -566,7 +567,7 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, rest
                           <span className="absolute -right-2 -bottom-10 font-display text-[9rem] font-extrabold leading-none tracking-tight select-none" style={{ color: "var(--color-primary-container)" }}>
                             {initialOf(r.name)}
                           </span>
-                          <Placeholder className="absolute left-4 bottom-3.5 w-6 h-6 opacity-90" />
+                          {Placeholder && <Placeholder className="absolute left-4 bottom-3.5 w-6 h-6 opacity-90" />}
                         </div>
                       )}
                       <div className="pt-3 flex-1 flex flex-col min-w-0">
@@ -635,25 +636,14 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, rest
                   <label htmlFor={`${uid}-party`} className={DIALOG_LABEL_CLASS}>
                     {t.guests}
                   </label>
-                  <input
+                  <PartySizeField
                     id={`${uid}-party`}
-                    type="number"
-                    inputMode="numeric"
-                    min={1}
-                    max={selected.maxPartySize}
                     value={partySize}
-                    onChange={(e) => {
-                      const v = Math.max(
-                        1,
-                        Math.min(
-                          selected.maxPartySize,
-                          parseInt(e.target.value, 10) || 1,
-                        ),
-                      );
-                      setPartySize(v);
+                    max={selected.maxPartySize}
+                    onChange={(n) => {
+                      setPartySize(n);
                       setSlot(null);
                     }}
-                    className={DIALOG_INPUT_CLASS}
                   />
                 </div>
               </div>
@@ -739,7 +729,7 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, rest
                 type="button"
                 disabled={!slot}
                 onClick={() => setStep("form")}
-                className="w-full mt-2 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-md bg-[var(--color-primary)] primary-edge text-[var(--color-on-primary)] text-sm font-semibold disabled:opacity-50 cursor-pointer"
+                className={buttonClass("primary", "lg", "w-full mt-2")}
               >
                 {t.next}
               </button>
@@ -757,8 +747,7 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, rest
                 )}
                 {previewPrice > 0 && (
                   <>
-                    {" "}
-                    ·{" "}
+                    ,{" "}
                     <strong className="text-[var(--color-on-surface)]">
                       {formatPriceCents(previewPrice, locale)}
                     </strong>
@@ -853,13 +842,13 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, rest
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full mt-2 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-md bg-[var(--color-primary)] primary-edge text-[var(--color-on-primary)] text-sm font-semibold disabled:opacity-50 cursor-pointer"
+                className={buttonClass("primary", "lg", "w-full mt-2")}
               >
                 {submitting && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
                 {selected.confirmationMode === "request"
                   ? t.submitRequest
                   : paysNow && previewPrice > 0
-                    ? checkoutTexts(resolvedLang).toPayment(formatPriceCents(previewPrice, locale))
+                    ? checkoutTexts(resolvedLang).toPayment(formatCents(previewPrice, resolvedLang))
                     : t.submit}
               </button>
               {selected.paidOnline && !paysNow && (
@@ -889,26 +878,12 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, rest
           )}
 
           {step === "done" && (
-            <div className="text-center py-6" role="status">
-              <div className="w-12 h-12 rounded-full bg-[var(--color-primary-text)]/15 flex items-center justify-center mx-auto mb-3">
-                <Check className="w-6 h-6 text-[var(--color-primary-text)]" aria-hidden="true" />
-              </div>
-              <p className="text-base font-semibold text-[var(--color-on-surface)] mb-1">
-                {selected.confirmationMode === "request"
-                  ? t.requestSent
-                  : t.bookingConfirmed}
-              </p>
-              <p className="text-sm text-[var(--color-on-surface-variant)]">
-                {selected.confirmationMode === "request" ? t.requestEmail : t.confirmationEmail}
-              </p>
-              <button
-                type="button"
-                onClick={close}
-                className="mt-4 min-h-11 px-4 text-sm font-medium text-[var(--color-primary-text)] hover:underline"
-              >
-                {t.close}
-              </button>
-            </div>
+            <DialogDone
+              title={selected.confirmationMode === "request" ? t.requestSent : t.bookingConfirmed}
+              text={selected.confirmationMode === "request" ? t.requestEmail : t.confirmationEmail}
+              closeLabel={t.close}
+              onClose={close}
+            />
           )}
         </GuestDialog>
       )}

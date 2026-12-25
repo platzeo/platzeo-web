@@ -100,6 +100,7 @@ export function ViewBar({
   onUndo,
   onRedo,
   readOnly,
+  live,
 }: {
   snapEnabled: boolean;
   gridVisible: boolean;
@@ -117,20 +118,22 @@ export function ViewBar({
   onUndo: () => void;
   onRedo: () => void;
   readOnly?: boolean;
+  /** The live plan: on a phone only the zoom is left, in the corner of the plan. */
+  live?: boolean;
 }) {
   return (
-    <div className="flex items-center gap-1.5 flex-wrap">
+    <div className={cn("flex items-center gap-1.5 flex-wrap", live && "max-sm:absolute max-sm:right-0 max-sm:top-2 max-sm:z-20")}>
       {!readOnly && (
         <Toggle active={snapEnabled} onClick={onToggleSnap} icon={<Magnet className="w-3.5 h-3.5" />} label="Raster fängt" />
       )}
-      <Toggle active={gridVisible} onClick={onToggleGrid} icon={<Grid3x3 className="w-3.5 h-3.5" />} label="Raster zeigen" />
-      <Toggle active={showSeats} onClick={onToggleSeats} icon={<Armchair className="w-3.5 h-3.5" />} label="Stühle" />
+      <Toggle active={gridVisible} onClick={onToggleGrid} icon={<Grid3x3 className="w-3.5 h-3.5" />} label="Raster zeigen" className="max-sm:hidden" />
+      <Toggle active={showSeats} onClick={onToggleSeats} icon={<Armchair className="w-3.5 h-3.5" />} label="Stühle" className={live ? "max-sm:hidden" : undefined} />
 
       <div className="flex items-center rounded-md bg-[var(--color-surface-container)] overflow-hidden">
         <button onClick={onZoomOut} title="Herauszoomen" aria-label="Herauszoomen" className={cn(BAR_BUTTON, "px-2 text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)]")}>
           <ZoomOut className="w-3.5 h-3.5" />
         </button>
-        <button onClick={onResetView} title="100% Ansicht" className={cn(BAR_BUTTON, "px-2 text-xs text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)] border-x border-[var(--color-outline-variant)]/20 min-w-[3.4rem] tabular-nums")}>
+        <button onClick={onResetView} title="100% Ansicht" className={cn(BAR_BUTTON, "max-sm:hidden px-2 text-xs text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)] border-x border-[var(--color-outline-variant)]/20 min-w-[3.4rem] tabular-nums")}>
           {zoomToDisplayPercent(zoom)}%
         </button>
         <button onClick={onZoomIn} title="Hineinzoomen" aria-label="Hineinzoomen" className={cn(BAR_BUTTON, "px-2 text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)]")}>
@@ -155,7 +158,7 @@ export function ViewBar({
   );
 }
 
-function Toggle({ active, onClick, icon, label }: { active: boolean; onClick: () => void; icon: React.ReactNode; label: string }) {
+function Toggle({ active, onClick, icon, label, className }: { active: boolean; onClick: () => void; icon: React.ReactNode; label: string; className?: string }) {
   return (
     <button
       onClick={onClick}
@@ -168,6 +171,7 @@ function Toggle({ active, onClick, icon, label }: { active: boolean; onClick: ()
         active
           ? "bg-[var(--color-primary)]/10 text-[var(--color-primary)]"
           : "bg-[var(--color-surface-container)] text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)]",
+        className,
       )}
     >
       {icon}

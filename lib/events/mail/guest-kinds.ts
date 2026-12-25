@@ -70,6 +70,20 @@ export const GUEST_MAIL_KINDS = {
 
   "loyalty.card": "Treuekarte",
 
+  /** To the buyer, with the sheet to print. */
+  "voucher.bought": "Gutschein",
+  /** To the person it is for, on the day the buyer chose. */
+  "voucher.gift": "Gutschein an den Beschenkten",
+  "voucher.refund": "Erstattung",
+  /** To the address known so far: there is a new code, or it goes to another one now. */
+  "voucher.changed": "Änderung an Ihrem Gutschein",
+  /** To the buyer: no restaurant is open, so the one it is for gets it later. */
+  "voucher.waiting": "Gutschein wartet",
+  /** To the buyer: it did not reach the person it is for. */
+  "voucher.undelivered": "Gutschein kam nicht an",
+  /** To whoever declared it: that and when it came in. */
+  "voucher.withdrawal": "Eingang des Widerrufs",
+
   /** A sign-in link, or the link that confirms the address of an account. */
   "account.link": "Anmeldelink",
   /** The link for setting a password. */
@@ -95,7 +109,7 @@ export const LINK_GIVEN_UP_AFTER_MS = 24 * HOUR;
 
 /** A link somebody waits for at the screen: late is as good as never. */
 const AT_ONCE = new Set<GuestMailKind>(["account.link", "account.password", "reservation.pay", "signup.pay"]);
-const ABOUT_MONEY = new Set<GuestMailKind>(["reservation.fee", "reservation.charged", "reservation.refund", "signup.refund", "activity.refund"]);
+const ABOUT_MONEY = new Set<GuestMailKind>(["reservation.fee", "reservation.charged", "reservation.refund", "signup.refund", "activity.refund", "voucher.refund"]);
 /** Pointless once the visit has begun. */
 const BEFORE_THE_VISIT = new Set<GuestMailKind>(["reservation.reminder", "reservation.unanswered"]);
 

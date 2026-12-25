@@ -40,16 +40,16 @@ ${
   rows.length === 0
     ? "<p>In diesem Monat gab es keine Zahlungen.</p>"
     : `<table>
-<thead><tr><th>Datum</th><th>Zahlung</th>${access?.severalRestaurants ? "<th>Restaurant</th>" : ""}<th>Stripe-Kennung</th><th class="n">Betrag</th><th class="n">Gebühr</th></tr></thead>
+<thead><tr><th>Datum</th><th>Zahlung</th>${access?.severalRestaurants ? "<th>Restaurant</th>" : ""}<th class="n">Betrag</th><th class="n">Gebühr</th></tr></thead>
 <tbody>
 ${rows
   .map(
     (r) =>
-      `<tr><td>${day(r.at)}</td><td>${h(r.what)}</td>${access?.severalRestaurants ? `<td>${h(r.restaurant ?? "")}</td>` : ""}<td class="id">${h(r.stripeId)}</td><td class="n">${r.amount === null ? "" : euro(r.amount)}</td><td class="n">${euro(r.fee)}</td></tr>`,
+      `<tr><td class="d">${day(r.at)}</td><td>${h(r.what)}<span class="id">${h(r.stripeId)}</span></td>${access?.severalRestaurants ? `<td>${h(r.restaurant ?? "")}</td>` : ""}<td class="n">${r.amount === null ? "" : euro(r.amount)}</td><td class="n">${euro(r.fee)}</td></tr>`,
   )
   .join("\n")}
 </tbody>
-<tfoot><tr><td colspan="${access?.severalRestaurants ? 5 : 4}">Summe</td><td class="n">${euro(sum)}</td></tr></tfoot>
+<tfoot><tr><td colspan="${access?.severalRestaurants ? 4 : 3}">Summe</td><td class="n">${euro(sum)}</td></tr></tfoot>
 </table>`
 }`,
     `Platzeo-Gebühr ${month}`,
@@ -80,7 +80,8 @@ const page = (status: number, body: string, title = "Aufstellung") =>
   tfoot td { font-weight: 700; border-bottom: 0; }
   tr { break-inside: avoid; }
   .n { text-align: right; padding-right: 0; padding-left: 3mm; white-space: nowrap; font-variant-numeric: tabular-nums; }
-  .id { font-size: 8pt; overflow-wrap: anywhere; }
+  .d { white-space: nowrap; }
+  .id { display: block; font-size: 8pt; overflow-wrap: anywhere; }
   @media print { body { padding: 0; max-width: none; } .tools { display: none; } }
 </style>
 </head>

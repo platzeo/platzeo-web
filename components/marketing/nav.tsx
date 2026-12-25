@@ -53,7 +53,7 @@ export function MarketingNav({
           : "sticky top-0 z-50 border-b border-[var(--color-surface-container)] bg-[var(--color-surface-container-lowest)] font-display text-[var(--color-on-surface-variant)]"
       }
     >
-      <div className="marketing-gutter grid h-16 grid-cols-[1fr_auto] items-center gap-x-8 lg:h-20 lg:grid-cols-3">
+      <div className="marketing-gutter grid h-16 grid-cols-[1fr_auto] items-center gap-x-6 lg:h-20 lg:grid-cols-[auto_1fr] xl:gap-x-8 xl:grid-cols-3">
         <Link
           href="/"
           prefetch={guest ? false : undefined}
@@ -63,8 +63,8 @@ export function MarketingNav({
           <PlatzeoLogo className={`h-8 w-auto lg:h-[38px] ${overlay ? "brightness-0 invert" : ""}`} />
         </Link>
 
-        <div className="hidden items-center justify-between font-medium lg:col-span-2 lg:flex">
-          <nav aria-label={guest?.lang === "en" ? "Main menu" : "Hauptmenü"} className="flex items-center gap-8">
+        <div className="hidden items-center justify-between whitespace-nowrap font-medium lg:flex xl:col-span-2">
+          <nav aria-label={guest?.lang === "en" ? "Main menu" : "Hauptmenü"} className="flex items-center gap-4 max-xl:ml-auto max-xl:mr-4 xl:gap-6 min-[1400px]:gap-8">
             {items.map((item) => (
               <Link
                 key={item.href}
@@ -77,7 +77,7 @@ export function MarketingNav({
             ))}
           </nav>
 
-          <div className="flex items-center gap-6">
+          <div className="flex items-center gap-4 xl:gap-6">
             {language ? (
               // A full page load: <html lang> is set by a script of the page.
               <a href={language.href} className="py-2.5 transition-opacity hover:opacity-75">
@@ -89,7 +89,7 @@ export function MarketingNav({
             {!overlay && !language && (
               <Link
                 href="/signup"
-                className="flex h-11 items-center rounded-md bg-[var(--color-primary)] px-5 font-bold text-white transition-colors hover:bg-[var(--color-primary-hover)]"
+                className="flex h-11 items-center rounded-md bg-[var(--color-primary)] px-4 font-bold xl:px-5 text-white transition-colors hover:bg-[var(--color-primary-hover)]"
               >
                 Kostenlos testen
               </Link>
