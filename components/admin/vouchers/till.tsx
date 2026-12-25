@@ -151,7 +151,7 @@ export function Till({ code: given, onChanged }: { code: string | null; onChange
           <ErrorLine>{error}</ErrorLine>
           <div className="flex gap-3">
             <Button type="button" size="lg" variant="secondary" className="flex-1 px-3" disabled={busy} onClick={() => { setVoucher(null); setCode(""); setError(null); }}>
-              Anderer Gutschein
+              Zurück
             </Button>
             {voucher.balance > 0 && !voucher.frozen && (
               <Button type="submit" size="lg" className="flex-1" disabled={busy}>

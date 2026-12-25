@@ -167,9 +167,12 @@ const plain = (text: string) => text.normalize("NFD").replace(/([^aouAOU])\u0308
 
 /** Writes lines centred in one half of the sheet and answers where the next can begin. `draws` false: only measures. */
 const writer =
-  (doc: Doc, fonts: Fonts, draws: () => boolean) =>
+  (doc: Doc, given: Fonts, draws: () => boolean) =>
   (text: string, left: number, top: number, style: Style, { lines = 3, leading = 1.35 } = {}): number => {
     const { size, color, spacing = 0 } = style;
+    // One look for all of it: a font that lacks a letter gives way to Inter.
+    const own = given[style.face];
+    const fonts = [...text].every((sign) => /\s/.test(sign) || own.slice(0, 2).some((f) => f.hasGlyphForCodePoint(sign.codePointAt(0)!))) ? given : { ...given, [style.face]: given.text };
     const all = wrap(fonts, text, style, WIDTH);
     const shown = all.slice(0, lines);
     if (all.length > lines) shown[lines - 1] = `${shown[lines - 1]}…`;
@@ -282,7 +285,7 @@ export async function voucherPdf(sheet: VoucherSheet): Promise<Buffer> {
     }
     if (sheet.recipientName || sheet.message) {
       y += 14;
-      if (draws) doc.moveTo(left + HALF / 2 - 22, y).lineTo(left + HALF / 2 + 22, y).lineWidth(1.2).stroke(accent);
+      if (draws) doc.lineWidth(1.2).strokeColor(accent).moveTo(left + HALF / 2 - 22, y).lineTo(left + HALF / 2 + 22, y).stroke();
       y += 18;
     }
     if (sheet.recipientName) y = write(`${en ? "For" : "Für"} ${sheet.recipientName}`, left, y, NAME, { lines: NAME_LINES });
