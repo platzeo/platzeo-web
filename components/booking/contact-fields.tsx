@@ -1,7 +1,7 @@
 "use client";
 
 /** Name, e-mail and phone for the short forms next to the booking form, and how they are sent. */
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { PrivacyNote } from "@/components/booking/privacy-note";
 import { Button } from "@/components/ui/button";
@@ -13,8 +13,9 @@ import {
   type BookingLang,
 } from "@/lib/booking-i18n";
 import { REVIEW_NOTICE } from "@/lib/reviews/rules";
-import { bookingReservationSchema } from "@/lib/validations";
+import { isEmail } from "@/lib/guest-email";
 import { guestTexts } from "./guest-texts";
+import { focusFirstProblem } from "./use-step-focus";
 
 export interface Contact {
   firstName: string;
@@ -64,6 +65,7 @@ export function ContactForm<Answer>({
   const t = getBookingStrings(lang);
   const g = guestTexts(lang);
   const uid = useId();
+  const form = useRef<HTMLFormElement>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [failed, setFailed] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
@@ -74,11 +76,14 @@ export function ContactForm<Answer>({
     if (!contact.firstName.trim()) found.firstName = t.requiredFirstName;
     if (!contact.lastName.trim()) found.lastName = t.requiredLastName;
     if (!email) found.email = t.requiredEmail;
-    else if (!bookingReservationSchema.shape.email.safeParse(email).success) found.email = t.invalidEmail;
+    else if (!isEmail(email)) found.email = t.invalidEmail;
     setErrors(found);
     setFailed(null);
     const own = extra();
-    if (!own || Object.keys(found).length > 0) return;
+    if (!own || Object.keys(found).length > 0) {
+      focusFirstProblem(form.current);
+      return;
+    }
     setSending(true);
     try {
       const res = await fetch(`/api/booking/${slug}/${path}`, {
@@ -110,6 +115,7 @@ export function ContactForm<Answer>({
 
   return (
     <form
+      ref={form}
       className="space-y-5"
       noValidate
       onSubmit={(e) => {
@@ -156,10 +162,15 @@ export function ContactForm<Answer>({
 }
 
 /** The heading of such a form and the one sentence under it. */
+/** The heading of a form next to the booking form. It takes the place of another view, so it takes the focus. */
 export function FormIntro({ title, text }: { title: string; text: string }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus({ preventScroll: true }), []);
   return (
     <div>
-      <h2 className="font-display text-xl font-semibold text-[var(--color-on-surface)]">{title}</h2>
+      <h2 ref={heading} tabIndex={-1} className="font-display text-xl font-semibold text-[var(--color-on-surface)] outline-none">
+        {title}
+      </h2>
       <p className="mt-1 text-sm text-[var(--color-on-surface-variant)] [overflow-wrap:anywhere]">{text}</p>
     </div>
   );

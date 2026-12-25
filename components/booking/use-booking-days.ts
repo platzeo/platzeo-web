@@ -6,7 +6,8 @@
  * after the last change, so tapping "+" three times asks once.
  */
 import { useEffect, useState } from "react";
-import { api, ApiError, type BookingDaysFilter } from "@/lib/api";
+import { bookingApi, type BookingDaysFilter } from "@/lib/api-booking";
+import { ApiError } from "@/lib/api-request";
 import { getBookingStrings, translateBookingError, type BookingLang } from "@/lib/booking-i18n";
 import { addDaysStr, isDateStr, todayStr } from "@/lib/dates";
 
@@ -50,7 +51,7 @@ export function useBookingDays({
     let cancelled = false;
     const filter: BookingDaysFilter = { token, group: group ? "1" : undefined };
     const id = window.setTimeout(() => {
-      api.booking
+      bookingApi
         .getAvailability(slug, year, month + 1, partySize, filter)
         .then((data) => {
           if (cancelled) return;
@@ -75,7 +76,7 @@ export function useBookingDays({
     let cancelled = false;
     const filter: BookingDaysFilter = { token, group: group ? "1" : undefined };
     const id = window.setTimeout(() => {
-      api.booking
+      bookingApi
         .getSlots(slug, date, partySize, filter)
         .then((data) => !cancelled && setTimes({ key, list: data.slots ?? [] }))
         .catch(() => !cancelled && setTimes({ key, list: [] }));

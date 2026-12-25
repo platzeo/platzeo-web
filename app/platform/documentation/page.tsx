@@ -274,10 +274,10 @@ export default function PlatformDocumentationPage() {
                 </button>
                 <DocIcon
                   name={cat.icon}
-                  className="w-4 h-4 text-[var(--color-primary)]"
+                  className="max-sm:hidden w-4 h-4 text-[var(--color-primary)]"
                 />
                 <div className="flex-1 min-w-0">
-                  <h2 className="font-display text-sm font-semibold text-[var(--color-on-surface)] truncate">
+                  <h2 className="font-display text-sm font-semibold text-[var(--color-on-surface)] sm:truncate break-words">
                     {cat.title}
                     {!cat.published && (
                       <span className="ml-2 text-xs font-normal text-[var(--color-on-surface-variant)]">
@@ -286,7 +286,7 @@ export default function PlatformDocumentationPage() {
                     )}
                   </h2>
                   <p className="text-xs text-[var(--color-on-surface-variant)] truncate">
-                    /{cat.slug} · {cat.articles.length} Artikel
+                    {cat.articles.length} Artikel<span className="max-sm:hidden">, /{cat.slug}</span>
                   </p>
                 </div>
                 <div className="flex items-center gap-1">
@@ -294,7 +294,7 @@ export default function PlatformDocumentationPage() {
                     href={`/platform/documentation/new?categoryId=${cat.id}`}
                     className="h-8 pointer-coarse:h-11 px-3 inline-flex items-center gap-1.5 text-xs rounded-md text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-low)] hover:text-[var(--color-on-surface)]"
                   >
-                    <FilePlus className="w-3.5 h-3.5" /> Artikel
+                    <FilePlus className="w-3.5 h-3.5" /> <span className="max-sm:sr-only">Artikel</span>
                   </Link>
                   <button
                     onClick={() => setEditingCat(cat)}
@@ -339,7 +339,7 @@ export default function PlatformDocumentationPage() {
                         <div className="flex-1 min-w-0">
                           <Link
                             href={`/platform/documentation/${a.id}`}
-                            className="text-sm text-[var(--color-on-surface)] hover:text-[var(--color-primary)] truncate block pointer-coarse:py-3"
+                            className="text-sm text-[var(--color-on-surface)] hover:text-[var(--color-primary)] sm:truncate block break-words pointer-coarse:py-2"
                           >
                             {a.title}
                             {!a.published && (
@@ -348,7 +348,7 @@ export default function PlatformDocumentationPage() {
                               </span>
                             )}
                           </Link>
-                          <p className="text-xs text-[var(--color-on-surface-variant)] truncate">
+                          <p className="text-xs text-[var(--color-on-surface-variant)] truncate max-sm:hidden">
                             /dokumentation/{a.slug}
                           </p>
                         </div>

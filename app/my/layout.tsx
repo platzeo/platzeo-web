@@ -41,7 +41,7 @@ export default async function MyLayout({
       <header className="sticky top-0 z-10 bg-[var(--color-surface-container-lowest)]">
         {/* Tighter below 640 px: logo, "Anmelden" and "Registrieren" have to
             fit a 320 px screen side by side. */}
-        <div className="max-w-3xl mx-auto px-3 sm:px-4 h-14 flex items-center justify-between gap-2 sm:gap-4">
+        <div className="max-w-3xl mx-auto px-4 h-14 flex items-center justify-between gap-2 sm:gap-4">
           <Link href="/my" className="shrink-0 inline-flex items-center pointer-coarse:min-h-11">
             <PlatzeoLogo className="h-6 sm:h-7 w-auto" />
           </Link>

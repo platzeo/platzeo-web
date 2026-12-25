@@ -390,8 +390,8 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
 
   const isToday = range === "day" && fromStr === todayStr;
   const summary =
-    (isToday ? "Heute · " : "") +
-    `${rangeRes.length} Reservierungen · ${utilization}% ausgelastet`;
+    (isToday ? "Heute " : "") +
+    `${rangeRes.length} Reservierungen, ${utilization} % ausgelastet`;
 
   // What is closed or open at other times in the shown range, as the other
   // views say it. One day:
@@ -491,12 +491,7 @@ export function OccupancyCalendar({ date, onDateChange }: OccupancyCalendarProps
             {/* Header */}
             <div className="flex items-start justify-between gap-4 mb-4 flex-wrap">
               <div>
-                <h3 className="font-display text-lg font-semibold text-[var(--color-on-surface)]">
-                  Belegungsübersicht
-                </h3>
-                <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">
-                  {summary}
-                </p>
+                <h3 className="text-sm font-medium text-[var(--color-on-surface)]">{summary}</h3>
                 {closedNotes.map((note) => (
                   <p key={note} className="text-xs italic text-[var(--color-on-surface-variant)] mt-0.5 break-words">
                     {note}

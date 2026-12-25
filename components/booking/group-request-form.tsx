@@ -44,7 +44,7 @@ export function GroupRequestForm({
     const email = contact.email.trim();
     return (
       <div className="space-y-6 py-4">
-        <div role="status">
+        <div>
           <FormIntro title={g.groupDoneTitle} text={sent === "verify" ? g.groupVerify(email) : g.groupDone(email)} />
         </div>
         <Button size="lg" className="w-full" onClick={onBack}>{g.done}</Button>
@@ -70,7 +70,7 @@ export function GroupRequestForm({
         onDone={(answer) => setSent(answer.verificationRequired ? "verify" : "sent")}
       >
         <div>
-          <p id={`${uid}-persons`} className={label}>{t.persons}</p>
+          <p id={`${uid}-persons`} className={label}>{t.summaryPersons}</p>
           <PartySizePicker
             labelledBy={`${uid}-persons`}
             variant="stepper"

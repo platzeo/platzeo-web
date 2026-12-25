@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { ChevronDown, Globe, LayoutGrid, Link2, Map, Plus, Settings } from "lucide-react";
 import { AdminHeader, QuickAddButton, QuickWalkInButton } from "@/components/admin/header";
@@ -9,17 +10,19 @@ import { useAccess } from "@/components/access-provider";
 import { adminErrorMessage } from "@/lib/admin-errors";
 import { todayStr } from "@/lib/dates";
 import { overtimeMinutes, seatedNow, seatedSinceLabel } from "@/lib/seated-now";
-import { reservationTableIds } from "@/lib/table-state";
+import { reservationTableIds } from "@/lib/table-ids";
 import { tableFreedNotice } from "@/lib/table-freed-notice";
 import { guestName, personsLabel } from "@/components/admin/reservation-format";
 import { FloorPlanView } from "@/components/admin/floor-plan";
 import { TableInfoPanel } from "@/components/admin/table-info-panel";
-import { TableModal } from "@/components/admin/table-modal";
 import { ResourceInfoPanel } from "@/components/admin/resource-info-panel";
 import { useAdminStore } from "@/lib/store";
 import { useRealtimeStatus } from "@/lib/realtime-client";
 import type { Table, TableStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
+
+// Loaded when a table is added: the form brings the checks of the whole admin.
+const TableModal = dynamic(() => import("@/components/admin/table-modal").then((m) => m.TableModal), { ssr: false });
 
 const STATUS_COLOR_VARS: Record<TableStatus, string> = {
   free: "var(--color-status-confirmed)",
@@ -269,6 +272,7 @@ export default function TablesPage() {
       <AdminHeader
         title="Tische"
         // Tables that did not load are not "0 Tische".
+        shortSubtitle={error ? undefined : `${tables.length} ${tables.length === 1 ? "Tisch" : "Tische"}`}
         subtitle={error ? undefined : `${tables.length} ${tables.length === 1 ? "Tisch" : "Tische"}${areas.length === 0 ? "" : ` in ${areas.length} ${areas.length === 1 ? "Bereich" : "Bereichen"}`}`}
         // Walk-in and reservation stay beside the title; on a phone the
         // view switch and "Verwalten" go into one menu, so the header keeps
@@ -574,12 +578,8 @@ export default function TablesPage() {
       </main>
       )}
 
-      {canAddTable && (
-        <TableModal
-          open={modal.type === "table-form"}
-          onClose={closeModal}
-          table={modal.type === "table-form" ? modal.table : undefined}
-        />
+      {canAddTable && modal.type === "table-form" && (
+        <TableModal open onClose={closeModal} table={modal.table} />
       )}
 
       <TableInfoPanel table={infoTable} onClose={() => setInfoTable(null)} />

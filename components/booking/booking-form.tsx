@@ -5,8 +5,9 @@ import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { api, ApiError } from "@/lib/api";
-import { bookingReservationSchema } from "@/lib/validations";
+import { bookingApi } from "@/lib/api-booking";
+import { ApiError } from "@/lib/api-request";
+import { isEmail } from "@/lib/guest-email";
 import {
   getBookingStrings,
   formatBookingDate,
@@ -29,6 +30,7 @@ import { historyDepth, useHistoryDepth } from "@/components/booking/history-dept
 import { PrivacyNote } from "@/components/booking/privacy-note";
 import { CalendarLinks } from "@/components/booking/calendar-links";
 import { DetailRow } from "@/components/booking/detail-row";
+import { focusFirstProblem, useStepFocus } from "@/components/booking/use-step-focus";
 import { GroupRequestForm } from "@/components/booking/group-request-form";
 import { guestTexts } from "@/components/booking/guest-texts";
 import {
@@ -584,7 +586,7 @@ export function BookingForm({
     if (field === "lastName") return v ? null : t.requiredLastName;
     if (field === "email") {
       if (!v) return t.requiredEmail;
-      return bookingReservationSchema.shape.email.safeParse(v).success ? null : t.invalidEmail;
+      return isEmail(v) ? null : t.invalidEmail;
     }
     return null;
   }
@@ -614,8 +616,14 @@ export function BookingForm({
       }
     }
     setErrors(filtered);
-    return Object.keys(filtered).length === 0;
+    const valid = Object.keys(filtered).length === 0;
+    if (!valid) focusFirstProblem(formRef.current);
+    return valid;
   }
+
+  // The keyboard and the screen reader follow from step to step.
+  const formRef = useRef<HTMLFormElement>(null);
+  const stepFocus = useStepFocus<HTMLElement>(done ? "done" : aside ?? step);
 
   // Fire a single `view` event when the form first mounts.
   useEffect(() => {
@@ -652,7 +660,7 @@ export function BookingForm({
       setAvailabilityLoading(true);
       setAvailabilityError(null);
       try {
-        const data = await api.booking.getAvailability(
+        const data = await bookingApi.getAvailability(
           slug,
           calMonth.year,
           calMonth.month + 1,
@@ -730,7 +738,7 @@ export function BookingForm({
       setSlots([]);
       setFullTime("");
       try {
-        const data = await api.booking.getSlots(slug, booking.date, fetchPartySize, { areaId });
+        const data = await bookingApi.getSlots(slug, booking.date, fetchPartySize, { areaId });
         if (!cancelled) {
           const list: Slot[] = data.slots || [];
           setSlots(list);
@@ -894,7 +902,7 @@ export function BookingForm({
       const customFieldAnswers = activeCustomFields
         .map((f) => ({ id: f.id, value: (customFieldValues[f.id] ?? "").trim() }))
         .filter((a) => a.value);
-      const result = await api.booking.reserve(slug, {
+      const result = await bookingApi.reserve(slug, {
         date: booking.date,
         time: booking.time,
         partySize: booking.partySize,
@@ -1015,8 +1023,8 @@ export function BookingForm({
       : null;
 
     return (
-      <div className="space-y-6" role="status">
-        <h2 className="font-display text-xl font-semibold text-[var(--color-on-surface)]">
+      <div className="space-y-6">
+        <h2 ref={stepFocus as React.Ref<HTMLHeadingElement>} tabIndex={-1} className="font-display text-xl font-semibold text-[var(--color-on-surface)] outline-none">
           {title}
         </h2>
         <p className="text-[var(--color-on-surface-variant)] text-sm">
@@ -1108,8 +1116,10 @@ export function BookingForm({
           return (
             <li
               key={s}
+              ref={step === s ? (stepFocus as React.Ref<HTMLLIElement>) : undefined}
+              tabIndex={step === s ? -1 : undefined}
               aria-current={step === s ? "step" : undefined}
-              className={step === s ? "font-medium text-[var(--color-primary-text)]" : "text-[var(--color-on-surface-variant)]"}
+              className={step === s ? "font-medium text-[var(--color-primary-text)] outline-none" : "text-[var(--color-on-surface-variant)]"}
             >
               {label}
               {isDone && <span className="sr-only"> {t.stepDone}</span>}
@@ -1127,7 +1137,7 @@ export function BookingForm({
           {/* Party size */}
           <div>
             <p id={`${uid}-party-label`} className="text-sm font-medium text-[var(--color-on-surface-variant)] mb-3">
-              {t.persons}
+              {t.summaryPersons}
             </p>
             <PartySizePicker
               labelledBy={`${uid}-party-label`}
@@ -1173,7 +1183,7 @@ export function BookingForm({
 
           {/* Calendar */}
           {availabilityLoading && availableDays.size === 0 ? (
-            <div className="flex items-center gap-2 py-4">
+            <div role="status" className="flex items-center gap-2 py-4">
               <Loader2 className="w-4 h-4 animate-spin text-[var(--color-outline)]" />
               <span className="text-sm text-[var(--color-on-surface-variant)]">{t.checkingAvailability}</span>
             </div>
@@ -1223,12 +1233,12 @@ export function BookingForm({
           {booking.date && (
             <div>
               {slotsLoading ? (
-                <div className="flex items-center gap-2 py-4">
+                <div role="status" className="flex items-center gap-2 py-4">
                   <Loader2 className="w-4 h-4 animate-spin text-[var(--color-outline)]" />
                   <span className="text-sm text-[var(--color-on-surface-variant)]">{t.checkingAvailability}</span>
                 </div>
               ) : slotsError ? (
-                <p className="text-sm text-[var(--color-error)] py-2">{slotsError}</p>
+                <p role="alert" className="text-sm text-[var(--color-error)] py-2">{slotsError}</p>
               ) : dayFull ? (
                 <div className="space-y-3" role="status">
                   <p className="text-sm text-[var(--color-on-surface)]">{g.dayFull}</p>
@@ -1242,7 +1252,7 @@ export function BookingForm({
                   </div>
                 </div>
               ) : slots.length === 0 ? (
-                <p className="text-sm text-[var(--color-on-surface-variant)]">
+                <p role="status" className="text-sm text-[var(--color-on-surface-variant)]">
                   {t.noTimes} {t.pickAnother}
                 </p>
               ) : (
@@ -1303,6 +1313,7 @@ export function BookingForm({
         // and password managers offer the guest's name, e-mail and number.
         // noValidate: the messages below are ours, in the page language.
         <form
+          ref={formRef}
           className="space-y-5"
           noValidate
           onSubmit={(e) => {
@@ -1420,6 +1431,8 @@ export function BookingForm({
                     id={inputId}
                     name={`custom-${field.id}`}
                     required={field.required}
+                    aria-invalid={errors[errKey] ? true : undefined}
+                    aria-describedby={errors[errKey] ? `${inputId}-error` : undefined}
                     value={val}
                     onChange={(e) => setVal(e.target.value)}
                     className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] bg-transparent"
@@ -1430,7 +1443,7 @@ export function BookingForm({
                     ))}
                   </select>
                   {errors[errKey] && (
-                    <p className="text-xs text-[var(--color-error)]">{errors[errKey]}</p>
+                    <p id={`${inputId}-error`} className="text-xs text-[var(--color-error)]">{errors[errKey]}</p>
                   )}
                 </div>
               );
@@ -1490,6 +1503,9 @@ export function BookingForm({
                 <label className="flex items-start gap-2 text-sm text-[var(--color-on-surface)] cursor-pointer">
                   <input
                     type="checkbox"
+                    required
+                    aria-invalid={errors.terms ? true : undefined}
+                    aria-describedby={errors.terms ? `${uid}-terms-error` : undefined}
                     checked={acceptedTerms}
                     onChange={(e) => {
                       setAcceptedTerms(e.target.checked);
@@ -1517,7 +1533,7 @@ export function BookingForm({
                 </label>
               )}
               {errors.terms && (
-                <p className="text-xs text-[var(--color-error)]">{errors.terms}</p>
+                <p id={`${uid}-terms-error`} className="text-xs text-[var(--color-error)]">{errors.terms}</p>
               )}
               {newsletterEnabled && (
                 <label className="flex items-start gap-2 text-sm text-[var(--color-on-surface)] cursor-pointer">
@@ -1547,7 +1563,6 @@ export function BookingForm({
             </Button>
             <Button
               type="submit"
-              disabled={!booking.firstName || !booking.lastName || !booking.email}
               className="flex-1 px-4 whitespace-nowrap"
               size="lg"
             >
@@ -1564,7 +1579,7 @@ export function BookingForm({
             rows={[
               { label: t.summaryDate, value: formatBookingDate(booking.date, lang) },
               { label: t.summaryTime, value: t.timesUhr ? `${booking.time} ${t.timesUhr}` : booking.time },
-              { label: t.summaryPersons, value: `${booking.partySize} ${booking.partySize === 1 ? t.person : t.persons}` },
+              { label: t.summaryPersons, value: String(booking.partySize) },
               { label: t.summaryName, value: `${booking.firstName} ${booking.lastName}` },
               { label: t.summaryEmail, value: booking.email },
               ...(booking.phone ? [{ label: t.summaryPhone, value: booking.phone }] : []),

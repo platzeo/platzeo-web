@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { Pencil } from "lucide-react";
 import { Drawer } from "@/components/ui/drawer";
 import {
@@ -44,6 +44,7 @@ import {
   reservationDifferences,
   tableNames,
 } from "@/components/admin/reservation-format";
+import { cn } from "@/lib/utils";
 
 /* ── Status action config ─────────────────────────────────────────── */
 type ActionDef = {
@@ -405,6 +406,7 @@ export function ReservationDetail() {
 
   const reservation = inStore ?? (fetched && fetched.id === reservationId ? fetched : null);
 
+  const formId = useId();
   const [mode, setMode] = useState<"view" | "edit">("view");
   const [form, setForm] = useState<EditForm | null>(null);
   /**
@@ -737,11 +739,98 @@ export function ReservationDetail() {
         ...(reservation.guestComingAt && reservation.status === "confirmed"
           ? [{ label: "Erinnerung", value: "Gast hat zugesagt" }]
           : []),
-        ...(email ? [{ label: "E-Mail", value: email }] : []),
         ...(reservation.occasion ? [{ label: "Anlass", value: reservation.occasion }] : []),
         ...(series && series.id === seriesId ? [{ label: "Wiederholt sich", value: repeatLabel(series) }] : []),
       ]
     : [];
+
+  // At the lower edge of the drawer: what the host opened it for.
+  const steps = [...forward, ...backward];
+  const footer = !reservation ? null : mode === "edit" ? (
+    <div className="space-y-3">
+      <ErrorLine className="whitespace-pre-line">{error}</ErrorLine>
+      <div className="flex gap-2">
+        <Button
+          type="button"
+          variant="secondary"
+          className="flex-1 h-12"
+          disabled={busy}
+          onClick={() => {
+            setMode("view");
+            setForm(null);
+            setError(null);
+          }}
+        >
+          Abbrechen
+        </Button>
+        <Button type="submit" form={formId} className="flex-1 h-12" disabled={busy || !dirty}>
+          {busy ? "Speichert…" : "Speichern"}
+        </Button>
+      </div>
+    </div>
+  ) : confirming ? (
+    <div role="alertdialog" aria-label={confirming.label} className="space-y-3">
+      <ErrorLine className="whitespace-pre-line">{error}</ErrorLine>
+      <p className="text-sm font-medium text-[var(--color-on-surface)]">{confirming.confirm?.question}</p>
+      {confirming.money && (
+        <label className="flex items-start gap-3 min-h-11 py-2 text-sm text-[var(--color-on-surface)] cursor-pointer">
+          <input
+            type="checkbox"
+            className="mt-0.5 h-5 w-5 flex-shrink-0 accent-[var(--color-primary)]"
+            checked={moneyYes}
+            disabled={busy}
+            onChange={(e) => setMoneyYes(e.target.checked)}
+          />
+          {confirming.money.label}
+        </label>
+      )}
+      <div className="flex flex-col gap-2">
+        {confirming.confirm?.offerTable && editable && (
+          <Button variant="primary" className="w-full h-12" disabled={busy} onClick={startEdit}>
+            Tisch wählen
+          </Button>
+        )}
+        <Button
+          variant={confirming.confirm?.yesVariant ?? "destructive"}
+          className="w-full h-12"
+          disabled={busy}
+          onClick={() => changeStatus(confirming)}
+        >
+          {busy
+            ? "Einen Moment…"
+            : seriesId && confirming.target === "cancelled"
+              ? "Nur diesen stornieren"
+              : confirming.confirm?.yes}
+        </Button>
+        {seriesId && confirming.target === "cancelled" && reservation.status !== "cancelled" && (
+          <Button variant="destructive" className="w-full h-12" disabled={busy} onClick={() => changeStatus(confirming, true)}>
+            Diesen und alle folgenden stornieren
+          </Button>
+        )}
+        <Button variant="secondary" className="w-full h-12" disabled={busy} onClick={() => setConfirming(null)}>
+          Zurück
+        </Button>
+      </div>
+    </div>
+  ) : steps.length > 0 || error ? (
+    <div className="space-y-2">
+      <ErrorLine className="whitespace-pre-line">{error}</ErrorLine>
+      <div className="grid grid-cols-2 gap-2">
+        {steps.map((action) => (
+          <Button
+            key={action.target}
+            variant={action.variant === "tertiary" && steps.length === 1 ? "secondary" : action.variant}
+            // The step that comes next has the whole width, the others share a row.
+            className={cn("h-12 px-2", (action.variant === "primary" || steps.length < 3) && "col-span-2")}
+            disabled={busy}
+            onClick={() => choose(action)}
+          >
+            {action.label}
+          </Button>
+        ))}
+      </div>
+    </div>
+  ) : null;
 
   return (
     <Drawer
@@ -750,6 +839,7 @@ export function ReservationDetail() {
       title={reservation ? guestName(reservation) : "Reservierung"}
       width="max-w-sm"
       dirty={dirty}
+      footer={footer}
     >
       {reservation ? (
         <div className="space-y-6">
@@ -757,8 +847,14 @@ export function ReservationDetail() {
           <div className="flex items-center gap-3 flex-wrap">
             <StatusLabel status={reservation.status} label={specialStatusLabel(reservation)} />
             <span className="text-sm text-[var(--color-on-surface-variant)]">
-              über {SOURCE_LABELS[reservation.source] ?? reservation.source}
+              {SOURCE_LABELS[reservation.source] ?? reservation.source}
             </span>
+            {editable && mode === "view" && (
+              <Button variant="secondary" className="ml-auto h-11 px-4" onClick={startEdit} disabled={busy}>
+                <Pencil className="w-4 h-4" />
+                {canEdit ? "Bearbeiten" : "Tisch ändern"}
+              </Button>
+            )}
           </div>
 
           {mode === "view" ? (
@@ -769,7 +865,7 @@ export function ReservationDetail() {
                 rows={[
                   { label: "Datum", value: germanDate(reservation.date) },
                   { label: "Zeit", value: `${reservation.time} Uhr` },
-                  { label: "Personen", value: personsLabel(reservation.partySize) },
+                  { label: "Personen", value: String(reservation.partySize) },
                   { label: "Tisch", value: tableLabel || "Noch kein Tisch" },
                   ...(reservation.table?.area ? [{ label: "Bereich", value: reservation.table.area }] : []),
                   ...(reservation.guest.phone ? [{ label: "Telefon", value: reservation.guest.phone }] : []),
@@ -777,6 +873,7 @@ export function ReservationDetail() {
                   ...(reservation.phone && phoneKey(reservation.phone) !== phoneKey(reservation.guest.phone)
                     ? [{ label: "Telefon der Reservierung", value: reservation.phone }]
                     : []),
+                  ...(email ? [{ label: "E-Mail", value: email }] : []),
                 ]}
               />
 
@@ -855,8 +952,8 @@ export function ReservationDetail() {
 
               {/* Notes */}
               {reservation.notes && (
-                <div className="bg-[var(--color-surface-container-low)] rounded-lg p-4">
-                  <p className="text-xs font-semibold text-[var(--color-on-surface-variant)] mb-2">
+                <div className="pt-4 border-t border-[var(--color-surface-container)]">
+                  <p className="text-xs font-semibold text-[var(--color-on-surface-variant)] mb-1.5">
                     Notizen
                   </p>
                   <p className="text-sm text-[var(--color-on-surface)] leading-relaxed whitespace-pre-line break-words">
@@ -865,103 +962,11 @@ export function ReservationDetail() {
                 </div>
               )}
 
-              <ErrorLine className="whitespace-pre-line">{error}</ErrorLine>
-
-              {editable && (
-                <Button variant="secondary" className="w-full h-11" onClick={startEdit} disabled={busy}>
-                  <Pencil className="w-4 h-4" />
-                  {canEdit ? "Bearbeiten" : "Tisch ändern"}
-                </Button>
-              )}
-
-              {/* Status actions */}
-              {(forward.length > 0 || backward.length > 0) && (
-                <div className="space-y-2 pt-4 border-t border-[var(--color-surface-container)]">
-                  {confirming ? (
-                    <div role="alertdialog" aria-label={confirming.label} className="space-y-3">
-                      <p className="text-sm font-medium text-[var(--color-on-surface)]">
-                        {confirming.confirm?.question}
-                      </p>
-                      {confirming.money && (
-                        <label className="flex items-start gap-3 min-h-11 py-2 text-sm text-[var(--color-on-surface)] cursor-pointer">
-                          <input
-                            type="checkbox"
-                            className="mt-0.5 h-5 w-5 flex-shrink-0 accent-[var(--color-primary)]"
-                            checked={moneyYes}
-                            disabled={busy}
-                            onChange={(e) => setMoneyYes(e.target.checked)}
-                          />
-                          {confirming.money.label}
-                        </label>
-                      )}
-                      {confirming.confirm?.offerTable && editable && (
-                        <Button variant="primary" className="w-full h-11" disabled={busy} onClick={startEdit}>
-                          Tisch wählen
-                        </Button>
-                      )}
-                      <Button
-                        variant={confirming.confirm?.yesVariant ?? "destructive"}
-                        className="w-full h-11"
-                        disabled={busy}
-                        onClick={() => changeStatus(confirming)}
-                      >
-                        {busy
-                          ? "Einen Moment…"
-                          : seriesId && confirming.target === "cancelled"
-                            ? "Nur diesen stornieren"
-                            : confirming.confirm?.yes}
-                      </Button>
-                      {seriesId && confirming.target === "cancelled" && reservation.status !== "cancelled" && (
-                        <Button
-                          variant="destructive"
-                          className="w-full h-11"
-                          disabled={busy}
-                          onClick={() => changeStatus(confirming, true)}
-                        >
-                          Diesen und alle folgenden stornieren
-                        </Button>
-                      )}
-                      <Button
-                        variant="secondary"
-                        className="w-full h-11"
-                        disabled={busy}
-                        onClick={() => setConfirming(null)}
-                      >
-                        Abbrechen
-                      </Button>
-                    </div>
-                  ) : (
-                    <>
-                      {forward.map((action) => (
-                        <Button
-                          key={action.target}
-                          variant={action.variant}
-                          className="w-full h-11"
-                          disabled={busy}
-                          onClick={() => choose(action)}
-                        >
-                          {action.label}
-                        </Button>
-                      ))}
-                      {backward.map((action) => (
-                        <Button
-                          key={action.target}
-                          variant={action.variant}
-                          className="w-full h-11"
-                          disabled={busy}
-                          onClick={() => choose(action)}
-                        >
-                          {action.label}
-                        </Button>
-                      ))}
-                    </>
-                  )}
-                </div>
-              )}
             </>
           ) : (
             form && (
               <form
+                id={formId}
                 className="space-y-5"
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -1137,27 +1142,6 @@ export function ReservationDetail() {
                     ))}
                   </fieldset>
                 )}
-
-                <ErrorLine className="whitespace-pre-line">{error}</ErrorLine>
-
-                <div className="flex gap-3 pt-2">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    className="flex-1 h-11"
-                    disabled={busy}
-                    onClick={() => {
-                      setMode("view");
-                      setForm(null);
-                      setError(null);
-                    }}
-                  >
-                    Abbrechen
-                  </Button>
-                  <Button type="submit" className="flex-1 h-11" disabled={busy || !dirty}>
-                    {busy ? "Speichert…" : "Speichern"}
-                  </Button>
-                </div>
               </form>
             )
           )}

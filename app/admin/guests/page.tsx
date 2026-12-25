@@ -7,7 +7,6 @@ import {
   ChevronUp,
   ChevronDown,
   Save,
-  AlertTriangle,
   Sparkles,
   Star,
   Mail,
@@ -786,26 +785,24 @@ export default function GuestsPage() {
                               {name}
                             </span>
                             {guest.vip && <Star className="w-3.5 h-3.5 text-[var(--color-primary)] flex-shrink-0" aria-label="VIP" />}
-                            {guest.loyaltyCard && (
-                              <Sparkles
-                                className="@3xl:hidden w-3.5 h-3.5 text-[var(--color-primary)] flex-shrink-0"
-                                aria-label="Treuekarte"
-                              />
-                            )}
-                            {guest.noShowCount > 0 && (
-                              <AlertTriangle
-                                className="@3xl:hidden w-3.5 h-3.5 text-[var(--color-error)] flex-shrink-0"
-                                aria-label={`${guest.noShowCount} No-Shows`}
-                              />
-                            )}
                           </span>
                           {/* Contact below the name while there are no columns for it */}
-                          <span className="@3xl:hidden flex gap-1.5 min-w-0 text-xs text-[var(--color-on-surface-variant)]">
+                          <span className="@3xl:hidden flex gap-3 min-w-0 text-xs text-[var(--color-on-surface-variant)]">
                             <span className="truncate min-w-0">{email || guest.phone || "Keine Kontaktdaten"}</span>
                             {email && guest.phone ? (
-                              <span className="hidden @md:inline flex-shrink-0 whitespace-nowrap">· {guest.phone}</span>
+                              <span className="hidden @md:inline flex-shrink-0 whitespace-nowrap">{guest.phone}</span>
                             ) : null}
                           </span>
+                          {(guest.loyaltyCard || guest.noShowCount > 0) && (
+                            <span className="@3xl:hidden flex gap-x-3 text-xs text-[var(--color-on-surface-variant)]">
+                              {guest.noShowCount > 0 && (
+                                <span className="font-medium text-[var(--color-error)]">
+                                  {guest.noShowCount} {guest.noShowCount === 1 ? "No-Show" : "No-Shows"}
+                                </span>
+                              )}
+                              {guest.loyaltyCard && <span>Treuekarte</span>}
+                            </span>
+                          )}
                         </span>
                       </span>
 
@@ -892,7 +889,7 @@ export default function GuestsPage() {
       <Drawer
         open={!!selectedId}
         onClose={() => setSelectedId(null)}
-        title="Gast-Details"
+        title={detail ? fullName(detail) : "Gast"}
         width="max-w-md"
         dirty={editDirty}
       >

@@ -77,60 +77,68 @@ function TableEditor() {
       <AdminHeader
         title="Tische & Raumplan"
         // Tables that did not load are not "0 Tische".
+        // On a phone the rest goes into one menu, so the header keeps one row.
         action={
-          // On a phone the two view buttons show their icon only: with their
-          // words the row was wider than the screen and "+ Tisch" was cut off.
-          <div className="flex items-center gap-2 flex-shrink-0">
-            <div className="flex items-center rounded-lg bg-[var(--color-surface-container)] p-0.5">
-              <button
-                onClick={() => setViewMode("floorplan")}
-                aria-label="Raumplan"
-                aria-pressed={viewMode === "floorplan"}
-                className={cn(
-                  "flex items-center justify-center gap-1.5 px-3 h-9 sm:pointer-fine:h-7 pointer-coarse:h-11 pointer-coarse:min-w-11 rounded-md text-xs font-medium transition-colors",
-                  viewMode === "floorplan"
-                    ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)]"
-                    : "text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]"
-                )}
-              >
-                <Map className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
-                <span className="hidden sm:inline">Raumplan</span>
-              </button>
-              <button
-                onClick={() => setViewMode("list")}
-                aria-label="Liste"
-                aria-pressed={viewMode === "list"}
-                className={cn(
-                  "flex items-center justify-center gap-1.5 px-3 h-9 sm:pointer-fine:h-7 pointer-coarse:h-11 pointer-coarse:min-w-11 rounded-md text-xs font-medium transition-colors",
-                  viewMode === "list"
-                    ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)]"
-                    : "text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]"
-                )}
-              >
-                <LayoutGrid className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
-                <span className="hidden sm:inline">Liste</span>
-              </button>
-            </div>
-            {canManage && (
-              <Button
-                size="sm"
-                variant="secondary"
-                aria-label="Mehrere Tische anlegen"
-                className="h-9 sm:pointer-fine:h-8 pointer-coarse:h-11 pointer-coarse:min-w-11 whitespace-nowrap"
-                onClick={() => setSeveral(true)}
-              >
-                <CopyPlus className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Mehrere</span>
-              </Button>
-            )}
-            {canManage && (
-              <Button size="sm" variant="primary" className="h-9 sm:pointer-fine:h-8 pointer-coarse:h-11 whitespace-nowrap" onClick={() => openTableForm()}>
-                <Plus className="w-3.5 h-3.5" />
-                Tisch
-              </Button>
-            )}
-          </div>
+          canManage && (
+            <Button size="sm" variant="primary" className="h-9 sm:pointer-fine:h-8 pointer-coarse:h-11 whitespace-nowrap" onClick={() => openTableForm()}>
+              <Plus className="w-3.5 h-3.5" />
+              Tisch
+            </Button>
+          )
         }
+        more={{
+          inline: (
+            <>
+              <div className="flex items-center rounded-lg bg-[var(--color-surface-container)] p-0.5">
+                <button
+                  onClick={() => setViewMode("floorplan")}
+                  aria-label="Raumplan"
+                  aria-pressed={viewMode === "floorplan"}
+                  className={cn(
+                    "flex items-center justify-center gap-1.5 px-3 h-9 pointer-fine:h-7 pointer-coarse:h-11 rounded-md text-xs font-medium transition-colors",
+                    viewMode === "floorplan"
+                      ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)]"
+                      : "text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]"
+                  )}
+                >
+                  <Map className="w-3.5 h-3.5" />
+                  <span>Raumplan</span>
+                </button>
+                <button
+                  onClick={() => setViewMode("list")}
+                  aria-label="Liste"
+                  aria-pressed={viewMode === "list"}
+                  className={cn(
+                    "flex items-center justify-center gap-1.5 px-3 h-9 pointer-fine:h-7 pointer-coarse:h-11 rounded-md text-xs font-medium transition-colors",
+                    viewMode === "list"
+                      ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)]"
+                      : "text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]"
+                  )}
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" />
+                  <span>Liste</span>
+                </button>
+              </div>
+              {canManage && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  aria-label="Mehrere Tische anlegen"
+                  className="h-9 pointer-fine:h-8 pointer-coarse:h-11 whitespace-nowrap"
+                  onClick={() => setSeveral(true)}
+                >
+                  <CopyPlus className="w-3.5 h-3.5" />
+                  <span>Mehrere</span>
+                </Button>
+              )}
+            </>
+          ),
+          items: [
+            { key: "floorplan", label: "Raumplan", checked: viewMode === "floorplan", onSelect: () => setViewMode("floorplan") },
+            { key: "list", label: "Liste", checked: viewMode === "list", onSelect: () => setViewMode("list") },
+            ...(canManage ? [{ key: "several", label: "Mehrere Tische anlegen", icon: CopyPlus, onSelect: () => setSeveral(true) }] : []),
+          ],
+        }}
       />
 
       <div className="px-4 sm:px-8 pt-3 flex flex-wrap items-center gap-x-4 gap-y-1">

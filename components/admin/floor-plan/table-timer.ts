@@ -1,6 +1,6 @@
 import type { Reservation, Table } from "@/lib/types";
 import { dateStrInTz, minuteOfDayInTz } from "@/lib/dates";
-import { reservationTableIds } from "@/lib/table-state";
+import { reservationTableIds } from "@/lib/table-ids";
 import { minutesSince, seatedMoment } from "@/lib/seated-now";
 
 // ── Live floor-plan countdown ─────────────────────────────────────────

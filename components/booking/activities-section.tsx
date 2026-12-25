@@ -25,7 +25,7 @@ import { DEFAULT_TIMEZONE, addDaysStr, todayStr, zonedDateTime } from "@/lib/dat
 import { offeredDurations } from "@/lib/resource-slots";
 import { browserKey, forgetBrowserKey } from "@/components/booking/payment/browser-key";
 import { TicketCheckout } from "@/components/booking/payment/ticket-checkout";
-import { api } from "@/lib/api";
+import { bookingApi } from "@/lib/api-booking";
 import { translateBookingError } from "@/lib/booking-i18n";
 import type { PaymentView } from "@/lib/payments/booking";
 import { checkoutTexts } from "@/lib/tickets/terms";
@@ -364,7 +364,7 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, rest
   const paymentOver = useRef(false);
   /** Closed before it was paid: the time is free again at once. */
   function letGo() {
-    if (payment && !paymentOver.current && !embedded) void api.booking.leavePayment(slug, payment.token).catch(() => {});
+    if (payment && !paymentOver.current && !embedded) void bookingApi.leavePayment(slug, payment.token).catch(() => {});
     setPayment(null);
   }
   const paysNow = !!selected?.paidOnline && selected.confirmationMode === "instant";

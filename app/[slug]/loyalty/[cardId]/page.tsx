@@ -152,7 +152,7 @@ export default async function LoyaltyCardPage({ params }: Props) {
         {usable && qrDataUrl ? (
           <div className="mt-8">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={qrDataUrl} alt={t.qrAlt} width={208} height={208} className="w-52 h-52 rounded-md bg-white" />
+            <img src={qrDataUrl} alt={t.qrAlt} width={208} height={208} className="-ml-3 w-52 h-52 rounded-md bg-white" />
             <p className="text-sm text-[var(--color-on-surface-variant)] mt-3">{t.qrHint}</p>
           </div>
         ) : (

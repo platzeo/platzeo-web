@@ -13,6 +13,7 @@ import { Loader2 } from "lucide-react";
 import { Button, buttonClass } from "@/components/ui/button";
 import { CalendarLinks } from "@/components/booking/calendar-links";
 import { DetailRow } from "@/components/booking/detail-row";
+import { useStepFocus } from "@/components/booking/use-step-focus";
 import { guestTexts } from "@/components/booking/guest-texts";
 import { PartySizePicker } from "@/components/booking/pickers";
 import { calendarLinks } from "@/lib/calendar-file";
@@ -216,6 +217,8 @@ const STRINGS = {
     otherRestaurant:
       "Dieser Link gehört nicht zu diesem Restaurant. Bitte öffnen Sie ihn genau so, wie er in Ihrer E-Mail steht.",
     invalidTitle: "Link ungültig",
+    failedTitle: "Das hat nicht geklappt",
+    retry: "Erneut versuchen",
     details: {
       reservation: "Reservierungsdetails",
       resource: "Buchungsdetails",
@@ -240,7 +243,7 @@ const STRINGS = {
     restaurant: "Restaurant",
     status: {
       confirmed: "Bestätigt",
-      pending: "Ausstehend",
+      pending: "Noch nicht bestätigt",
       seated: "Vor Ort",
       completed: "Abgeschlossen",
       cancelled: "Storniert",
@@ -261,7 +264,7 @@ const STRINGS = {
     } satisfies Record<ManageKind, string>,
     cancelConfirmBody:
       "Diese Aktion kann nicht rückgängig gemacht werden. Sie erhalten eine Bestätigung per E-Mail.",
-    keep: "Abbrechen",
+    keep: "Nicht stornieren",
     cancelYes: "Ja, stornieren",
     cancelling: "Wird storniert…",
     cancelledTitle: {
@@ -277,6 +280,8 @@ const STRINGS = {
     otherRestaurant:
       "This link does not belong to this restaurant. Please open it exactly as it appears in your e-mail.",
     invalidTitle: "Invalid link",
+    failedTitle: "That did not work",
+    retry: "Try again",
     details: {
       reservation: "Reservation details",
       resource: "Booking details",
@@ -301,7 +306,7 @@ const STRINGS = {
     restaurant: "Restaurant",
     status: {
       confirmed: "Confirmed",
-      pending: "Pending",
+      pending: "Not confirmed yet",
       seated: "Seated",
       completed: "Completed",
       cancelled: "Cancelled",
@@ -374,6 +379,8 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
   const [data, setData] = useState<ManageData | null>(null);
   const [loading, setLoading] = useState(!!token);
   const [error, setError] = useState<string | null>(token ? null : s.noToken);
+  /** The link may well be right: too many requests, or no connection. */
+  const [canRetry, setCanRetry] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
@@ -387,6 +394,10 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
   const [coming, setComing] = useState<number | null>(null);
   const [answering, setAnswering] = useState(false);
   const [version, setVersion] = useState(0);
+  // The button pressed is gone in the next state; the focus goes to its heading.
+  const focus = useStepFocus<HTMLHeadingElement>(
+    changing ? "change" : cancelled ? "cancelled" : showCancelConfirm ? "ask" : "details",
+  );
   const reload = useCallback(() => setVersion((v) => v + 1), []);
 
   useEffect(() => {
@@ -407,6 +418,7 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
         // found" here means the link was opened on another restaurant's
         // address (VG-13).
         const code = typeof err === "object" && err !== null ? (err as { code?: unknown }).code : undefined;
+        setCanRetry(code === undefined || code === "RATE_LIMITED" || code === "INTERNAL_ERROR");
         setError(code === "RESTAURANT_NOT_FOUND" ? s.otherRestaurant : translateBookingError(err, lang));
       })
       .finally(() => {
@@ -514,8 +526,13 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
   if (error && !data) {
     return (
       <div className="max-w-xl mx-auto px-4 sm:px-6 py-10">
-        <h2 className="font-display text-xl font-semibold text-[var(--color-on-surface)] mb-2">{s.invalidTitle}</h2>
+        <h2 className="font-display text-xl font-semibold text-[var(--color-on-surface)] mb-2">{canRetry ? s.failedTitle : s.invalidTitle}</h2>
         <p className="text-sm text-[var(--color-on-surface-variant)]">{error}</p>
+        {canRetry && (
+          <Button size="lg" className="mt-6 w-full" onClick={() => { setError(null); setLoading(true); reload(); }}>
+            {s.retry}
+          </Button>
+        )}
         {/* A dead link is not a dead end: the booking page is one tap away. */}
         <a
           href={bookingHref}
@@ -549,6 +566,7 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
     return (
       <div className="max-w-xl mx-auto px-4 sm:px-6 py-8">
         <ChangeForm
+          heading={focus}
           slug={slug}
           token={token}
           lang={lang}
@@ -601,7 +619,7 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
       )}
       {cancelled && (
         <div role="status">
-          <h3 className="font-semibold text-[var(--color-on-surface)] mb-1">{s.cancelledTitle[kind]}</h3>
+          <h3 ref={focus} tabIndex={-1} className="font-semibold text-[var(--color-on-surface)] mb-1 outline-none">{s.cancelledTitle[kind]}</h3>
           <p className="text-sm text-[var(--color-on-surface-variant)]">{s.cancelledBody}</p>
         </div>
       )}
@@ -609,7 +627,7 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
       {/* The reminder leads here. The page itself answers nothing: programs
           that check the links of a mail open it as well. */}
       {asksComing && (
-        <div className="space-y-5 min-h-[60svh]">
+        <div className="space-y-5 pb-4">
           <h2 className="font-display text-xl font-semibold text-[var(--color-on-surface)]">{g.comingQuestion}</h2>
           <p className="text-base text-[var(--color-on-surface)]">
             {formatDate(view.date, lang)}, {time}
@@ -638,7 +656,11 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
 
       <section>
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 mb-5">
-          <h2 className="font-display text-xl font-semibold text-[var(--color-on-surface)]">
+          <h2
+            ref={cancelled || showCancelConfirm ? undefined : focus}
+            tabIndex={-1}
+            className="font-display text-xl font-semibold text-[var(--color-on-surface)] outline-none"
+          >
             {s.details[kind]}
           </h2>
           {/* Plain text with a dot in the status colour, no pill (G-33). */}
@@ -665,7 +687,7 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
           <DetailRow label={t.summaryTime} value={time} />
           <DetailRow
             label={t.summaryPersons}
-            value={`${view.partySize} ${view.partySize === 1 ? t.person : t.persons}`}
+            value={String(view.partySize)}
           />
           {view.price && <DetailRow label={s.price} value={view.price} />}
           {ticket?.paid && <DetailRow label={s.paid} value={ticket.paid} />}
@@ -757,7 +779,7 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
           {canCancel && showCancelConfirm && (
             <div className="space-y-4">
               <div>
-                <h3 className="font-semibold text-[var(--color-on-surface)] mb-1">{s.cancelConfirmTitle[kind]}</h3>
+                <h3 ref={focus} tabIndex={-1} className="font-semibold text-[var(--color-on-surface)] mb-1 outline-none">{s.cancelConfirmTitle[kind]}</h3>
                 {money?.beforeCancel && (
                   <p className="text-sm text-[var(--color-on-surface)] mb-1">{money.beforeCancel}</p>
                 )}

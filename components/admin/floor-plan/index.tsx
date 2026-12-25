@@ -1280,7 +1280,8 @@ export function FloorPlanView({
 
           {/* Legend */}
           <div className="flex items-center gap-3 text-[11px] text-[var(--color-on-surface-variant)] flex-wrap">
-            {(Object.entries(STATUS_LABELS) as [keyof typeof STATUS_LABELS, string][]).map(
+            {/* The tables page has the same dots with their numbers above the plan. */}
+            {!readOnly && (Object.entries(STATUS_LABELS) as [keyof typeof STATUS_LABELS, string][]).map(
               ([s, label]) => (
                 <span key={s} className="flex items-center gap-1">
                   <span className={cn("w-2 h-2 rounded-full", STATUS_COLORS[s].dot)} />

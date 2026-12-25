@@ -44,7 +44,7 @@ const groups = [
       {
         title: "Visueller Editor",
         description:
-          "Logo, Farben, Hero-Bild und Texte passen Sie per Klick an, ganz ohne Code.",
+          "Logo, Farben, Titelbild und Texte passen Sie per Klick an, ganz ohne Code.",
       },
       {
         title: "Eigene Adresse",

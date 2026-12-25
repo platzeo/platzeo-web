@@ -34,7 +34,7 @@ const FIELD_BY_TYPE: Record<ImageType, "logoUrl" | "heroImageUrl" | "ogImageUrl"
 // How the audit log names the image: the words the booking-page editor uses.
 const IMAGE_LABEL: Record<ImageType, string> = {
   logo: "Logo",
-  hero: "Hero-Bild",
+  hero: "Titelbild",
   og: "Vorschaubild",
 };
 

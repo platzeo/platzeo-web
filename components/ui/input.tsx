@@ -1,5 +1,5 @@
 import { cn } from "@/lib/utils";
-import { type InputHTMLAttributes, forwardRef } from "react";
+import { type InputHTMLAttributes, forwardRef, useId } from "react";
 
 interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   label?: string;
@@ -7,8 +7,9 @@ interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
 }
 
 const Input = forwardRef<HTMLInputElement, InputProps>(
-  ({ className, label, error, id, ...props }, ref) => {
+  ({ className, label, error, id, "aria-describedby": describedBy, ...props }, ref) => {
     const inputId = id ?? label?.toLowerCase().replace(/\s+/g, "-");
+    const errorId = useId();
     return (
       <div className="flex flex-col gap-1">
         {label && (
@@ -22,15 +23,17 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
         <input
           id={inputId}
           ref={ref}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={[error && errorId, describedBy].filter(Boolean).join(" ") || undefined}
           className={cn(
             "input-underline w-full py-2 text-sm pointer-coarse:min-h-11 pointer-coarse:text-base text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent",
-            error && "border-b-[var(--color-error)] bg-[var(--color-error-container)]/20 px-2",
+            error && "border-b-[var(--color-error)]",
             className
           )}
           {...props}
         />
         {error && (
-          <p className="text-xs text-[var(--color-error)] mt-0.5">{error}</p>
+          <p id={errorId} className="text-xs text-[var(--color-error)] mt-0.5">{error}</p>
         )}
       </div>
     );
@@ -45,8 +48,9 @@ interface SelectProps extends React.SelectHTMLAttributes<HTMLSelectElement> {
 }
 
 const Select = forwardRef<HTMLSelectElement, SelectProps>(
-  ({ className, label, error, id, options, ...props }, ref) => {
+  ({ className, label, error, id, options, "aria-describedby": describedBy, ...props }, ref) => {
     const inputId = id ?? label?.toLowerCase().replace(/\s+/g, "-");
+    const errorId = useId();
     return (
       <div className="flex flex-col gap-1">
         {label && (
@@ -60,8 +64,10 @@ const Select = forwardRef<HTMLSelectElement, SelectProps>(
         <select
           id={inputId}
           ref={ref}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={[error && errorId, describedBy].filter(Boolean).join(" ") || undefined}
           className={cn(
-            "input-underline w-full py-2 text-sm pointer-coarse:min-h-11 pointer-coarse:text-base text-[var(--color-on-surface)] bg-transparent appearance-none cursor-pointer",
+            "input-underline w-full py-2 text-sm pointer-coarse:min-h-11 pointer-coarse:text-base text-[var(--color-on-surface)] bg-transparent cursor-pointer",
             className
           )}
           {...props}
@@ -73,7 +79,7 @@ const Select = forwardRef<HTMLSelectElement, SelectProps>(
           ))}
         </select>
         {error && (
-          <p className="text-xs text-[var(--color-error)] mt-0.5">{error}</p>
+          <p id={errorId} className="text-xs text-[var(--color-error)] mt-0.5">{error}</p>
         )}
       </div>
     );

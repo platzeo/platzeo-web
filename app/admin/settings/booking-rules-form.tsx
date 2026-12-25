@@ -54,15 +54,15 @@ type GuaranteeMode = "off" | "card" | "deposit";
 
 // The number fields, in the order of the form.
 const NUMBER_FIELDS: { key: BookingRuleKey; label: string }[] = [
-  { key: "minAdvanceHours", label: "Frühestmögliche Buchung (Std.)" },
-  { key: "maxAdvanceDays", label: "Max. Buchungsfenster (Tage)" },
-  { key: "slotIntervalMinutes", label: "Zeitslot-Intervall (Min.)" },
-  { key: "bufferMinutes", label: "Buffer zwischen Res. (Min.)" },
-  { key: "defaultTurnoverMinutes", label: "Standard Aufenthaltsdauer (Min.)" },
-  { key: "minPartySize", label: "Min. Personenanzahl (Online)" },
-  { key: "maxPartySize", label: "Max. Personenanzahl (Online)" },
+  { key: "minAdvanceHours", label: "Spätestens buchbar (Std. vorher)" },
+  { key: "maxAdvanceDays", label: "Im Voraus buchbar (Tage)" },
+  { key: "slotIntervalMinutes", label: "Abstand der Uhrzeiten (Min.)" },
+  { key: "bufferMinutes", label: "Pause danach am Tisch (Min.)" },
+  { key: "defaultTurnoverMinutes", label: "Aufenthaltsdauer (Min.)" },
+  { key: "minPartySize", label: "Online ab … Personen" },
+  { key: "maxPartySize", label: "Online bis … Personen" },
   { key: "tableWarningMinutes", label: "Tisch-Warnung (Min.)" },
-  { key: "guestChangeHours", label: "Gäste können ändern bis (Std. vorher)" },
+  { key: "guestChangeHours", label: "Änderbar bis (Std. vorher)" },
   { key: "waitlistOfferMinutes", label: "Zeit zum Annehmen (Min.)" },
   { key: "noShowWarnAfter", label: "Warnen ab … No-Shows" },
   { key: "autoNoShowMinutes", label: "Minuten nach der gebuchten Zeit" },
@@ -295,7 +295,7 @@ export function BookingRulesForm({
     // `@container`: the two-column rows follow the width of this column. On
     // a portrait tablet the window is 820 px wide but the column only 300.
     <section className="@container max-w-lg space-y-6">
-      <h3 className="font-display text-base font-semibold text-[var(--color-on-surface)] mb-4">
+      <h3 className="font-display text-base font-semibold text-[var(--color-on-surface)] max-md:sr-only mb-4">
         Buchungseinstellungen
       </h3>
       {!canEdit && <ReadOnlyNote what="die Buchungseinstellungen" />}
@@ -328,7 +328,7 @@ export function BookingRulesForm({
           </p>
           <p className="text-xs text-[var(--color-on-surface-variant)] mb-3">
             Größere Runden bleiben länger. Tragen Sie hier ein, für welche Personenzahl eine andere Dauer als die
-            Standard-Aufenthaltsdauer gilt. Davon hängt ab, wie lange ein Tisch belegt ist und welche Uhrzeit die letzte buchbare ist.
+            Aufenthaltsdauer oben gilt. Davon hängt ab, wie lange ein Tisch belegt ist und welche Uhrzeit die letzte buchbare ist.
           </p>
           <div className="space-y-2">
             {form.stays.map((row, index) => (

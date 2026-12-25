@@ -333,7 +333,7 @@ export function AccountSettings() {
             </div>
           )}
 
-          <div className="flex flex-wrap items-start justify-between gap-3 pt-2 border-t border-[var(--color-surface-container-low)]">
+          <div className="flex flex-col items-start gap-4">
             <div className="flex min-w-0 items-start gap-1.5">
               {access ? (
                 <AccountRole overview={access.overview} />
@@ -346,7 +346,7 @@ export function AccountSettings() {
                 </span>
               )}
             </div>
-            <div className="flex items-center gap-3 flex-wrap justify-end">
+            <div className="flex flex-row-reverse items-center gap-3 flex-wrap justify-end">
               {profileError && (
                 <span className="text-xs text-[var(--color-error)] flex items-center gap-1">
                   <X className="w-3 h-3" /> {profileError}
@@ -405,7 +405,7 @@ export function AccountSettings() {
             onChange={(e) => setPassword((p) => ({ ...p, confirm: e.target.value }))}
             autoComplete="new-password"
           />
-          <div className="flex items-center justify-end gap-3 flex-wrap pt-2 border-t border-[var(--color-surface-container-low)]">
+          <div className="flex flex-row-reverse items-center justify-end gap-3 flex-wrap">
             {passwordError && (
               <span className="text-xs text-[var(--color-error)] flex items-center gap-1">
                 <X className="w-3 h-3" /> {passwordError}

@@ -93,7 +93,7 @@ export function SignupForm({ lang }: { lang: GuestLang }) {
 
   return (
     <div className="max-w-sm mx-auto px-4 py-12">
-      <h1 className="text-2xl font-display font-semibold">{t.signupTitle}</h1>
+      <h1 className="text-2xl font-display font-semibold mb-6">{t.signupTitle}</h1>
 
       <form onSubmit={handleSubmit} className="space-y-5" noValidate>
         <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-4">

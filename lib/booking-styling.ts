@@ -275,6 +275,7 @@ export const LIGHT_SURFACE_VARS: Record<string, string> = {
   "--color-outline": "#646e75",
   "--color-outline-variant": "#bec8cf",
   "--color-error": "#ba1a1a",
+  "--color-on-error": "#ffffff",
   "--color-error-container": "#ffdad6",
   "--color-on-error-container": "#410002",
 };
@@ -297,6 +298,7 @@ export const DARK_SURFACE_VARS: Record<string, string> = {
   "--color-outline-variant": "#3f484f",
   // The light theme's error red has 2.9:1 on these surfaces.
   "--color-error": "#ffb4ab",
+  "--color-on-error": "#690005",
   "--color-error-container": "#93000a",
   "--color-on-error-container": "#ffdad6",
 };

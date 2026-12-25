@@ -27,6 +27,7 @@ import {
   guestEmail,
   guestName,
   tableNames,
+  tableWords,
 } from "@/components/admin/reservation-format";
 
 const ALL_STATUSES: ReservationStatus[] = [
@@ -258,7 +259,7 @@ export default function ReservationsPage() {
             // The shared header buttons: finger-sized on touch screens.
             <div className="flex items-center gap-2">
               <QuickWalkInButton />
-              <QuickAddButton label="Neue Reservierung" />
+              <QuickAddButton />
             </div>
           ) : undefined
         }
@@ -279,13 +280,32 @@ export default function ReservationsPage() {
         <main className="flex-1 min-h-0 min-w-0 px-4 sm:px-8 py-4 sm:py-6 flex flex-col gap-4 sm:gap-5 overflow-y-auto overscroll-contain @container">
           {/* Date label + loading */}
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 flex-shrink-0">
-            <h2 className="font-display text-sm font-semibold text-[var(--color-on-surface)]">
-              {searchingAllDays
-                ? "Suche in allen Tagen"
-                : allRequests
-                  ? "Offene Anfragen ab heute"
-                  : germanDate(selectedDate)}
+            <h2 className={cn("font-display text-sm font-semibold text-[var(--color-on-surface)]", acrossDays && "max-lg:basis-full")}>
+              {searchingAllDays ? (
+                "Suche in allen Tagen"
+              ) : allRequests ? (
+                "Offene Anfragen ab heute"
+              ) : (
+                // On a phone the field beside it says the day: the weekday is left.
+                <>
+                  {germanDate(selectedDate).slice(0, 3)}
+                  <span className="max-lg:sr-only">{germanDate(selectedDate).slice(3)}</span>
+                </>
+              )}
             </h2>
+            {/* The day on a phone and a tablet; from lg up the calendar at the side. */}
+            <div className="lg:hidden flex-1 min-w-40">
+              <label htmlFor="reservations-date" className="sr-only">
+                Datum
+              </label>
+              <input
+                id="reservations-date"
+                type="date"
+                value={selectedDate}
+                onChange={(e) => e.target.value && setSelectedDate(e.target.value)}
+                className="w-full min-h-11 rounded-md border border-[var(--color-surface-container-high)] bg-[var(--color-surface-container-lowest)] px-3 py-2 text-base text-[var(--color-on-surface)]"
+              />
+            </div>
             {busy && (
               <Loader2 className="w-4 h-4 animate-spin text-[var(--color-outline)]" aria-label="Lädt" />
             )}
@@ -300,20 +320,6 @@ export default function ReservationsPage() {
                 />
               )}
             </div>
-          </div>
-
-          {/* Mobile date picker */}
-          <div className="lg:hidden flex-shrink-0">
-            <label htmlFor="reservations-date" className="sr-only">
-              Datum
-            </label>
-            <input
-              id="reservations-date"
-              type="date"
-              value={selectedDate}
-              onChange={(e) => e.target.value && setSelectedDate(e.target.value)}
-              className="w-full min-h-11 rounded-md border border-[var(--color-surface-container-high)] bg-[var(--color-surface-container-lowest)] px-3 py-2 text-base text-[var(--color-on-surface)]"
-            />
           </div>
 
           {/* Filters */}
@@ -477,7 +483,7 @@ export default function ReservationsPage() {
                               <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5 break-words">
                                 {acrossDays && `${germanDate(r.date)}, `}
                                 {earlier && `Am Tisch, Reservierung ${earlier}, `}
-                                {r.partySize} Pers., {table || "kein Tisch"}
+                                {r.partySize} Pers., {table ? tableWords(table) : "kein Tisch"}
                                 {r.occasion ? `, ${r.occasion}` : ""}
                                 {`, ${SOURCE_LABELS[r.source] ?? r.source}`}
                               </p>

@@ -20,6 +20,7 @@ import {
   type LayoutOptions,
   type PlacedEntry,
 } from "@/lib/calendar-layout";
+import { tableWords } from "@/components/admin/reservation-format";
 import { AWAITS_PAYMENT_LABEL } from "@/lib/reservation-status";
 import type { Guest, ReservationStatus } from "@/lib/types";
 import { GuestSigns, guestSignsText, useNoShowWarnAfter } from "@/components/admin/guest-facts";
@@ -671,7 +672,7 @@ export function DayColumn({
         const inlineDetail = !dense && height < 40 && (width * p.span) / p.lanes >= 260;
         const persons = dense ? `${r.partySize}P` : `${r.partySize} ${r.partySize === 1 ? "Person" : "Personen"}`;
         const waits = r.waitingFor === "payment" ? AWAITS_PAYMENT_LABEL : "";
-        const detail = waits || `${persons}${tables ? ` · ${tables}` : ""}`;
+        const detail = waits || `${persons}${tables ? `, ${tableWords(tables)}` : ""}`;
         const describe = `${time} ${name}, ${r.partySize} ${r.partySize === 1 ? "Person" : "Personen"}${
           tables ? `, ${tables.includes("+") ? "Tische" : "Tisch"} ${tables}` : ", kein Tisch"
         }${[waits, guestSignsText(r.guest, warnAfter)].filter(Boolean).map((s) => `, ${s}`).join("")}`;
@@ -749,7 +750,7 @@ export function DayColumn({
                     <span className="truncate">{name}</span>
                     <GuestSigns guest={r.guest} />
                   </span>
-                  {height > 40 && (
+                  {height > (dense ? 50 : 60) && (
                     <span
                       className={cn(
                         "text-[var(--color-on-surface-variant)] truncate",

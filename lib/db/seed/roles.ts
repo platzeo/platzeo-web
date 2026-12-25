@@ -77,7 +77,7 @@ export function seedRoles(ctx: Ctx) {
       id: CUSTOM_ROLE_UNUSED,
       restaurantId: muehle,
       name: "Aushilfe Kasse",
-      description: "Noch niemandem zugewiesen.",
+      description: "Hilft samstags an der Kasse.",
       permissions: ["reservations.read", "loyalty.scan", "loyalty.stamp", "settings.read"],
       createdBy: userId("kathrin"),
       createdAt,

@@ -58,7 +58,7 @@ export function WaitlistForm({
   if (done) {
     return (
       <div className="space-y-6 py-4">
-        <div role="status">
+        <div>
           <FormIntro title={g.waitlistDoneTitle} text={g.waitlistDone(contact.email.trim())} />
         </div>
         <Button size="lg" className="w-full" onClick={onBack}>{g.done}</Button>
@@ -74,6 +74,8 @@ export function WaitlistForm({
       <select
         id={`${uid}-${id}`}
         value={value}
+        aria-invalid={checked && !value ? true : undefined}
+        aria-describedby={checked && !value ? `${uid}-pick` : undefined}
         onChange={(e) => onChange(e.target.value)}
         className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] bg-transparent"
       >
@@ -110,7 +112,7 @@ export function WaitlistForm({
           {select("to", g.to, to, choices.filter((time) => time >= from), (time) => setWindow([from, time]))}
           </div>
           {checked && !(from && to) && (
-            <p role="alert" className="mt-2 text-xs text-[var(--color-error)]">{g.waitlistPick}</p>
+            <p id={`${uid}-pick`} role="alert" className="mt-2 text-xs text-[var(--color-error)]">{g.waitlistPick}</p>
           )}
         </div>
       </ContactForm>

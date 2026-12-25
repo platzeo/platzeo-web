@@ -593,7 +593,7 @@ export default function UsersPage() {
                 head={["Person", "Organisation", "Rolle auf Konto-Ebene", "Restaurants und Rolle dort", "Anmeldung", ""]}
               >
                 {shown.map((user) => (
-                  <Row key={user.id} className="items-start">
+                  <Row key={user.id} className="@5xl:items-start">
                     <Cell className="break-words">
                       <span className="font-medium">{personLabel(user)}</span>
                       {user.id === myId && <span className="text-[var(--color-on-surface-variant)]"> (Sie)</span>}
@@ -668,7 +668,7 @@ export default function UsersPage() {
                 head={["Person", "Restaurant", "Rolle dort", "Stand", ""]}
               >
                 {invitations.map((i) => (
-                  <Row key={i.id} className="items-start">
+                  <Row key={i.id} className="@5xl:items-start">
                     <Cell className="break-words">
                       <span className="font-medium">{`${i.firstName} ${i.lastName}`.trim()}</span>
                       <span className="block text-xs text-[var(--color-on-surface-variant)] break-all">{i.email}</span>

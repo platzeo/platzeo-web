@@ -82,7 +82,7 @@ function dayTime(iso: string | null): string {
 }
 
 function devicesText(count: number): string {
-  if (count === 0) return "kein Gerät";
+  if (count === 0) return "Kein Gerät";
   return count === 1 ? "1 Gerät" : `${count} Geräte`;
 }
 
@@ -132,7 +132,7 @@ export function TeamPage() {
       <div className="max-w-4xl">
         <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
           <div className="min-w-0 max-w-xl">
-            <SectionTitle>Team</SectionTitle>
+            <SectionTitle className="max-md:sr-only">Team</SectionTitle>
             <Muted className="mt-1">
               Wer in {restaurantName} arbeitet und mit welcher Rolle. Die Rolle gilt nur für dieses
               Restaurant. Was eine Rolle darf, steht unter{" "}

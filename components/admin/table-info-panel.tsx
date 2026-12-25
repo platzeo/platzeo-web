@@ -11,9 +11,10 @@ import {
   UtensilsCrossed,
   UserCheck,
   UserPlus,
-  CircleSlash,
+  ChevronRight,
 } from "lucide-react";
 import { useState } from "react";
+import { Button } from "@/components/ui/button";
 import { Drawer } from "@/components/ui/drawer";
 import { useAdminStore } from "@/lib/store";
 import { useAccess } from "@/components/access-provider";
@@ -23,9 +24,9 @@ import type { Table, TableStatus, Reservation } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { timeStrInTz } from "@/lib/dates";
 import { overtimeMinutes, seatedNow, seatedSinceLabel } from "@/lib/seated-now";
-import { reservationTableIds } from "@/lib/table-state";
+import { reservationTableIds } from "@/lib/table-ids";
 import { tableFreedNotice } from "@/lib/table-freed-notice";
-import { guestName, personsLabel, tableNames } from "@/components/admin/reservation-format";
+import { guestName, personsLabel, tableNames, tableWords } from "@/components/admin/reservation-format";
 
 const STATUS_COLOR_VARS: Record<TableStatus, string> = {
   free: "var(--color-status-confirmed)",
@@ -40,6 +41,8 @@ const STATUS_LABELS: Record<TableStatus, string> = {
   occupied: "Besetzt",
   maintenance: "Gesperrt",
 };
+
+const SIZE_LABELS: Record<Table["size"], string> = { sm: "klein", md: "mittel", lg: "groß" };
 
 const STATUS_ORDER: TableStatus[] = ["free", "reserved", "occupied", "maintenance"];
 
@@ -141,8 +144,55 @@ export function TableInfoPanel({ table, onClose }: Props) {
 
   const open = table !== null;
 
+  // Not offered while nobody can say whether guests sit here; "Frei" under
+  // "Status ändern" stays, with its warning.
+  const canFree = canSetStatus && !!table && table.status !== "free" && !unknown;
+  const footer =
+    table && (canCreate || canFree) ? (
+      <div className="flex flex-col gap-2">
+        {/* Only at a free table: the server refuses a walk-in where a party
+            sits or the table is marked by hand. */}
+        {canCreate && table.status === "free" && (
+          <Button
+            className="w-full h-12"
+            onClick={() => {
+              onClose();
+              openNewWalkin({ tableId: table.id });
+            }}
+          >
+            <UserCheck className="w-4 h-4" />
+            {`Walk-in an ${table.name} platzieren`}
+          </Button>
+        )}
+        {canFree && (
+          <Button className="w-full h-12" disabled={busy} onClick={() => setStatus("free")}>
+            {partition.seated.length > 0 ? "Tisch freigeben und Besuch abschließen" : "Tisch freigeben"}
+          </Button>
+        )}
+        {canCreate && (
+          <Button
+            variant="secondary"
+            className="w-full h-12"
+            onClick={() => {
+              onClose();
+              openNewReservation({ tableId: table.id });
+            }}
+          >
+            <UserPlus className="w-4 h-4" />
+            {`Reservierung für ${table.name} anlegen`}
+          </Button>
+        )}
+      </div>
+    ) : null;
+
   return (
-    <Drawer open={open} onClose={onClose} title={table?.name ?? ""} width="max-w-md">
+    <Drawer
+      open={open}
+      onClose={onClose}
+      title={table ? tableWords(table.name) : ""}
+      width="max-w-md"
+      footer={footer}
+    >
       {table && (
         <div className="flex flex-col gap-5">
           {/* Status + area */}
@@ -167,7 +217,7 @@ export function TableInfoPanel({ table, onClose }: Props) {
 
           {/* Current / next reservation */}
           {(partition.seated.length > 0 || partition.next) && (
-            <div className="flex flex-col gap-3">
+            <div className="divide-y divide-[var(--color-surface-container)] border-y border-[var(--color-surface-container)]">
               {partition.seated.map((r) => (
                 <ReservationRow
                   key={r.id}
@@ -237,7 +287,7 @@ export function TableInfoPanel({ table, onClose }: Props) {
               <DetailRow
                 icon={<Armchair className="w-3.5 h-3.5" />}
                 label="Form / Größe"
-                value={`${table.shape === "round" ? "Rund" : "Rechteckig"} · ${table.size.toUpperCase()}`}
+                value={`${table.shape === "round" ? "Rund" : "Rechteckig"}, ${SIZE_LABELS[table.size]}`}
               />
               {combinablePartners.length > 0 && (
                 <DetailRow
@@ -319,48 +369,6 @@ export function TableInfoPanel({ table, onClose }: Props) {
             )}
           </div>
           )}
-
-          {/* Quick actions */}
-          {(canCreate || (canSetStatus && table.status !== "free" && !unknown)) && (
-          <div>
-            <p className="text-sm font-semibold text-[var(--color-on-surface)] mb-2">
-              Schnellaktionen
-            </p>
-            <div className="flex flex-col gap-2">
-              {/* Only at a free table: the server refuses a walk-in where a
-                  party sits or the table is marked by hand. */}
-              {canCreate && table.status === "free" && (
-                <QuickAction
-                  icon={<UserCheck className="w-4 h-4" />}
-                  label={`Walk-in an ${table.name} platzieren`}
-                  onClick={() => {
-                    onClose();
-                    openNewWalkin({ tableId: table.id });
-                  }}
-                />
-              )}
-              {canCreate && (
-                <QuickAction
-                  icon={<UserPlus className="w-4 h-4" />}
-                  label={`Reservierung für ${table.name} anlegen`}
-                  onClick={() => {
-                    onClose();
-                    openNewReservation({ tableId: table.id });
-                  }}
-                />
-              )}
-              {/* Not offered while nobody can say whether guests sit here;
-                  "Frei" under "Status ändern" stays, with its warning. */}
-              {canSetStatus && table.status !== "free" && !unknown && (
-                <QuickAction
-                  icon={<CircleSlash className="w-4 h-4" />}
-                  label={partition.seated.length > 0 ? "Tisch freigeben und Besuch abschließen" : "Tisch freigeben"}
-                  onClick={() => setStatus("free")}
-                />
-              )}
-            </div>
-          </div>
-          )}
         </div>
       )}
     </Drawer>
@@ -407,12 +415,9 @@ function ReservationRow({
     <button
       type="button"
       onClick={onOpen}
-      className="rounded-lg p-3 border text-left w-full"
-      style={{
-        backgroundColor: `color-mix(in oklab, ${accent} 8%, var(--color-surface-container-lowest))`,
-        borderColor: `color-mix(in oklab, ${accent} 40%, transparent)`,
-      }}
+      className="relative block w-full py-3 pr-8 text-left hover:bg-[var(--color-surface-container-low)] transition-colors"
     >
+      <ChevronRight className="absolute right-1 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--color-outline)]" aria-hidden />
       <p
         className="text-xs font-semibold mb-1"
         style={{ color: accent }}
@@ -445,27 +450,6 @@ function ReservationRow({
           „{reservation.notes}“
         </p>
       )}
-    </button>
-  );
-}
-
-function QuickAction({
-  icon,
-  label,
-  onClick,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      type="button"
-      className="flex items-center gap-2 w-full px-3 min-h-11 rounded-md text-sm text-left text-[var(--color-on-surface)] bg-[var(--color-surface-container-low)] hover:bg-[var(--color-surface-container)] transition-colors"
-    >
-      {icon}
-      {label}
     </button>
   );
 }

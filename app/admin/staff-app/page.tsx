@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import QRCode from "qrcode";
 import {
+  ChevronRight,
   QrCode,
   Loader2,
   Copy,
@@ -504,7 +505,7 @@ export default function StaffAppPage() {
           {/* Team list */}
           <div className="self-start">
             <h3 className="font-semibold text-[var(--color-on-surface)] mb-2 flex items-center gap-2">
-              Team
+              Wessen Geräte?
               {refreshing && (
                 <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--color-on-surface-variant)]" aria-label="Aktualisiere…" />
               )}
@@ -549,6 +550,7 @@ export default function StaffAppPage() {
                           )}
                         </div>
                       </div>
+                      <ChevronRight className="w-4 h-4 flex-shrink-0 text-[var(--color-outline)]" aria-hidden />
                     </button>
                   );
                 })}
@@ -559,7 +561,7 @@ export default function StaffAppPage() {
           {/* Right pane */}
           <div className="space-y-10 min-w-0 scroll-mt-4" ref={detailRef}>
             {!selectedMember ? (
-              <p className="text-sm text-[var(--color-on-surface-variant)]">
+              <p className="max-lg:hidden text-sm text-[var(--color-on-surface-variant)]">
                 Wählen Sie eine Person aus dem Team, um ihre Geräte zu sehen oder eines anzumelden.
               </p>
             ) : (

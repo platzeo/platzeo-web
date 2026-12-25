@@ -137,7 +137,26 @@ export function ProfileForm({
         {!canEdit && <div className="mb-4"><ReadOnlyNote what="das Profil" /></div>}
         <div className="space-y-5">
           <Input label="Name" value={values.name} maxLength={120} disabled={!canEdit} onChange={(e) => set("name", e.target.value)} error={errors.name} />
-          <Input label="Beschreibung" value={values.description} maxLength={2000} disabled={!canEdit} onChange={(e) => set("description", e.target.value)} error={errors.description} />
+          <div className="flex flex-col gap-1">
+            <label htmlFor="beschreibung" className="text-sm font-medium text-[var(--color-on-surface-variant)]">
+              Beschreibung
+            </label>
+            {/* As tall as its text: one line cut a sentence off. */}
+            <textarea
+              id="beschreibung"
+              value={values.description}
+              maxLength={2000}
+              rows={2}
+              disabled={!canEdit}
+              onChange={(e) => set("description", e.target.value)}
+              aria-invalid={errors.description ? true : undefined}
+              aria-describedby={errors.description ? "beschreibung-error" : undefined}
+              className="input-underline w-full py-2 text-sm pointer-coarse:text-base text-[var(--color-on-surface)] bg-transparent resize-none [field-sizing:content] min-h-11 max-h-60"
+            />
+            {errors.description && (
+              <p id="beschreibung-error" className="text-xs text-[var(--color-error)] mt-0.5">{errors.description}</p>
+            )}
+          </div>
           <div className="grid grid-cols-1 @md:grid-cols-[2fr_1fr] gap-4">
             <Input
               label="Straße und Hausnummer"

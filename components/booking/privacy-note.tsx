@@ -13,7 +13,7 @@
 // The sentence then still says that Platzeo processes on the restaurant's
 // behalf, and links that notice instead of Platzeo's own.
 import { rootOrigin } from "@/lib/restaurant-url";
-import { isGeneratedPrivacyUrl } from "@/lib/legal/links";
+import { isGeneratedPrivacyUrl } from "@/lib/legal/generated-privacy";
 
 export type PrivacyNotePurpose = "reservation" | "signup" | "booking";
 

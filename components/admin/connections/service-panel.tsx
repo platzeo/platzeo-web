@@ -97,7 +97,7 @@ export function ServicePanel({ kind, service, privacyText, onChanged }: {
       {service && !ending && service.openRemovals > 0 && (
         <p className="mt-3 text-sm text-[var(--color-on-surface)]">
           {service.openRemovals === 1 ? "Eine Abmeldung ist" : `${service.openRemovals} Abmeldungen sind`} dort noch nicht angekommen.
-          platzeo versucht es weiter.
+          Platzeo versucht es weiter.
         </p>
       )}
       {service && privacyText && (

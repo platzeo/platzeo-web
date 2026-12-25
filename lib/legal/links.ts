@@ -9,11 +9,11 @@
  *    its text it is off, and the forms keep pointing at Platzeo's own
  *    notice as before.
  *
- * Pure and free of server imports: the booking form (a client component)
- * reads `isGeneratedPrivacyUrl` from here.
+ * Pure and free of server imports. What the booking form asks about such a
+ * link is in ./generated-privacy, which loads nothing else.
  */
 import { impressumComplete, readImpressum, usableLegalUrl } from "./impressum";
-import { restaurantOrigin, rootOrigin } from "@/lib/restaurant-url";
+import { restaurantOrigin } from "@/lib/restaurant-url";
 
 /**
  * The single switch for the generated privacy notice. Set
@@ -35,28 +35,11 @@ export function generatedPrivacyUrl(slug: string): string {
 }
 
 /**
- * True for the address of a privacy notice Platzeo generated, as the public
- * payload hands it to the forms: a restaurant subdomain of this site, path
- * /datenschutz. The forms then keep the sentence that Platzeo processes
- * the details on the restaurant's behalf.
- */
-export function isGeneratedPrivacyUrl(url: string | null | undefined): boolean {
-  if (!url) return false;
-  try {
-    const u = new URL(url);
-    const root = new URL(rootOrigin());
-    return u.pathname === "/datenschutz" && u.host.endsWith(`.${root.host}`) && u.protocol === root.protocol;
-  } catch {
-    return false;
-  }
-}
-
-/**
  * The two links of the guest pages: the restaurant's own, else the
  * generated pages where they exist. Null where there is nothing to link.
  * `origin` is where guests find the restaurant. The privacy notice keeps the
  * platzeo address: the forms recognise by it that Platzeo wrote the notice
- * (isGeneratedPrivacyUrl).
+ * (isGeneratedPrivacyUrl in ./generated-privacy).
  */
 export function guestLegalLinks(r: {
   slug: string;

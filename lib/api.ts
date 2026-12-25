@@ -2,8 +2,8 @@ import type { NotificationSettings } from "@/lib/events/mail/kinds";
 import type { ReviewSettings } from "@/lib/reviews/rules";
 import type { SmsSettings } from "@/lib/sms/rules";
 import type { OwnTextLang, OwnTextMail } from "@/lib/events/mail/guest-texts/rules";
-import { notifyIfSetupWrite } from "@/lib/organisation/setup-events";
-import { followSetupDemand } from "@/lib/two-factor/client";
+import { bookingApi } from "@/lib/api-booking";
+import { ApiError, parseErrorBody, request } from "@/lib/api-request";
 import type { DuplicateGuest } from "@/lib/guests/merge";
 import type { ImportKind, Mapping } from "@/lib/import/columns";
 import type { DescribedImport as ImportState, ImportCheck } from "@/lib/import/job";
@@ -11,7 +11,6 @@ import type { AccountView } from "@/lib/payments/account";
 import type { PaymentDetail } from "@/lib/payments/summary";
 import type { RefundProgress } from "@/lib/tickets/call-off";
 import type { LedgerAnswer } from "@/app/api/admin/payments/route";
-import type { PaymentView } from "@/lib/payments/booking";
 import type {
   AdminReservation,
   AdminRestaurant,
@@ -34,7 +33,6 @@ import type {
   OrganisationListItem,
   OwnAccount,
   OwnTwoFactor,
-  PublicReservation,
   ReservationWithGuest,
   ResourceBookingListItem,
   ResourceCategoryRow,
@@ -58,6 +56,7 @@ import type { CustomDomainAnswer } from "@/lib/custom-domain/view";
 import type { FoundGuest } from "@/lib/guests/search";
 import type { SeriesOutcome } from "@/lib/series";
 
+export { ApiError };
 export type { DuplicateGuest, FoundGuest, ImportCheck };
 /** An import as JSON: its dates are strings. */
 export type DescribedImport = Omit<ImportState, "finishedAt" | "undoUntil"> & {
@@ -72,13 +71,6 @@ export type UploadedImport = DescribedImport & {
   columns: { name: string; sample: string }[];
   mappings: Record<ImportKind, Mapping>;
 };
-
-export type BookingDaysFilter = { areaId?: string; token?: string; group?: string };
-const filterQuery = (filter: BookingDaysFilter) =>
-  Object.entries(filter)
-    .filter(([, value]) => value)
-    .map(([key, value]) => `&${key}=${encodeURIComponent(value ?? "")}`)
-    .join("");
 
 /** Answer of /api/admin/settings/notifications. */
 export type NotificationSettingsAnswer = {
@@ -118,78 +110,6 @@ export type CheckedIn = {
   /** "90 € bezahlt" */
   payment: string | null;
 };
-
-/** What a restaurant asks for a booking (GET /api/booking/[slug]/guarantee). */
-export type OfferedGuarantee = {
-  /** Sent back with the booking: these terms were on the screen. */
-  id: string;
-  kind: "card" | "deposit";
-  amount: number;
-  text: string;
-  button: string;
-  stripe: { publishableKey: string; account: string };
-};
-
-export class ApiError extends Error {
-  status: number;
-  /** Machine-readable error code from the server (e.g. a BookingErrorCode), if any. */
-  code?: string;
-  /** Per-field validation errors (`errors` in the JSON body), if any. */
-  fieldErrors?: Record<string, string>;
-  /** Message params that belong to `code` (e.g. `{ max: 8 }`), if any. */
-  params?: Record<string, string | number>;
-  /** Parsed JSON error body (e.g. `code`, `existingUserId`), if any. */
-  body: Record<string, unknown>;
-  /**
-   * `message` is always the server's `error` string (or the HTTP status
-   * text) so existing `err.message` consumers keep working; `code` /
-   * `params` let the booking UI re-translate via booking-i18n.
-   */
-  constructor(status: number, message: string, body: Record<string, unknown> = {}) {
-    super(message);
-    this.name = "ApiError";
-    this.status = status;
-    this.body = body;
-    if (typeof body.code === "string") this.code = body.code;
-    if (body.errors && typeof body.errors === "object" && !Array.isArray(body.errors)) {
-      this.fieldErrors = body.errors as Record<string, string>;
-    }
-    if (body.params && typeof body.params === "object" && !Array.isArray(body.params)) {
-      this.params = body.params as Record<string, string | number>;
-    }
-  }
-}
-
-async function request<T>(url: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    ...options,
-    credentials: "include",
-    headers: {
-      "Content-Type": "application/json",
-      ...options?.headers,
-    },
-  });
-  if (!res.ok) {
-    const body = await parseErrorBody(res);
-    followSetupDemand(body.code);
-    throw new ApiError(res.status, body.error || res.statusText, body);
-  }
-  const data = (await res.json()) as T;
-  // Saved hours, a new table, a changed profile: the first-steps guide ticks
-  // the step right away.
-  notifyIfSetupWrite(url, options?.method);
-  return data;
-}
-
-/** Parse a JSON error body; non-JSON bodies fall back to the status text. */
-async function parseErrorBody(res: Response): Promise<Record<string, unknown> & { error: string }> {
-  const body: unknown = await res.json().catch(() => null);
-  if (body && typeof body === "object" && !Array.isArray(body)) {
-    const fields = body as Record<string, unknown>;
-    return { ...fields, error: typeof fields.error === "string" ? fields.error : res.statusText };
-  }
-  return { error: res.statusText };
-}
 
 /** A file the server sends as a download, with the name it suggests. */
 export type DownloadedFile = { blob: Blob; filename: string | null };
@@ -625,35 +545,7 @@ export const api = {
         method: "DELETE",
       }),
   },
-  booking: {
-    getRestaurant: (slug: string) => request<unknown>(`/api/booking/${slug}`),
-    /** `filter`: an area, the manage token of the reservation that is moved, `group` for a party above the maximum. */
-    getSlots: (slug: string, date: string, partySize: number, filter: BookingDaysFilter = {}) =>
-      request<{ slots: { time: string; available: boolean; requestMode: boolean }[]; durationMinutes: number }>(
-        `/api/booking/${slug}/slots?date=${date}&partySize=${partySize}${filterQuery(filter)}`
-      ),
-    /** `closedHolidays`: days of the month the restaurant closes for a public holiday (lib/holidays.ts). */
-    getAvailability: (slug: string, year: number, month: number, partySize: number, filter: BookingDaysFilter = {}) =>
-      request<{ availableDays: string[]; fullDays?: string[]; closedHolidays?: { date: string; holiday: string }[] }>(
-        `/api/booking/${slug}/availability?year=${year}&month=${month}&partySize=${partySize}${filterQuery(filter)}`
-      ),
-    reserve: (slug: string, data: Record<string, unknown>) =>
-      request<PublicReservation>(`/api/booking/${slug}/reserve`, {
-        method: "POST",
-        body: JSON.stringify(data),
-      }),
-    getGuarantee: (slug: string, q: { date: string; time: string; partySize: number; lang: string }) =>
-      request<{ guarantee: OfferedGuarantee | null }>(
-        `/api/booking/${slug}/guarantee?date=${q.date}&time=${q.time}&partySize=${q.partySize}&lang=${q.lang}`
-      ),
-    getPayment: (slug: string, token: string, options: { stored?: boolean } = {}) =>
-      request<PaymentView>(
-        `/api/booking/${slug}/payment?token=${encodeURIComponent(token)}${options.stored ? "&stored=1" : ""}`
-      ),
-    // Also when the page is left right now.
-    leavePayment: (slug: string, token: string) =>
-      fetch(`/api/booking/${slug}/payment?token=${encodeURIComponent(token)}`, { method: "DELETE", keepalive: true }),
-  },
+  booking: bookingApi,
   account: {
     get: () => request<OwnAccount>("/api/platform/settings"),
     // Changing the login e-mail needs `currentPassword`.

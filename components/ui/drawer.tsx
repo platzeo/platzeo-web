@@ -17,9 +17,14 @@ interface DrawerProps {
    * the close button then ask before they close it.
    */
   dirty?: boolean;
+  /**
+   * What is done with the thing shown. It stays at the lower edge while the
+   * content scrolls, so nobody scrolls for it.
+   */
+  footer?: React.ReactNode;
 }
 
-export function Drawer({ open, onClose, title, children, width = "max-w-sm", dirty }: DrawerProps) {
+export function Drawer({ open, onClose, title, children, width = "max-w-sm", dirty, footer }: DrawerProps) {
   const titleId = useId();
   const { panelRef, confirming, requestClose, discard, keepEditing } = useDialog(open, onClose, dirty);
 
@@ -51,14 +56,14 @@ export function Drawer({ open, onClose, title, children, width = "max-w-sm", dir
         aria-labelledby={open && title ? titleId : undefined}
         tabIndex={-1}
         className={cn(
-          "relative bg-[var(--color-surface-container-lowest)] h-full w-full overflow-y-auto overscroll-contain outline-none",
+          "relative bg-[var(--color-surface-container-lowest)] h-full w-full flex flex-col outline-none",
           "transition-transform duration-250 ease-out",
           width,
           open ? "translate-x-0" : "translate-x-full"
         )}
       >
         {title && (
-          <div className="flex items-center justify-between gap-3 pl-6 pr-3 py-2 border-b border-[var(--color-surface-container)] sticky top-0 bg-[var(--color-surface-container-lowest)] z-10">
+          <div className="flex items-center justify-between gap-3 pl-4 sm:pl-6 pr-1.5 sm:pr-3 py-2 border-b border-[var(--color-surface-container)] flex-shrink-0">
             <h2
               id={titleId}
               className="font-display text-base font-semibold text-[var(--color-on-surface)] min-w-0 break-words"
@@ -76,7 +81,12 @@ export function Drawer({ open, onClose, title, children, width = "max-w-sm", dir
           </div>
         )}
         {confirming && <DiscardBar onKeep={keepEditing} onDiscard={discard} />}
-        <div className="px-6 py-5">{children}</div>
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-6 py-5">{children}</div>
+        {footer && (
+          <div className="flex-shrink-0 max-h-[70%] overflow-y-auto border-t border-[var(--color-surface-container)] px-4 sm:px-6 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+            {footer}
+          </div>
+        )}
       </div>
     </div>
   );

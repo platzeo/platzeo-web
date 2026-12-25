@@ -105,6 +105,11 @@ export function tableNames(
   return names.join(" + ");
 }
 
+/** "Tisch 4" for a table that is only a number: "4 Personen, 1" says nothing. */
+export function tableWords(names: string): string {
+  return /^\d/.test(names) ? `Tisch ${names}` : names;
+}
+
 /**
  * What is different between two states of a reservation, one line each:
  * "Uhrzeit: 19:00 → 20:00". For staff whose change met somebody else's.
