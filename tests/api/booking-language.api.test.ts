@@ -3,8 +3,7 @@
  * (WP-S2): `?lang=de|en` sets the language of their error sentences, and
  * without it they keep answering in the restaurant's booking language. Also
  * the words of `/api/v1/restaurant/<slug>/info` (WP-S4): a closed day is
- * "Geschlossen" or "Closed", and `cuisine` stays an empty list for older
- * WordPress plugins.
+ * "Geschlossen" or "Closed", a kitchen "Italienisch" or "Italian".
  */
 import { eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -113,10 +112,16 @@ describe("restaurant info of the public API", () => {
     expect((await info(english, englishKey, "?lang=de")).json<Info>().hours.sunday).toBe("Geschlossen");
   });
 
-  it("refuses a language it does not have, and keeps cuisine as an empty list", async () => {
+  it("refuses a language it does not have", async () => {
     const res = await info(german, germanKey, "?lang=fr");
     expect(res.status, res.body).toBe(400);
     expect(res.json<{ code: string; parameter: string }>()).toMatchObject({ code: "INVALID_PARAMETER", parameter: "lang" });
+  });
+
+  it("names the kitchens chosen for the directory", async () => {
     expect((await info(german, germanKey)).json<Info>().cuisine).toEqual([]);
+    await db.update(schema.restaurants).set({ cuisines: ["italian", "vegan"] }).where(eq(schema.restaurants.id, german.restaurant.id));
+    expect((await info(german, germanKey)).json<Info>().cuisine).toEqual(["Italienisch", "Vegan"]);
+    expect((await info(german, germanKey, "?lang=en")).json<Info>().cuisine).toEqual(["Italian", "Vegan"]);
   });
 });

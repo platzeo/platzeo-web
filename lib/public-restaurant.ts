@@ -66,6 +66,7 @@ export async function loadPublicRestaurant(slug: string) {
       heroStyle: restaurants.heroStyle,
       customCss: restaurants.customCss,
       // Content & Text
+      menuUrl: restaurants.menuUrl,
       pageTitle: restaurants.pageTitle,
       welcomeText: restaurants.welcomeText,
       formHeading: restaurants.formHeading,

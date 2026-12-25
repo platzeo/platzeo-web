@@ -719,6 +719,7 @@ Die Texte der Buchungsseite ändern Sie unter **Buchungsseite → Inhalte & Text
 
 - **Seitentitel** – Überschrift im Kopf der Seite und Titel im Browser-Tab. Leer steht dort der Name des Restaurants. Haben Sie unter *Soziale Medien & SEO* einen *Titel beim Teilen* eingetragen, steht dieser im Browser-Tab.
 - **Willkommenstext** – unter dem Titel im Kopf der Seite
+- **Link zur Speisekarte** – neben der Adresse im Kopf der Seite und in Ihrem Eintrag im Verzeichnis. Haben Sie die Karte als PDF, wählen Sie *PDF hochladen* (höchstens 5 MB).
 - **Formular-Überschrift** – über dem Buchungsformular
 - **Schritt-Bezeichnungen** – die Namen der beiden Schritte, z. B. *Datum & Uhrzeit* und *Ihre Daten*
 - **Bestätigungsnachricht** – nach einer bestätigten Buchung
@@ -783,7 +784,7 @@ Der Eintrag kostet nichts, und es fällt keine Provision an. Eine bessere Positi
 2. Wählen Sie bis zu drei Küchen.
 3. Schreiben Sie einen Satz über Ihr Restaurant. Ohne ihn steht dort die Beschreibung aus dem Profil.
 4. Laden Sie bis zu fünf Bilder hoch. Das erste steht in der Liste. Ohne eigene Bilder wird das Titelbild verwendet. Bilder, die Sie entfernen, werden beim Speichern gelöscht.
-5. Tragen Sie, wenn Sie möchten, den Link zu Ihrer Speisekarte ein, und klicken Sie auf *Speichern*.
+5. Klicken Sie auf *Speichern*. Den Link zu Ihrer Speisekarte tragen Sie unter **Buchungsseite → Inhalte & Texte** ein.
 
 Name, Adresse, Telefonnummer und Öffnungszeiten kommen aus Ihrem Profil, mit Feiertagen und einzelnen Tagen. Fehlt noch etwas, zum Beispiel die Postleitzahl in der Adresse, steht es auf der Seite. Die Vorschau zeigt den Eintrag, wie Gäste ihn sehen.
 

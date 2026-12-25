@@ -188,6 +188,30 @@ describe("an archived restaurant", () => {
     expect((await row(w.second.id)).status).toBe("active");
   });
 
+  it("closes the waitlist: the guests are told, and a table that was only offered is nobody's", async () => {
+    const w = await world();
+    const date = addDaysStr(todayStr(), 3);
+    const email = uniqueEmail("wartet");
+    const [guest] = await db
+      .insert(schema.guests)
+      .values({ restaurantId: w.first.id, firstName: "Willi", lastName: "Wartet", email })
+      .returning();
+    const [offer] = await db
+      .insert(schema.reservations)
+      .values({ restaurantId: w.first.id, guestId: guest.id, date, time: "19:00", partySize: 2, status: "pending", offeredUntil: new Date(Date.now() + 3_600_000), source: "online" })
+      .returning();
+    const entry = { restaurantId: w.first.id, date, timeFrom: "19:00", timeTo: "19:00", partySize: 2, firstName: "Willi", lastName: "Wartet" };
+    await db.insert(schema.waitlistEntries).values([
+      { ...entry, email, status: "offered", reservationId: offer.id },
+      { ...entry, email: uniqueEmail("wartet") },
+    ]);
+
+    expect((await archive(w.orgOwnerJar, w.first.id)).status).toBe(200);
+    expect(await db.select().from(schema.waitlistEntries).where(eq(schema.waitlistEntries.restaurantId, w.first.id))).toEqual([]);
+    expect(await db.select().from(schema.reservations).where(eq(schema.reservations.id, offer.id))).toEqual([]);
+    await waitForMail({ to: email, subject: "Die Warteliste für" });
+  });
+
   it("frees its place in the plan: another restaurant can be added, and one over the limit comes back", async () => {
     const org = await createOrg({ plan: "starter" });
     const kept = (await createOrgRestaurant(org.id)).restaurant;

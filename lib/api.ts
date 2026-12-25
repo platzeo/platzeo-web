@@ -225,8 +225,8 @@ export const api = {
     acceptWaitlistOffer: (reservationId: string) =>
       request<{ id: string; status: string }>(`/api/admin/reservations/${reservationId}/accept-offer`, { method: "POST" }),
     getWaitlist: (date: string) => request<WaitlistAnswer>(`/api/admin/waitlist?date=${date}`),
-    offerWaitlistTable: (id: string, time: string) =>
-      request<{ time: string; until: string }>(`/api/admin/waitlist/${id}/offer`, { method: "POST", body: JSON.stringify({ time }) }),
+    offerWaitlistTable: (id: string, time: string, tableIds?: string[]) =>
+      request<{ time: string; until: string }>(`/api/admin/waitlist/${id}/offer`, { method: "POST", body: JSON.stringify({ time, tableIds }) }),
     endWaitlistOffer: (id: string) => request<{ ok: true }>(`/api/admin/waitlist/${id}/offer`, { method: "DELETE" }),
     removeFromWaitlist: (id: string) => request<{ ok: true }>(`/api/admin/waitlist/${id}`, { method: "DELETE" }),
     /** Reservations of any day whose guest matches `query`. */
@@ -394,7 +394,8 @@ export const api = {
       }
       return ((await res.json()) as { url: string }).url;
     },
-    uploadImage: async (file: File, type: "logo" | "hero" | "og") => {
+    /** `menu`: a PDF, the rest are pictures. */
+    uploadImage: async (file: File, type: "logo" | "hero" | "og" | "menu") => {
       const formData = new FormData();
       formData.append("file", file);
       formData.append("type", type);

@@ -127,6 +127,8 @@ type Payload = {
   change?: boolean;
   /** An offer to the waitlist the restaurant took back. */
   withdrawn?: boolean;
+  /** The offer to the waitlist the mail is about. */
+  offerId?: string;
   ending?: "declined" | "guest" | "expired";
   lang?: string;
   again?: boolean;
@@ -607,6 +609,8 @@ async function buildWaitlist(row: GuestMailRow, now: Date): Promise<BuiltGuestMa
   if (!decision.send) return { skip: decision.reason };
   const offering = row.kind === "waitlist.offer";
   if (offering && (!offer?.offeredUntil || offer.offeredUntil <= now)) return { skip: "outdated" };
+  // The mail about an earlier offer was stuck: the next one has its own.
+  if (offering && payload.offerId && payload.offerId !== offer?.id) return { skip: "outdated" };
   const url = withGuestLang(waitlistUrl(restaurant.slug, entry.id, restaurant.ownOrigin), entry);
   if (!url) return { skip: "gone" };
 

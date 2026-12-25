@@ -27,6 +27,7 @@ const { drainGuestMail } = await import("@/lib/events/mail/guest-drain");
 const { mailBacklog } = await import("@/lib/events/mail/backlog");
 const { db: appDb } = await import("@/lib/db");
 const { setGuestPassword } = await import("@/lib/guest-auth");
+const { endOffer, offerTable } = await import("@/lib/waitlist");
 const { anonymiseGuest } = await import("@/lib/guests/anonymise");
 
 const MINUTE = 60_000;
@@ -422,6 +423,25 @@ describe("the queue", () => {
     pass(30 * MINUTE);
     await drain();
     expect(await mailBacklog(clock())).toEqual({ state: "ok", waiting: 0, oldestMinutes: 0 });
+  });
+
+  it("sends a second offer from the waitlist once, when the mail about the first was stuck", async () => {
+    const email = uniqueEmail("wartet");
+    const [entry] = await db
+      .insert(schema.waitlistEntries)
+      .values({ restaurantId: home.restaurant.id, date: DATE, timeFrom: "18:00", timeTo: "18:00", partySize: 2, firstName: "Willi", lastName: "Wartet", email })
+      .returning();
+    const cron = { system: "cron" } as const;
+    smtp.mode = "later";
+    expect((await offerTable(home.restaurant, entry.id, cron, { now: clock() })).ok).toBe(true);
+    await drain();
+    pass(MINUTE);
+    expect(await endOffer(home.restaurant.id, entry.id, cron, { now: clock() })).toBe(true);
+    expect((await offerTable(home.restaurant, entry.id, cron, { now: clock() })).ok).toBe(true);
+    smtp.mode = "accept";
+    pass(30 * MINUTE);
+    await drain();
+    expect(smtp.mailsTo(email).map((m) => m.subject)).toEqual([expect.stringContaining("Ein Tisch ist frei geworden")]);
   });
 
   it("does not get stuck on a mail that cannot be built, and gives it up when its time is over", async () => {

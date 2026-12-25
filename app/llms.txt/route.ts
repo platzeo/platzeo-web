@@ -1,5 +1,5 @@
-import { PLAN_LIST, TRIAL_DAYS } from "@/lib/billing/plans";
-import { euro } from "@/lib/billing/plan-texts";
+import { LOYALTY_ADDON, PLAN_LIST, RESERVATION_PACK, TRIAL_DAYS, VAT_INCLUDED } from "@/lib/billing/plans";
+import { euro, quotaText, restaurantsText } from "@/lib/billing/plan-texts";
 import { guestOrigin } from "@/lib/custom-domain/active";
 import { cuisineNames } from "@/lib/directory/cuisines";
 import { allListed, townsOf } from "@/lib/directory/entries";
@@ -27,11 +27,18 @@ export async function GET() {
     "## Für Restaurants",
     "",
     `- [Funktionen](${base}/features)`,
-    `- [Preise](${base}/preise): ${PLAN_LIST.map((plan) => `${plan.name} ${euro(plan.priceCents)}`).join(", ")} im Monat, ${TRIAL_DAYS} Tage kostenlos testen`,
+    `- [Integrationen](${base}/integrationen)`,
+    `- [WordPress-Plugin](${base}/wordpress-plugin)`,
+    `- [Preise](${base}/preise): alle Funktionen in jedem Tarif, monatlich kündbar, keine Provision auf Reservierungen, ${TRIAL_DAYS} Tage kostenlos testen. Alle Preise ${VAT_INCLUDED}`,
+    ...PLAN_LIST.map((plan) => `  - ${plan.name}: ${euro(plan.priceCents)} im Monat, ${restaurantsText(plan)}, ${quotaText(plan)}`),
+    `  - Dazu buchbar: ${LOYALTY_ADDON.name} ${euro(LOYALTY_ADDON.priceCents)} im Monat, ${RESERVATION_PACK.name} einmalig ${euro(RESERVATION_PACK.priceCents)}`,
+    `- [Tarif-Finder](${base}/tarif-finder)`,
     `- [Von einem anderen System wechseln](${base}/wechseln)`,
     `- [Dokumentation](${base}/dokumentation)`,
     `- [API-Referenz](${base}/api-referenz), [OpenAPI](${base}/api/v1/openapi.json)`,
     `- [KI-Assistent über MCP](${base}/dokumentation/ki-assistent)`,
+    `- [Support](${base}/support)`,
+    `- [Über uns](${base}/ueber-uns)`,
     "",
     "## Tisch finden",
     "",

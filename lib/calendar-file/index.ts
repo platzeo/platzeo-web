@@ -47,7 +47,7 @@ const TEXTS = {
     persons: (n: number) => (n === 1 ? "1 guest" : `${n} guests`),
     phone: "Phone",
     manage: "Change or cancel",
-    inMail: "To change or cancel, use the link in your confirmation e-mail.",
+    inMail: "To change or cancel, use the link in your confirmation email.",
   },
 } as const;
 

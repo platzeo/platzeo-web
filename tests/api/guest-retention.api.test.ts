@@ -15,7 +15,7 @@ import { TEST_DATABASE_URL, TEST_DB_NAME, uniqueEmail, uniqueSlug } from "../hel
 import { CRON_SECRET, auditMark, auditSince } from "../helpers/events";
 import { createBookableRestaurant, type BookableRestaurant } from "../helpers/fixtures";
 import { request } from "../helpers/http";
-import { dateStrInTz } from "@/lib/dates";
+import { addDaysStr, dateStrInTz, todayStr } from "@/lib/dates";
 import { DELETED_GUEST_EMAIL, WALKIN_GUEST_EMAIL } from "@/lib/guest-placeholder";
 
 if (new URL(TEST_DATABASE_URL).pathname !== `/${TEST_DB_NAME}`) {
@@ -179,6 +179,8 @@ describe("one run", () => {
   let stamped: Guest;
   let onTheDay: Guest;
   let bookedAhead: Guest;
+  let waiting: Guest;
+  let giver: Guest;
 
   let oldVisit: typeof schema.reservations.$inferSelect;
   let report: Awaited<ReturnType<typeof retention.runGuestRetention>>;
@@ -187,7 +189,7 @@ describe("one run", () => {
 
   beforeAll(async () => {
     await resetDb();
-    home = await createBookableRestaurant();
+    home = await createBookableRestaurant({ waitlistEnabled: true });
     other = await createBookableRestaurant();
     const r = home.restaurant.id;
 
@@ -263,6 +265,24 @@ describe("one run", () => {
 
     fresh = await guest(r, 1);
 
+    // Not here for years, and waits for a table next week.
+    waiting = await guest(r, 48);
+    await reservation(waiting, 47);
+    await db.insert(schema.waitlistEntries).values({
+      restaurantId: r,
+      date: addDaysStr(todayStr(), 7),
+      timeFrom: "19:00",
+      timeTo: "19:00",
+      partySize: 2,
+      firstName: waiting.firstName,
+      lastName: waiting.lastName,
+      email: waiting.email,
+    });
+
+    // And one who bought a voucher the other day.
+    giver = await guest(r, 48);
+    await db.insert(schema.vouchers).values({ restaurantId: r, code: "RETAINTEST23", value: 5000, soldBy: "online", buyerEmail: giver.email });
+
     walkIn = await guest(r, 60, { firstName: "Walk-in", lastName: "", email: WALKIN_GUEST_EMAIL, phone: "", notes: null });
     await reservation(walkIn, 59);
 
@@ -275,7 +295,7 @@ describe("one run", () => {
     for (const g of [forgotten, neverCame, blockedCard, elsewhere, dayBefore]) {
       expect(await guestRow(g.id), g.lastName).toBeUndefined();
     }
-    for (const g of [regular, cardHolder, withAccount, bowler, eventGoer, fresh, walkIn, stamped, onTheDay, bookedAhead]) {
+    for (const g of [regular, cardHolder, withAccount, bowler, eventGoer, fresh, walkIn, stamped, onTheDay, bookedAhead, waiting, giver]) {
       expect(await guestRow(g.id), g.lastName).toMatchObject({
         firstName: g.firstName,
         lastName: g.lastName,
@@ -318,6 +338,7 @@ describe("one run", () => {
     expect(
       await db.select().from(schema.reservationManageTokens).where(eq(schema.reservationManageTokens.reservationId, oldVisit.id)),
     ).toEqual([]);
+    expect(await db.$count(schema.waitlistEntries, eq(schema.waitlistEntries.email, waiting.email))).toBe(1);
     // The blocked card went with its guest, the active and the stamped one stayed.
     expect(await db.select().from(schema.loyaltyCards).where(eq(schema.loyaltyCards.guestId, blockedCard.id))).toEqual([]);
     expect(await db.select().from(schema.loyaltyCards).where(eq(schema.loyaltyCards.guestId, cardHolder.id))).toHaveLength(1);

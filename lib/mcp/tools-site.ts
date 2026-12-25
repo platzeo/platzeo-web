@@ -112,7 +112,7 @@ const pageInput = z.object({
   directoryText: R.directoryText.describe(
     `A sentence about the restaurant for the directory, at most ${DIRECTORY_LIMITS.text} characters. null for the description from the profile.`,
   ),
-  menuUrl: R.menuUrl.describe("Full https:// link to the menu"),
+  menuUrl: R.menuUrl.describe("Full https:// link to the menu, shown on the booking page and in the directory"),
   slug: R.slug.describe(
     "The address of the booking page, <slug>.platzeo.de. The old address keeps leading to the new one. Only change it when the person asks.",
   ),

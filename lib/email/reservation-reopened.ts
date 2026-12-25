@@ -54,7 +54,7 @@ const COPY = {
       guest: "Your cancellation of the request no longer applies.",
       expired: "The message that your request had expired no longer applies.",
     },
-    next: "This does not reserve the table yet. You will get another e-mail as soon as your request is confirmed.",
+    next: "This does not reserve the table yet. You will get another email as soon as your request is confirmed.",
     restaurant: "Restaurant",
     dateTime: "Date &amp; time",
     persons: "Guests",

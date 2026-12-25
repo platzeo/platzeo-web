@@ -276,9 +276,9 @@ const STRINGS = {
   },
   en: {
     loading: "Loading…",
-    noToken: "This link is not valid. Please use the link from your confirmation e-mail.",
+    noToken: "This link is not valid. Please use the link from your confirmation email.",
     otherRestaurant:
-      "This link does not belong to this restaurant. Please open it exactly as it appears in your e-mail.",
+      "This link does not belong to this restaurant. Please open it exactly as it appears in your email.",
     invalidTitle: "Invalid link",
     failedTitle: "That did not work",
     retry: "Try again",
@@ -301,8 +301,8 @@ const STRINGS = {
     backToBooking: "To the booking page",
     tooLate: (hours: number | null) =>
       hours && hours > 0
-        ? `Online cancellation is only possible up to ${hours} ${hours === 1 ? "hour" : "hours"} before the start. Please call the restaurant.`
-        : "Online cancellation is no longer possible. Please call the restaurant.",
+        ? `You can only cancel online up to ${hours} ${hours === 1 ? "hour" : "hours"} before the start. Please call the restaurant.`
+        : "It is too late to cancel online. Please call the restaurant.",
     restaurant: "Restaurant",
     status: {
       confirmed: "Confirmed",
@@ -325,7 +325,7 @@ const STRINGS = {
       resource: "Really cancel this booking?",
       event: "Really cancel this sign-up?",
     } satisfies Record<ManageKind, string>,
-    cancelConfirmBody: "This cannot be undone. You will receive a confirmation by e-mail.",
+    cancelConfirmBody: "This cannot be undone. You will receive a confirmation by email.",
     keep: "Keep it",
     cancelYes: "Yes, cancel",
     cancelling: "Cancelling…",
@@ -334,7 +334,7 @@ const STRINGS = {
       resource: "Booking cancelled",
       event: "Sign-up cancelled",
     } satisfies Record<ManageKind, string>,
-    cancelledBody: "Your cancellation has been received. You will receive a confirmation by e-mail.",
+    cancelledBody: "Your cancellation has been received. You will receive a confirmation by email.",
   },
 } as const;
 

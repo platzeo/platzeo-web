@@ -41,6 +41,7 @@ import {
   type ReservationChange,
   type ReservationPatch,
 } from "@/lib/reservation-change";
+import { paymentsConfigured } from "@/lib/payments/config";
 import { paymentBriefs } from "@/lib/payments/summary";
 import type { PaymentBrief } from "@/lib/payments/words";
 import { statusMoments } from "@/lib/reservation-moments";
@@ -68,7 +69,7 @@ function shown(
   const offeredUntil = row.status === "pending" ? (row.offeredUntil?.toISOString() ?? null) : null;
   const p = payments.get(row.id);
   const payment = p ? { kind: p.kind === "card" ? ("card" as const) : ("deposit" as const), state: p.state, amount: p.amount, paid: p.paid, refunded: p.refunded, freeUntil: p.freeUntil } : null;
-  return { ...seen.reservation, status: row.status, offeredUntil, payment, guest: seen.guest };
+  return { ...seen.reservation, status: row.status, offeredUntil, ...(paymentsConfigured() ? { payment } : {}), guest: seen.guest };
 }
 
 async function namesOfTables(restaurantId: string, rows: Reservation[]): Promise<Map<string, string>> {

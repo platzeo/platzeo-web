@@ -290,7 +290,7 @@ describe("wallet buttons without credentials (AC-103)", () => {
     const en = mail({ lang: "en", selfSignup: true });
     expect(en).toContain('<html lang="en">');
     expect(en).toContain("Your loyalty card for Hafenküche");
-    expect(en).toContain("thank you for signing up");
+    expect(en).toContain("Thank you for signing up");
     expect(en).not.toMatch(/Treuekarte|Guthaben|Belohnung/);
   });
 });

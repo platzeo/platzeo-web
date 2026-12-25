@@ -115,7 +115,7 @@ const SUBJECTS = {
     reminder: (r: string, today?: boolean) => `Reminder: your reservation ${today ? "today" : "tomorrow"} – ${r}`,
     unanswered: (r: string, today?: boolean) => `Your request for ${today ? "today" : "tomorrow"} is not confirmed yet – ${r}`,
     expired: (r: string) => `Reservation expired – ${r}`,
-    changeDeclined: (r: string) => `Your change is not possible – ${r}`,
+    changeDeclined: (r: string) => `Your change could not be made – ${r}`,
     verification: (r: string) => `Please confirm your reservation – ${r}`,
     magicLink: "Your sign-in link – platzeo",
     eventSignup: (title: string) => `Sign-up confirmed – ${title}`,

@@ -13,7 +13,8 @@ export type WaitlistView =
   | { state: "waiting"; date: string; partySize: number; from: string; to: string }
   | { state: "offered"; date: string; partySize: number; time: string; until: { date: string; time: string; today: boolean }; terms: string | null }
   | { state: "paying"; date: string; partySize: number; time: string; payToken: string }
-  | { state: "booked"; date: string; partySize: number; time: string };
+  /** `asked`: the restaurant took its yes back and has not answered again. */
+  | { state: "booked" | "asked" | "cancelled"; date: string; partySize: number; time: string };
 
 const TEXTS = {
   de: {
@@ -34,6 +35,9 @@ const TEXTS = {
     decline: "Passt nicht",
     bookedTitle: "Ihr Tisch ist reserviert",
     bookedText: "Die Bestätigung kommt per E-Mail. Darin finden Sie auch den Link zum Ändern oder Absagen.",
+    askedTitle: "Ihre Reservierung ist noch nicht bestätigt",
+    askedText: "Sobald das Restaurant antwortet, erhalten Sie eine E-Mail.",
+    cancelledTitle: "Ihre Reservierung ist storniert",
     failed: "Das hat nicht geklappt. Bitte versuchen Sie es noch einmal.",
     call: "Telefon",
   },
@@ -44,17 +48,20 @@ const TEXTS = {
     overTitle: "This entry no longer exists",
     overText: "It was deleted, or the day is over.",
     waitingTitle: "You are on the waitlist",
-    waitingText: "You will get an email as soon as a table becomes free. Nothing is reserved yet.",
+    waitingText: "You will get an email as soon as a table becomes available. Nothing is reserved yet.",
     leave: "Leave the waitlist",
     left: "You are no longer on the waitlist",
     leftText: "Your details have been deleted.",
-    offeredTitle: "A table is free for you",
+    offeredTitle: "A table is available for you",
     until: (until: string) => `It is held for you until ${until}.`,
     payingTitle: "One step left",
     accept: "Take the table",
-    decline: "Does not suit me",
+    decline: "No, thank you",
     bookedTitle: "Your table is reserved",
     bookedText: "The confirmation is on its way by email. It also has the link to change or cancel.",
+    askedTitle: "Your reservation is not confirmed yet",
+    askedText: "You will get an email as soon as the restaurant answers.",
+    cancelledTitle: "Your reservation is cancelled",
     failed: "That did not work. Please try again.",
     call: "Phone",
   },
@@ -109,7 +116,15 @@ export function WaitlistClient({
   const over = left || view.state === "over";
   const title = left
     ? t.left
-    : { over: t.overTitle, waiting: t.waitingTitle, offered: t.offeredTitle, paying: t.payingTitle, booked: t.bookedTitle }[view.state];
+    : {
+        over: t.overTitle,
+        waiting: t.waitingTitle,
+        offered: t.offeredTitle,
+        paying: t.payingTitle,
+        booked: t.bookedTitle,
+        asked: t.askedTitle,
+        cancelled: t.cancelledTitle,
+      }[view.state];
 
   // The table is theirs once the card or the deposit is there.
   if (!left && view.state === "paying") {
@@ -137,13 +152,17 @@ export function WaitlistClient({
             </p>
             <p>{t.persons(view.partySize)}</p>
           </div>
-          <p className="text-sm text-[var(--color-on-surface-variant)]">
-            {view.state === "waiting"
-              ? t.waitingText
-              : view.state === "offered"
-                ? t.until(`${view.until.today ? "" : `${day(view.until.date)}, `}${t.uhr(view.until.time)}`)
-                : t.bookedText}
-          </p>
+          {view.state !== "cancelled" && (
+            <p className="text-sm text-[var(--color-on-surface-variant)]">
+              {view.state === "waiting"
+                ? t.waitingText
+                : view.state === "offered"
+                  ? t.until(`${view.until.today ? "" : `${day(view.until.date)}, `}${t.uhr(view.until.time)}`)
+                  : view.state === "asked"
+                    ? t.askedText
+                    : t.bookedText}
+            </p>
+          )}
           {view.state === "offered" && view.terms && <p className="text-sm text-[var(--color-on-surface)]">{view.terms}</p>}
         </>
       )}

@@ -1,8 +1,18 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { db } from "@/lib/db";
-import { guestAccounts, guestSessions, guests, loyaltyCards, loyaltyPrograms } from "@/lib/db/schema";
-import { GUEST_SESSION_COOKIE } from "@/lib/guest-auth";
+import {
+  eventSignups,
+  events,
+  guestAccounts,
+  guestSessions,
+  guests,
+  loyaltyCards,
+  loyaltyPrograms,
+  vouchers,
+  waitlistEntries,
+} from "@/lib/db/schema";
+import { GUEST_SESSION_COOKIE, guestAccountIsVerified } from "@/lib/guest-auth";
 import { isSharedGuestEmail } from "@/lib/guest-placeholder";
 import { retireWalletPassesOfGuest } from "@/lib/loyalty/wallet-retire";
 import { recordEvent, shortGuestName } from "@/lib/events";
@@ -10,9 +20,8 @@ import { queueAccountMail } from "@/lib/events/mail/guest-queue";
 import { hashToken } from "@/lib/security";
 import { todayStr } from "@/lib/dates";
 import { guestAccountLang } from "@/lib/guest-account-texts";
-import { loadGuestExport } from "@/app/api/admin/guests/_lib/export-data";
-import type { GuestExport } from "@/app/api/admin/guests/_lib/export-format";
-import { accountExportFileName, accountExportObject } from "./account-export";
+import { loadGuestExport, loadGuestRecords } from "@/app/api/admin/guests/_lib/export-data";
+import { accountExportFileName, accountExportObject, type RestaurantForAccount } from "./account-export";
 
 /**
  * A guest's own data: the export of everything that hangs on their account
@@ -44,11 +53,35 @@ export async function exportAccount(accountId: string) {
     .from(guests)
     .where(eq(guests.accountId, accountId));
 
-  const restaurants: GuestExport[] = [];
+  const restaurants: RestaurantForAccount[] = [];
   for (const row of rows) {
     if (isSharedGuestEmail(row.email)) continue;
     const data = await loadGuestExport(row.restaurantId, row.id);
     if (data) restaurants.push(data);
+  }
+
+  // Whoever only signed up for an event, waits for a table or bought a
+  // voucher has no guest record there. Found by the address, so only once it is proven.
+  if (guestAccountIsVerified(account)) {
+    const email = account.email.trim().toLowerCase();
+    const waits = await db
+      .selectDistinct({ id: waitlistEntries.restaurantId })
+      .from(waitlistEntries)
+      .where(eq(waitlistEntries.email, email));
+    const signups = await db
+      .selectDistinct({ id: events.restaurantId })
+      .from(eventSignups)
+      .innerJoin(events, eq(events.id, eventSignups.eventId))
+      .where(sql`lower(${eventSignups.email}) = ${email} OR ${eventSignups.guestAccountId} = ${accountId}`);
+    const bought = await db
+      .selectDistinct({ id: vouchers.restaurantId })
+      .from(vouchers)
+      .where(sql`lower(${vouchers.buyerEmail}) = ${email}`);
+    const known = new Set(rows.map((row) => row.restaurantId));
+    for (const id of new Set([...waits, ...signups, ...bought].map((r) => r.id))) {
+      if (!id || known.has(id)) continue;
+      restaurants.push({ ...(await loadGuestRecords(id, { id: null, email, accountId })), guest: null });
+    }
   }
 
   const lang = guestAccountLang(account.locale);

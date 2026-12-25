@@ -16,7 +16,7 @@
  * form (staff can add to it), and the guest reads it in the confirmation
  * mail and on the page behind the manage link anyway.
  */
-import { exportAsObject, type GuestExport } from "@/app/api/admin/guests/_lib/export-format";
+import { exportAsObject, recordsAsObject, type GuestExport, type GuestRecords } from "@/app/api/admin/guests/_lib/export-format";
 import { displayEmail } from "@/lib/guest-placeholder";
 import type { GuestAccountLang } from "@/lib/guest-account-texts";
 
@@ -32,9 +32,12 @@ export type AccountForExport = {
   createdAt: Date | null;
 };
 
+/** What one restaurant holds. `guest` null: it has no record of the person, only a sign-up or a place on the waitlist. */
+export type RestaurantForAccount = GuestRecords & { guest: GuestExport["guest"] | null };
+
 export const ACCOUNT_EXPORT_NOTE: Record<GuestAccountLang, string> = {
   de: "Diese Datei enthält, was zu Ihrem Gastkonto bei platzeo gespeichert ist: Ihre Kontodaten und, je Restaurant, was dort unter Ihrer E-Mail-Adresse geführt wird. Nicht enthalten ist, was ein Restaurant für sich selbst vermerkt hat: Notizen zu Ihrer Person und zu Ihrer Treuekarte, der Grund einzelner Buchungen auf der Karte und die Zahl nicht wahrgenommener Reservierungen. Darüber gibt Ihnen das jeweilige Restaurant Auskunft.",
-  en: "This file holds what is stored for your platzeo guest account: your account details and, per restaurant, what is kept there under your e-mail address. Not included is what a restaurant noted for its own use: notes about you and about your loyalty card, the reason given for a single booking on the card, and the number of reservations you did not show up for. Each restaurant informs you about those on request.",
+  en: "This file holds what is stored for your platzeo guest account: your account details and, per restaurant, what is kept there under your email address. Not included is what a restaurant noted for its own use: notes about you and about your loyalty card, the reason given for a single booking on the card, and the number of reservations you did not show up for. Each restaurant informs you about those on request.",
 };
 
 /** "platzeo-meine-daten-2026-10-08.json" / "platzeo-my-data-2026-10-08.json" */
@@ -46,14 +49,20 @@ const iso = (value: Date | null) => (value ? value.toISOString() : null);
 
 // ── German ────────────────────────────────────────────────────────
 
-function restaurantBlockDe(data: GuestExport) {
-  const worded = exportAsObject(data);
-  const { notizen: _notes, noShows: _noShows, ...gast } = worded.gast;
+function guestDe(data: GuestExport) {
+  const { notizen: _notes, noShows: _noShows, ...gast } = exportAsObject(data).gast;
   void _notes;
   void _noShows;
+  return gast;
+}
+
+function restaurantBlockDe({ guest, ...data }: RestaurantForAccount) {
+  const { exportiertAm, restaurant, ...worded } = recordsAsObject(data);
   return {
+    exportiertAm,
+    restaurant,
+    ...(guest ? { gast: guestDe({ ...data, guest }) } : {}),
     ...worded,
-    gast,
     treuekarten: worded.treuekarten.map(({ interneNotiz: _internal, buchungen, ...card }) => {
       void _internal;
       return {
@@ -94,27 +103,47 @@ const TRANSACTION_TYPE_EN: Record<string, string> = {
   expire: "Expiry",
 };
 const SIGNUP_STATUS_EN: Record<string, string> = { pending: "Open", confirmed: "Confirmed", cancelled: "Cancelled" };
+const CHANGE_STATUS_EN: Record<string, string> = {
+  open: "Open",
+  accepted: "Accepted",
+  declined: "Declined",
+  withdrawn: "Withdrawn",
+  outdated: "Expired",
+};
+const WAITLIST_STATUS_EN: Record<string, string> = { waiting: "Waiting", offered: "Table offered", booked: "Reserved" };
+const PAYMENT_KIND_EN: Record<string, string> = { card: "Card on file", deposit: "Deposit", ticket: "Ticket" };
+const PAYMENT_SUBJECT_EN: Record<string, string> = { reservation: "Reservation", signup: "Event", activity: "Activity", voucher: "Voucher" };
+const PAYMENT_STATUS_EN: Record<string, string> = {
+  open: "Open",
+  secured: "Card on file",
+  paid: "Paid",
+  expired: "Expired",
+  cancelled: "Cancelled",
+  released: "Card deleted",
+  skipped: "Accepted without payment",
+};
 const word = (map: Record<string, string>, key: string) => map[key] ?? key;
 
-function restaurantBlockEn(data: GuestExport) {
-  const g = data.guest;
+const guestEn = (g: GuestExport["guest"]) => ({
+  firstName: g.firstName,
+  lastName: g.lastName,
+  email: displayEmail(g.email),
+  phone: g.phone ?? "",
+  newsletter: g.marketingConsent,
+  newsletterConsentGivenAt: iso(g.marketingConsentAt),
+  newsletterConsentText: g.marketingConsentText ?? "",
+  newsletterService: g.newsletterAsked?.service ?? "",
+  newsletterConfirmationAskedAt: iso(g.newsletterAsked?.at ?? null),
+  guestAccount: g.hasAccount,
+  createdAt: iso(g.createdAt),
+  updatedAt: iso(g.updatedAt),
+});
+
+function restaurantBlockEn(data: RestaurantForAccount) {
   return {
     exportedAt: iso(data.exportedAt),
     restaurant: data.restaurantName,
-    guest: {
-      firstName: g.firstName,
-      lastName: g.lastName,
-      email: displayEmail(g.email),
-      phone: g.phone ?? "",
-      newsletter: g.marketingConsent,
-      newsletterConsentGivenAt: iso(g.marketingConsentAt),
-      newsletterConsentText: g.marketingConsentText ?? "",
-      newsletterService: g.newsletterAsked?.service ?? "",
-      newsletterConfirmationAskedAt: iso(g.newsletterAsked?.at ?? null),
-      guestAccount: g.hasAccount,
-      createdAt: iso(g.createdAt),
-      updatedAt: iso(g.updatedAt),
-    },
+    ...(data.guest ? { guest: guestEn(data.guest) } : {}),
     reservations: data.reservations.map((r) => ({
       date: r.date,
       time: r.time.slice(0, 5),
@@ -125,6 +154,7 @@ function restaurantBlockEn(data: GuestExport) {
       occasion: r.occasion ?? "",
       notes: r.notes ?? "",
       additionalDetails: r.customFields.map((f) => ({ question: f.label, answer: f.value })),
+      phoneOfReservation: r.phone ?? "",
       channel: word(SOURCE_EN, r.source),
       createdAt: iso(r.createdAt),
     })),
@@ -169,6 +199,66 @@ function restaurantBlockEn(data: GuestExport) {
       channel: word(SOURCE_EN, b.source),
       bookedAt: iso(b.createdAt),
     })),
+    vouchers: data.vouchers.map((v) => ({
+      valueEuro: v.value / 100,
+      boughtAt: iso(v.soldAt),
+      validUntil: v.validUntil,
+      for: v.recipientName,
+      message: v.message,
+      sentTo: v.deliverTo ?? "",
+    })),
+    withdrawals: data.withdrawals.map((w) => ({
+      name: w.name,
+      contract: w.contract,
+      email: w.email ?? "",
+      receivedAt: iso(w.receivedAt),
+    })),
+    requestedChanges: data.changeRequests.map((c) => ({
+      reservationDate: c.reservationDate,
+      reservationTime: c.reservationTime.slice(0, 5),
+      date: c.date,
+      time: c.time.slice(0, 5),
+      guests: c.partySize,
+      status: word(CHANGE_STATUS_EN, c.status),
+      requestedAt: iso(c.createdAt),
+      answeredAt: iso(c.answeredAt),
+    })),
+    waitlist: data.waitlist.map((w) => ({
+      date: w.date,
+      from: w.timeFrom.slice(0, 5),
+      to: w.timeTo.slice(0, 5),
+      guests: w.partySize,
+      firstName: w.firstName,
+      lastName: w.lastName,
+      email: displayEmail(w.email),
+      phone: w.phone,
+      status: word(WAITLIST_STATUS_EN, w.status),
+      joinedAt: iso(w.createdAt),
+    })),
+    regularReservations: data.series.map((s) => ({
+      everyWeeks: s.intervalWeeks,
+      from: s.startDate,
+      until: s.until,
+      time: s.time.slice(0, 5),
+      guests: s.partySize,
+      table: s.tables.join(" + "),
+      occasion: s.occasion ?? "",
+      notes: s.notes ?? "",
+      phone: s.phone ?? "",
+      createdAt: iso(s.createdAt),
+    })),
+    payments: data.payments.map((p) => ({
+      type: word(PAYMENT_KIND_EN, p.kind),
+      for: p.title ?? word(PAYMENT_SUBJECT_EN, p.subject),
+      visit: iso(p.visit),
+      status: word(PAYMENT_STATUS_EN, p.status),
+      amountEuro: p.amount / 100,
+      paidEuro: p.paid / 100,
+      refundedEuro: p.refunded / 100,
+      agreedAt: iso(p.termsAcceptedAt),
+      terms: p.termsText ?? "",
+      createdAt: iso(p.createdAt),
+    })),
   };
 }
 
@@ -181,7 +271,7 @@ const byRestaurant = (a: { restaurant: string }, b: { restaurant: string }) =>
 export function accountExportObject(
   lang: GuestAccountLang,
   account: AccountForExport,
-  restaurants: GuestExport[],
+  restaurants: RestaurantForAccount[],
   exportedAt: Date,
 ) {
   if (lang === "en") {
