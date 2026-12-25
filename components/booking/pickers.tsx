@@ -4,6 +4,7 @@
  * The parts of the booking form that the change of a reservation uses as
  * well: number of guests, calendar, times.
  */
+import { useRef } from "react";
 import { ChevronLeft, ChevronRight, Minus, Plus } from "lucide-react";
 import { formatBookingDate, getBookingStrings, type BookingLang } from "@/lib/booking-i18n";
 import { todayStr } from "@/lib/dates";
@@ -56,33 +57,52 @@ export function MonthCalendar({
 }) {
   const t = getBookingStrings(lang);
   const today = todayStr();
+  const days = useRef<HTMLDivElement>(null);
+  const dates = Array.from(
+    { length: getDaysInMonth(year, month) },
+    (_, i) => `${year}-${String(month + 1).padStart(2, "0")}-${String(i + 1).padStart(2, "0")}`,
+  );
+  const isOffered = (date: string) => date >= today && (available.has(date) || (fullSelectable && full.has(date)));
+  // Tab reaches the month once, on the chosen day or the first that can be
+  // chosen; the arrow keys go on from there.
+  const entry = isOffered(value) && dates.includes(value) ? value : dates.find(isOffered);
+  function onKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
+    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key];
+    const from = dates.indexOf((e.target as HTMLElement).dataset.date ?? "");
+    if (!step || from < 0) return;
+    e.preventDefault();
+    for (let i = from + step; i >= 0 && i < dates.length; i += step) {
+      if (!isOffered(dates[i])) continue;
+      days.current?.querySelector<HTMLElement>(`[data-date="${dates[i]}"]`)?.focus();
+      return;
+    }
+  }
   return (
     <>
       <div className="flex items-center justify-between mb-2">
         <button type="button" aria-label={t.prevMonth} disabled={!canPageBack} onClick={() => onPage(-1)} className={PAGE_BUTTON}>
           <ChevronLeft className="w-4 h-4" />
         </button>
-        <span className="font-display text-sm font-semibold text-[var(--color-on-surface)] whitespace-nowrap">
+        <span aria-live="polite" className="font-display text-sm font-semibold text-[var(--color-on-surface)] whitespace-nowrap">
           {t.months[month]} {year}
         </span>
         <button type="button" aria-label={t.nextMonth} disabled={!canPageForward} onClick={() => onPage(1)} className={PAGE_BUTTON}>
           <ChevronRight className="w-4 h-4" />
         </button>
       </div>
-      <div className="grid grid-cols-7 mb-1">
+      <div aria-hidden="true" className="grid grid-cols-7 mb-1">
         {t.daysShort.map((d) => (
           <div key={d} className="text-center text-xs font-semibold text-[var(--color-on-surface-variant)] py-1">
             {d}
           </div>
         ))}
       </div>
-      <div className="grid grid-cols-7 gap-0.5">
+      <div ref={days} role="group" aria-label={`${t.months[month]} ${year}`} onKeyDown={onKeyDown} className="grid grid-cols-7 gap-0.5">
         {Array.from({ length: getFirstDayOfMonth(year, month) }).map((_, i) => (
           <div key={`empty-${i}`} />
         ))}
-        {Array.from({ length: getDaysInMonth(year, month) }, (_, i) => {
+        {dates.map((dateStr, i) => {
           const d = i + 1;
-          const dateStr = `${year}-${String(month + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
           const isSelected = value === dateStr;
           const isFree = dateStr >= today && available.has(dateStr);
           const isFull = dateStr >= today && !isFree && full.has(dateStr);
@@ -92,7 +112,9 @@ export function MonthCalendar({
               type="button"
               aria-label={`${formatBookingDate(dateStr, lang)}${isFull ? `, ${guestTexts(lang).soldOut}` : ""}`}
               aria-pressed={isSelected}
-              disabled={!isFree && !(isFull && fullSelectable)}
+              data-date={dateStr}
+              tabIndex={dateStr === entry ? 0 : -1}
+              disabled={!isOffered(dateStr)}
               onClick={() => onSelect(dateStr)}
               className={cn(
                 "h-11 w-full min-w-0 flex items-center justify-center text-sm rounded-md transition-colors",

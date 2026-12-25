@@ -86,6 +86,9 @@ const STEP_HREF: Record<Exclude<GuideStepId, "email">, { open: string; done: str
   bookingPage: { open: "/admin/booking-page", done: "/admin/booking-page" },
 };
 
+/** The pages that say that the Impressum is missing. */
+const IMPRINT_PAGES = ["/admin/dashboard", "/admin/booking-page"];
+
 function stored(key: string, restaurantId: string): boolean {
   try {
     return window.localStorage.getItem(`${key}:${restaurantId}`) === "1";
@@ -221,7 +224,9 @@ export function SetupGuide() {
   // A restaurant that went live before an Impressum was needed stays live;
   // it is asked for one here (M-015). Not hidden with the guide.
   const imprintNotice =
-    state && (state.status === "active" || state.status === "trial") && !state.hasImprint ? <ImprintNotice /> : null;
+    state && (state.status === "active" || state.status === "trial") && !state.hasImprint && IMPRINT_PAGES.includes(pathname) ? (
+      <ImprintNotice />
+    ) : null;
   const steps = state?.steps ?? null;
   if (!state || !steps || hidden) return imprintNotice;
 
@@ -539,7 +544,8 @@ export function SetupGuide() {
 /**
  * For a restaurant that is in operation without an Impressum (it went live
  * before one was needed, or the link and the facts were removed since): it
- * stays online, and this asks for the Impressum above every admin page.
+ * stays online, and one line asks for the Impressum where the day begins and
+ * where it is entered.
  */
 function ImprintNotice() {
   return (
@@ -547,14 +553,12 @@ function ImprintNotice() {
     // pages that show their own status message keep the only one.
     <div
       data-testid="imprint-notice"
-      className="flex-shrink-0 border-b border-[var(--color-surface-container)] bg-[var(--color-surface-container-low)] px-4 py-3 text-sm leading-snug text-[var(--color-on-surface)] sm:px-8"
+      className="flex-shrink-0 border-b border-[var(--color-surface-container)] bg-[var(--color-surface-container-low)] px-4 py-2.5 text-sm leading-snug text-[var(--color-on-surface)] sm:px-8"
     >
-      <p className="max-w-3xl">
-        Ihre Buchungsseite hat noch kein Impressum. Gäste müssen sehen können, wer die Seite anbietet: Tragen Sie den
-        Link zu Ihrem eigenen Impressum ein oder die Angaben, aus denen Platzeo es erstellt. Ohne Impressum lässt sich
-        die Buchungsseite nicht wieder einschalten, wenn sie einmal ausgeschaltet ist.{" "}
+      <p>
+        Ihre Buchungsseite hat kein Impressum.{" "}
         <Link href="/admin/booking-page?tab=content&field=impressum-legal-name" className={LINK}>
-          Impressum eintragen
+          Eintragen
         </Link>
       </p>
     </div>

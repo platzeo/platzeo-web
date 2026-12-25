@@ -103,12 +103,14 @@ export default async function VerifyPage({ params, searchParams }: Props) {
         heroImageUrl={r.heroImageUrl ?? null}
       />
 
-      <VerifyClient
-        slug={slug}
-        token={typeof token === "string" && token ? token : null}
-        lang={lang}
-        linkLang={storedGuestLang(query.lang)}
-      />
+      <main>
+        <VerifyClient
+          slug={slug}
+          token={typeof token === "string" && token ? token : null}
+          lang={lang}
+          linkLang={storedGuestLang(query.lang)}
+        />
+      </main>
       <footer className="flex justify-center px-4 pb-8 text-[var(--color-on-surface-variant)]">
         <PoweredByBadge className="h-8" />
       </footer>

@@ -62,7 +62,7 @@ export function ManageFrame({
         logoAlt={r.name ?? title}
         heroImageUrl={r.heroImageUrl ?? null}
       />
-      {children}
+      <main>{children}</main>
       <footer className="flex justify-center px-4 pb-8 text-[var(--color-on-surface-variant)]">
         <PoweredByBadge className="h-8" />
       </footer>

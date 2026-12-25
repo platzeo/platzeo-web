@@ -270,8 +270,11 @@ export function BookingPageShell({
     <BookingForm {...bookingFormPropsFor(r, slug, lang)} {...(formProps ?? {})} />
   );
 
+  // The preview lies inside the admin's own <main>.
+  const Root = mode === "preview" ? "div" : "main";
+
   return (
-    <div className={rootClass} style={rootStyle} lang={t.htmlLang}>
+    <Root className={rootClass} style={rootStyle} lang={t.htmlLang}>
       {scopedCss && <style dangerouslySetInnerHTML={{ __html: scopedCss }} />}
       {/* The root layout says lang="de" for every page. An English booking
           page corrects the document itself, so browsers do not offer to
@@ -406,7 +409,7 @@ export function BookingPageShell({
         </div>
       </div>
       {tracking && <StatisticsConsent slug={slug} tracking={tracking} lang={lang} privacyUrl={r.privacyUrl ?? null} />}
-    </div>
+    </Root>
   );
 }
 

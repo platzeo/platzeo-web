@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { guestTexts } from "@/components/booking/guest-texts";
+import { useStepFocus } from "@/components/booking/use-step-focus";
 import { translateBookingError, type BookingLang } from "@/lib/booking-i18n";
 
 export type WaitlistView =
@@ -75,6 +76,8 @@ export function WaitlistClient({
   const [error, setError] = useState<string | null>(null);
   const [left, setLeft] = useState(false);
 
+  const heading = useStepFocus<HTMLHeadingElement>(left ? "left" : view.state);
+
   async function send(action: "accept" | "decline" | "leave") {
     setBusy(true);
     setError(null);
@@ -106,7 +109,9 @@ export function WaitlistClient({
 
   return (
     <div className="max-w-xl mx-auto px-4 sm:px-6 py-8 space-y-6">
-      <h2 className="font-display text-xl font-semibold text-[var(--color-on-surface)]">{title}</h2>
+      <h2 ref={heading} tabIndex={-1} className="font-display text-xl font-semibold text-[var(--color-on-surface)] outline-none">
+        {title}
+      </h2>
       {over ? (
         <p className="text-sm text-[var(--color-on-surface-variant)]">{left ? t.leftText : t.overText}</p>
       ) : (

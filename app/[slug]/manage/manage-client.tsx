@@ -13,6 +13,7 @@ import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CalendarLinks } from "@/components/booking/calendar-links";
 import { DetailRow } from "@/components/booking/detail-row";
+import { useStepFocus } from "@/components/booking/use-step-focus";
 import { guestTexts } from "@/components/booking/guest-texts";
 import { PartySizePicker } from "@/components/booking/pickers";
 import { calendarLinks } from "@/lib/calendar-file";
@@ -362,6 +363,10 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
   const [coming, setComing] = useState<number | null>(null);
   const [answering, setAnswering] = useState(false);
   const [version, setVersion] = useState(0);
+  // The button pressed is gone in the next state; the focus goes to its heading.
+  const focus = useStepFocus<HTMLHeadingElement>(
+    changing ? "change" : cancelled ? "cancelled" : showCancelConfirm ? "ask" : "details",
+  );
   const reload = useCallback(() => setVersion((v) => v + 1), []);
 
   useEffect(() => {
@@ -501,6 +506,7 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
     return (
       <div className="max-w-xl mx-auto px-4 sm:px-6 py-8">
         <ChangeForm
+          heading={focus}
           slug={slug}
           token={token}
           lang={lang}
@@ -553,7 +559,7 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
       )}
       {cancelled && (
         <div role="status">
-          <h3 className="font-semibold text-[var(--color-on-surface)] mb-1">{s.cancelledTitle[kind]}</h3>
+          <h3 ref={focus} tabIndex={-1} className="font-semibold text-[var(--color-on-surface)] mb-1 outline-none">{s.cancelledTitle[kind]}</h3>
           <p className="text-sm text-[var(--color-on-surface-variant)]">{s.cancelledBody}</p>
         </div>
       )}
@@ -590,7 +596,11 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
 
       <section>
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 mb-5">
-          <h2 className="font-display text-xl font-semibold text-[var(--color-on-surface)]">
+          <h2
+            ref={cancelled || showCancelConfirm ? undefined : focus}
+            tabIndex={-1}
+            className="font-display text-xl font-semibold text-[var(--color-on-surface)] outline-none"
+          >
             {s.details[kind]}
           </h2>
           {/* Plain text with a dot in the status colour, no pill (G-33). */}
@@ -682,7 +692,7 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
           {canCancel && showCancelConfirm && (
             <div className="space-y-4">
               <div>
-                <h3 className="font-semibold text-[var(--color-on-surface)] mb-1">{s.cancelConfirmTitle[kind]}</h3>
+                <h3 ref={focus} tabIndex={-1} className="font-semibold text-[var(--color-on-surface)] mb-1 outline-none">{s.cancelConfirmTitle[kind]}</h3>
                 {data.payment?.beforeCancel && (
                   <p className="text-sm text-[var(--color-on-surface)] mb-1">{data.payment.beforeCancel}</p>
                 )}
