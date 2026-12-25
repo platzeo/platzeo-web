@@ -115,3 +115,24 @@ describe("PUT /api/admin/tables/[id]", () => {
     expect(res.status, res.body).toBe(200);
   });
 });
+
+it("makes several tables at once, or none when one of the names is taken", async () => {
+  const home = await createOwnedRestaurant();
+  const jar = await login(home.owner.email, home.owner.password);
+  const [area] = await db.insert(schema.areas).values({ restaurantId: home.restaurant.id, name: "Garten" }).returning();
+  const make = (json: object) => request("/api/admin/tables/several", { jar, json: { count: 3, seats: 4, prefix: "T", areaId: area.id, ...json } });
+  const garden = async () =>
+    (await db.select().from(schema.tables).where(eq(schema.tables.areaId, area.id))).map((t) => `${t.name}/${t.maxCapacity}`).sort();
+
+  // T3 is there already.
+  expect((await make({ firstNumber: 2 })).json<{ error: string }>().error).toContain("T2, T3.");
+  expect(await garden()).toEqual([]);
+  expect((await make({ firstNumber: 12 })).status).toBe(201);
+  expect(await garden()).toEqual(["T12/4", "T13/4", "T14/4"]);
+
+  const [foreign] = await db
+    .insert(schema.areas)
+    .values({ restaurantId: (await createOwnedRestaurant()).restaurant.id, name: "Garten" })
+    .returning();
+  expect((await make({ firstNumber: 20, areaId: foreign.id })).status).toBe(400);
+});

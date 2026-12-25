@@ -74,18 +74,19 @@ test("a failed submit of a new reservation says so where the user is looking (VO
   const dialog = page.getByRole("dialog", { name: "Neue Reservierung anlegen" });
   const submit = dialog.getByRole("button", { name: "Reservierung anlegen" });
 
-  // Nothing filled in, the sheet scrolled to its end: the hint is above the
-  // button and the first field that needs a look comes into view.
+  // Nothing filled in, the sheet with everything on it scrolled to its end:
+  // the field that is missing comes into view, then says what it needs.
+  const guest = dialog.getByLabel("Gast", { exact: true });
+  await dialog.getByRole("button", { name: "Mehr", exact: true }).click();
   await scrollToEnd(dialog);
   await submit.click();
-  await expect(dialog.getByRole("alert").filter({ hasText: "Bitte prüfen Sie die markierten Felder" })).toBeInViewport({ ratio: 1 });
-  await expect(dialog.getByLabel("Vorname")).toBeInViewport({ ratio: 1 });
-  await expect(dialog.getByText("Vorname ist erforderlich")).toBeInViewport({ ratio: 1 });
+  await expect(guest).toBeFocused();
+  await expect(guest).toBeInViewport({ ratio: 1 });
+  await guest.press("Enter");
+  await expect(dialog.getByText("Bitte den Gast angeben")).toBeInViewport({ ratio: 1 });
 
-  await dialog.getByLabel("Vorname").fill("Bernd");
-  await dialog.getByLabel("Nachname").fill("Hofmann");
-  await dialog.getByLabel("Telefon").fill("069 123456");
-  await expect(dialog.getByText("Bitte prüfen Sie die markierten Felder")).toHaveCount(0);
+  await guest.fill("Bernd Hofmann 069 123456");
+  await expect(dialog.getByText("Bitte den Gast angeben")).toHaveCount(0);
 
   // The server refuses: the message is on screen, the input is kept.
   await page.route("**/api/admin/reservations", (route) =>
@@ -96,7 +97,7 @@ test("a failed submit of a new reservation says so where the user is looking (VO
   await scrollToEnd(dialog);
   await submit.click();
   await expect(dialog.getByRole("alert").filter({ hasText: "Der Server hat einen Fehler gemeldet" })).toBeInViewport({ ratio: 1 });
-  await expect(dialog.getByLabel("Vorname")).toHaveValue("Bernd");
+  await expect(guest).toHaveValue("Bernd Hofmann 069 123456");
   await expect(submit).toBeInViewport({ ratio: 1 });
 });
 

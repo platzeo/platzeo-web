@@ -5,6 +5,7 @@ import { Loader2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { localDateStr, cn } from "@/lib/utils";
 import { todayAsLocalDate, todayStr as restaurantToday } from "@/lib/dates";
+import { useAccess } from "@/components/access-provider";
 import { useAdminStore } from "@/lib/store";
 import { useRealtimeTick } from "@/lib/realtime-client";
 import { axisRange, laneCount } from "@/lib/calendar-layout";
@@ -17,6 +18,7 @@ import {
   TIME_COLUMN,
   gridHeight,
   isDrawn,
+  minutesToClock,
   openingMinute,
   placeDay,
   useClosures,
@@ -56,7 +58,8 @@ interface DayCalendarProps {
 }
 
 export function DayCalendar({ date, onDateChange }: DayCalendarProps) {
-  const { openReservationDetail } = useAdminStore();
+  const { openReservationDetail, openNewReservation } = useAdminStore();
+  const { can } = useAccess();
   const [reservations, setReservations] = useState<CalendarReservation[]>([]);
   const [shifts, setShifts] = useState<CalendarShift[]>([]);
   const [loading, setLoading] = useState(true);
@@ -267,6 +270,7 @@ export function DayCalendar({ date, onDateChange }: DayCalendarProps) {
                 isToday={isToday}
                 nowMinute={nowMinute}
                 onOpen={openReservationDetail}
+                onNew={can("reservations.create") ? (minute) => openNewReservation({ date: dateStr, time: minutesToClock(minute) }) : undefined}
               />
             </div>
           </div>

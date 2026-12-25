@@ -36,6 +36,7 @@ import {
   resources,
   restaurantMailOutbox,
   reservationChangeRequests,
+  reservationSeries,
   restaurants,
   tables,
   waitlistEntries,
@@ -46,6 +47,7 @@ import {
   dailySummary,
   eventSignupNotice,
   reservationNotice,
+  seriesNotice,
   waitlistNotice,
   type NoticeGuest,
   type NoticeMail,
@@ -54,6 +56,7 @@ import {
 import { sendMail } from "@/lib/email/transport";
 import { reportError } from "@/lib/error-report";
 import { isDeletedGuestEmail, isPlaceholderEmail } from "@/lib/guest-placeholder";
+import type { SeriesOutcome } from "@/lib/series/make";
 import { wantsMail, type RestaurantMailKind } from "./kinds";
 import { loadNotificationSettings, resolveRecipients } from "./settings";
 
@@ -225,6 +228,36 @@ async function buildWaitlist(row: OutboxRow, restaurant: NoticeRestaurant): Prom
   };
 }
 
+/** What the nightly job could not do for a reservation that repeats (lib/series). */
+async function buildSeriesGaps(row: OutboxRow, restaurant: NoticeRestaurant): Promise<Built> {
+  if (!row.entityId) return { skip: "gone" };
+  const [found] = await db
+    .select({ series: reservationSeries, guest: guests })
+    .from(reservationSeries)
+    .innerJoin(guests, eq(guests.id, reservationSeries.guestId))
+    .where(and(eq(reservationSeries.id, row.entityId), eq(reservationSeries.restaurantId, row.restaurantId)))
+    .limit(1);
+  if (!found) return { skip: "gone" };
+  const { closed = [], withoutTable = [], otherTable = [] } = row.payload as Partial<
+    Pick<SeriesOutcome, "closed" | "withoutTable" | "otherTable">
+  >;
+  const [first] = [...withoutTable, ...otherTable.map((o) => o.date), ...closed].sort();
+  if (!first) return { skip: "empty" };
+  return {
+    replyTo: null,
+    mail: seriesNotice({
+      restaurant,
+      guestName: noticeGuest(found.guest).name,
+      time: found.series.time.slice(0, 5),
+      partySize: found.series.partySize,
+      closed,
+      withoutTable,
+      otherTable,
+      adminUrl: adminOpenUrl(row.restaurantId, { date: first }),
+    }),
+  };
+}
+
 async function buildEventSignup(row: OutboxRow, restaurant: NoticeRestaurant): Promise<Built> {
   if (!row.entityId) return { skip: "gone" };
   const [found] = await db
@@ -345,6 +378,8 @@ function build(row: OutboxRow, restaurant: NoticeRestaurant, now: Date): Promise
     case "reservation.changed":
     case "reservation.change_requested":
       return buildReservation(row, restaurant);
+    case "series.gaps":
+      return buildSeriesGaps(row, restaurant);
     case "waitlist.fits":
       return buildWaitlist(row, restaurant);
     case "event.signup":

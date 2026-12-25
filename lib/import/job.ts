@@ -463,6 +463,8 @@ async function importBatch(
       notes: r.notes,
       source: "phone" as const,
       reminderSentAt: zonedDateTime(addDaysStr(r.date, -1), r.time),
+      // Whether these guests came is kept in the other system, at least for now.
+      autoNoShowOff: true,
       createdAt: now,
       updatedAt: now,
     };

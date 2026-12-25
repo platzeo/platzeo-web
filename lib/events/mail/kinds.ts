@@ -20,6 +20,8 @@ export const RESTAURANT_MAIL_KINDS = [
   "reservation.change_requested",
   /** A table is free that fits somebody on the waitlist. */
   "waitlist.fits",
+  /** The nightly job left dates of a regular out, or found them no table. */
+  "series.gaps",
   "event.signup",
   "event.signup.cancelled",
   "resource.booking",
@@ -85,9 +87,10 @@ export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
 export function wantsMail(kind: RestaurantMailKind, settings: NotificationSettings): boolean {
   switch (kind) {
     case "reservation.request":
-    // Both wait for the restaurant to do something, as a request does.
+    // All wait for the restaurant to do something, as a request does.
     case "reservation.change_requested":
     case "waitlist.fits":
+    case "series.gaps":
       return settings.newRequest;
     case "reservation.confirmed":
       return settings.newReservation === "each";

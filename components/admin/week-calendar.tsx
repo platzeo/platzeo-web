@@ -5,6 +5,7 @@ import { Loader2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { localDateStr, cn } from "@/lib/utils";
 import { isoWeekStr, todayAsLocalDate, todayStr as restaurantToday } from "@/lib/dates";
+import { useAccess } from "@/components/access-provider";
 import { useAdminStore } from "@/lib/store";
 import { useRealtimeTick } from "@/lib/realtime-client";
 import { axisRange } from "@/lib/calendar-layout";
@@ -16,6 +17,7 @@ import {
   TIME_COLUMN,
   gridHeight,
   isDrawn,
+  minutesToClock,
   openingMinute,
   placeDay,
   useClosures,
@@ -61,7 +63,8 @@ interface WeekCalendarProps {
 }
 
 export function WeekCalendar({ date, onDateChange, onDayClick }: WeekCalendarProps = {}) {
-  const { openReservationDetail } = useAdminStore();
+  const { openReservationDetail, openNewReservation } = useAdminStore();
+  const { can } = useAccess();
   const [internalWeekStart, setInternalWeekStart] = useState(() => getMonday(todayAsLocalDate()));
 
   const weekStart = date ? getMonday(date) : internalWeekStart;
@@ -325,6 +328,7 @@ export function WeekCalendar({ date, onDateChange, onDayClick }: WeekCalendarPro
                     isToday={dateStr === todayStr}
                     nowMinute={nowMinute}
                     onOpen={openReservationDetail}
+                    onNew={can("reservations.create") ? (minute) => openNewReservation({ date: dateStr, time: minutesToClock(minute) }) : undefined}
                     onMore={() => onDayClick?.(d)}
                     className="border-r border-[var(--color-surface-container)] last:border-r-0"
                   />

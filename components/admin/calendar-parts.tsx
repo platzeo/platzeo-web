@@ -5,7 +5,7 @@
  * the arrows and "Heute", the segmented switch, and the time grid of one day.
  * The rules for the axis and for placing entries are in lib/calendar-layout.ts.
  */
-import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { addDaysStr, minuteOfDayInTz, todayStr } from "@/lib/dates";
@@ -20,7 +20,8 @@ import {
   type LayoutOptions,
   type PlacedEntry,
 } from "@/lib/calendar-layout";
-import type { ReservationStatus } from "@/lib/types";
+import type { Guest, ReservationStatus } from "@/lib/types";
+import { GuestSigns, guestSignsText, useNoShowWarnAfter } from "@/components/admin/guest-facts";
 
 /* ── Data ─────────────────────────────────────────────────────────── */
 
@@ -36,7 +37,7 @@ export interface CalendarReservation {
   /** Every table of the reservation; two or more for a combination. */
   tableIds?: string[];
   tableNames?: string[];
-  guest: { firstName: string; lastName: string } | null;
+  guest: (Pick<Guest, "firstName" | "lastName"> & Partial<Guest>) | null;
   table: { name: string } | null;
   /** When the row last changed (ISO); stands in for `completedAt` on older visits. */
   updatedAt?: string | null;
@@ -418,6 +419,10 @@ export function useGridScale(): GridScale {
   return useCoarsePointer() ? SCALE_COARSE : SCALE_FINE;
 }
 
+/** 1170 → "19:30" */
+export const minutesToClock = (minute: number) =>
+  `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+
 /** Room above the first hour line, so that its label is not cut in half. */
 export const GRID_TOP = 10;
 /** Width of the column with the hour labels. */
@@ -544,6 +549,8 @@ interface DayColumnProps {
   /** The restaurant's minute of the day, for the red line on today's column. */
   nowMinute: number;
   onOpen: (id: string) => void;
+  /** Enter a reservation at this minute of the day: a click on free time. */
+  onNew?: (minute: number) => void;
   /** Opens the whole day; "+n" calls it. */
   onMore?: () => void;
   className?: string;
@@ -560,9 +567,18 @@ export function DayColumn({
   isToday,
   nowMinute,
   onOpen,
+  onNew,
   onMore,
   className,
 }: DayColumnProps) {
+  const warnAfter = useNoShowWarnAfter();
+  /** The half hour under the mouse. */
+  const [aimed, setAimed] = useState<number | null>(null);
+  const minuteAt = (e: MouseEvent<HTMLElement>) => {
+    const y = e.clientY - e.currentTarget.getBoundingClientRect().top - GRID_TOP;
+    const minute = axis.startHour * 60 + Math.floor(y / scale.pxPerMinute / 30) * 30;
+    return Math.min(Math.max(minute, axis.startHour * 60), axis.endHour * 60 - 30);
+  };
   const dense = view === "week";
   const row = dense ? scale.rowWeek : scale.rowDay;
   const titleLine = dense ? TITLE_WEEK : TITLE_DAY;
@@ -614,6 +630,27 @@ export function DayColumn({
         </div>
       )}
 
+      {/* Free time: a click enters a reservation there. The button in the
+          header does the same for the keyboard. */}
+      {onNew && (
+        <div
+          data-free-time
+          className="absolute inset-0 cursor-pointer"
+          onMouseMove={(e) => setAimed(minuteAt(e))}
+          onMouseLeave={() => setAimed(null)}
+          onClick={(e) => onNew(minuteAt(e))}
+        >
+          {aimed !== null && (
+            <span
+              className="absolute left-0.5 right-0.5 rounded-md px-1.5 text-[11px] font-medium text-[var(--color-primary)] bg-[var(--color-primary)]/10 pointer-events-none pointer-coarse:hidden"
+              style={{ top: `${yOf(aimed, axis, scale)}px`, height: `${30 * scale.pxPerMinute}px`, lineHeight: `${30 * scale.pxPerMinute}px` }}
+            >
+              + {minutesToClock(aimed)}
+            </span>
+          )}
+        </div>
+      )}
+
       {/* Reservations */}
       {placed.map((p) => {
         const r = p.entry;
@@ -633,7 +670,7 @@ export function DayColumn({
         const detail = `${persons}${tables ? ` · ${tables}` : ""}`;
         const describe = `${time} ${name}, ${r.partySize} ${r.partySize === 1 ? "Person" : "Personen"}${
           tables ? `, ${tables.includes("+") ? "Tische" : "Tisch"} ${tables}` : ", kein Tisch"
-        }`;
+        }${[guestSignsText(r.guest, warnAfter)].filter(Boolean).map((s) => `, ${s}`).join("")}`;
         const box = {
           top: `${top}px`,
           left: `calc(${leftPct}% + 2px)`,
@@ -673,6 +710,7 @@ export function DayColumn({
                     >
                       {name}
                     </span>
+                    <GuestSigns guest={r.guest} className="self-center" />
                     {inlineDetail && (
                       <span className="text-xs text-[var(--color-on-surface-variant)] whitespace-nowrap flex-shrink-0 max-w-[45%] truncate">
                         {detail}
@@ -700,11 +738,12 @@ export function DayColumn({
                   </span>
                   <span
                     className={cn(
-                      "font-medium text-[var(--color-on-surface)] truncate leading-tight",
+                      "flex items-center gap-1 font-medium text-[var(--color-on-surface)] leading-tight min-w-0",
                       dense ? "text-[11px]" : "text-sm",
                     )}
                   >
-                    {name}
+                    <span className="truncate">{name}</span>
+                    <GuestSigns guest={r.guest} />
                   </span>
                   {height > 40 && (
                     <span

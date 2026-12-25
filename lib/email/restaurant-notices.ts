@@ -280,6 +280,44 @@ export function waitlistNotice(data: {
   };
 }
 
+// ── A reservation that repeats ────────────────────────────────────
+
+export function seriesNotice(data: {
+  restaurant: NoticeRestaurant;
+  guestName: string;
+  time: string;
+  partySize: number;
+  /** YYYY-MM-DD */
+  closed: string[];
+  withoutTable: string[];
+  otherTable: { date: string; table: string }[];
+  adminUrl: string;
+}): NoticeMail {
+  const days = (dates: string[]) => h(dates.map(shortDay).join(", "));
+  const what = data.withoutTable.length > 0 ? "Kein Tisch frei" : data.closed.length > 0 ? "Termin entfällt" : "Anderer Tisch";
+  return {
+    subject: subjectLine(`${what} für ${data.guestName}, ${persons(data.partySize)}, ${data.time} Uhr`),
+    html: wrap(
+      `
+    ${headline("Neue Termine einer Serie")}
+    ${paragraph("Guten Tag,")}
+    ${paragraph(
+      `f&uuml;r ${h(data.guestName)} (${h(persons(data.partySize))}, ${h(data.time)} Uhr) hat Platzeo die n&auml;chsten Termine angelegt.`,
+    )}
+    ${block([
+      ...(data.withoutTable.length > 0 ? [row("Ohne Tisch angelegt", days(data.withoutTable))] : []),
+      ...(data.otherTable.length > 0
+        ? [row("Anderer Tisch", h(data.otherTable.map((o) => `${shortDay(o.date)} (${o.table})`).join(", ")))]
+        : []),
+      ...(data.closed.length > 0 ? [row("Nicht angelegt, geschlossen", days(data.closed))] : []),
+    ])}
+    ${primaryButton(data.adminUrl, "Reservierungen öffnen")}
+  `,
+      data.restaurant,
+    ),
+  };
+}
+
 // ── Event sign-ups ────────────────────────────────────────────────
 
 export type EventSignupNotice = {

@@ -86,6 +86,7 @@ describe("which setting switches which mail", () => {
       "reservation.confirmed",
       "reservation.change_requested",
       "waitlist.fits",
+      "series.gaps",
       "event.signup",
       "resource.booking",
     ]);

@@ -193,6 +193,13 @@ export interface Guest {
   notes?: string | null;
   marketingConsent?: boolean;
   noShowCount?: number;
+  vip?: boolean;
+  allergies?: string | null;
+  /** Before today. */
+  visits?: number;
+  lastVisit?: string | null;
+  /** Somebody else with this number who often did not come. */
+  sameNumberAs?: { name: string; noShowCount: number } | null;
 }
 
 export interface Reservation {
@@ -210,6 +217,8 @@ export interface Reservation {
   combinedTableIds: string[];
   /** Counts the changes; sent back with a change so nobody overwrites another's (lib/reservation-revision.ts). */
   revision?: number;
+  /** The series this date belongs to. */
+  seriesId?: string | null;
   status: ReservationStatus;
   /** With `cancelled`: a request the restaurant declined, shown as "Abgelehnt". */
   declined?: boolean;

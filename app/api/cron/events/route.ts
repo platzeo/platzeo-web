@@ -10,9 +10,12 @@ import { drainPushOutbox } from "@/lib/events/push/drain";
 import { pruneEvents } from "@/lib/events/retention";
 import { runGuestRetention } from "@/lib/guests/retention";
 import { pruneImports, resumeImports } from "@/lib/import/job";
+import { markNoShows } from "@/lib/no-shows";
 import { pruneIdempotencyKeys } from "@/lib/loyalty/idempotency";
 import { outdateChangeRequests } from "@/lib/guest-change";
 import { checkWaitlists, pruneWaitlist } from "@/lib/waitlist";
+import { dispatchCreated } from "@/lib/reservation-webhooks";
+import { continueSeries } from "@/lib/series";
 import { drainWebhookOutbox, pruneWebhooks } from "@/lib/webhooks";
 
 /**
@@ -34,10 +37,12 @@ import { drainWebhookOutbox, pruneWebhooks } from "@/lib/webhooks";
  *  - `waitlist`: offers that ran out, and tables that became free for
  *    somebody who waits (lib/waitlist). First, so its mails leave at once.
  *  - An import whose process is gone goes on (lib/import/job.ts).
+ *  - `noShows`: reservations nobody came for (lib/no-shows.ts).
  * All but the first run next to each other: a webhook receiver that is slow
  * or a long import holds up no mail.
  *
- * prune (nightly): anonymises guests 36 months after their last visit or
+ * prune (nightly): makes the next dates of reservations that repeat
+ * (lib/series), anonymises guests 36 months after their last visit or
  * booking (lib/guests/retention.ts) and deletes what is past its retention:
  * audit entries, realtime events and push rows (lib/events/retention.ts),
  * webhook deliveries (lib/webhooks.ts), rate-limit windows that ended
@@ -67,14 +72,15 @@ async function push() {
   // The drains catch their own errors.
   const waitlist = await checkWaitlists();
   await attempt("change requests", () => outdateChangeRequests());
-  const [guestMail, webhooks, mail, domains] = await Promise.all([
+  const [guestMail, webhooks, mail, domains, noShows] = await Promise.all([
     drainGuestMail(),
     drainWebhookOutbox(),
     drainRestaurantMail({ summaries: true }),
     checkDueDomains(),
+    attempt("no-shows", () => markNoShows()),
     attempt("imports", () => resumeImports()),
   ]);
-  return { job: "push", ...report, webhooks, mail, guestMail, domains, waitlist };
+  return { job: "push", ...report, webhooks, mail, guestMail, domains, waitlist, noShows };
 }
 
 async function prune() {
@@ -95,7 +101,15 @@ async function prune() {
     bookingEvents: await attempt("booking events", () => pruneBookingEvents()),
     imports: await attempt("imports", () => pruneImports()),
     waitlist: await attempt("waitlist", () => pruneWaitlist()),
+    series: await attempt("series", () => nextOfSeries()),
   };
+}
+
+async function nextOfSeries() {
+  const { created, failed } = await continueSeries();
+  for (const one of created) dispatchCreated(one);
+  if (failed > 0) throw new Error(`${failed} series could not be continued`);
+  return { created: created.length };
 }
 
 /** The result, or null and a log line when it failed. */

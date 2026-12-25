@@ -93,35 +93,6 @@ export const bookingReservationSchema = z.object({
   notes: z.string().optional(),
 });
 
-// ── Admin reservation (new reservation modal) ───────────────────────
-
-// Staff can enter a caller with a name and one way to reach them: an e-mail
-// address or a phone number. Only online guests need an address.
-const CONTACT_REQUIRED = "Bitte E-Mail oder Telefonnummer angeben";
-
-export const adminReservationSchema = z
-  .object({
-    date: dateField,
-    time: timeField,
-    partySize: z.number().int().min(1, "Mindestens 1 Person").max(200, "Höchstens 200 Personen"),
-    firstName: z.string().trim().min(1, "Vorname ist erforderlich"),
-    lastName: z.string().trim().min(1, "Nachname ist erforderlich"),
-    email: z.string().trim().email("E-Mail-Adresse ist ungültig").or(z.literal("")),
-    phone: z.string().trim(),
-    tableId: z.string().optional(),
-    combinedTableIds: z.array(z.string()).optional(),
-    source: z.enum(["phone", "walkin", "online"]),
-    occasion: z.string().optional(),
-    notes: z.string().optional(),
-    status: z.enum(["pending", "confirmed", "seated"]),
-  })
-  .superRefine((value, ctx) => {
-    if (!value.email && value.phone.replace(/\D/g, "").length < 5) {
-      ctx.addIssue({ code: "custom", path: ["email"], message: CONTACT_REQUIRED });
-      ctx.addIssue({ code: "custom", path: ["phone"], message: CONTACT_REQUIRED });
-    }
-  });
-
 /** Which notice about the review mail the form showed; an unknown one counts as none. */
 const reviewNoticeField = z
   .string()
@@ -199,7 +170,9 @@ export const adminReservationApiSchema = z.object({
   // walk-in is anonymous (lib/guest-placeholder.ts). The route asks for one
   // of e-mail and phone unless the source is "walkin".
   guestEmail: z.string().trim().max(254).email().or(z.literal("")).optional(),
-  guestFirstName: z.string().trim().min(1, "guestFirstName is required").max(100),
+  /** A guest the restaurant knows; the other guest fields are then not read. */
+  guestId: z.string().uuid().optional(),
+  guestFirstName: z.string().trim().min(1, "Bitte geben Sie den Vornamen ein.").max(100).optional(),
   guestLastName: z.string().trim().max(100).optional(),
   guestPhone: z.string().max(50).optional(),
   /** Change the stored profile of a known guest to the name and phone sent. */
@@ -209,6 +182,8 @@ export const adminReservationApiSchema = z.object({
   tableId: z.string().optional(),
   combinedTableIds: z.array(z.string()).optional(),
   requiredTagIds: z.array(z.string().uuid()).optional(),
+  /** Without a table: choose one in this area. */
+  areaId: z.string().uuid().optional(),
   durationMinutes: z.number().int().positive().max(MAX_VISIT_MINUTES).optional(),
   bufferMinutes: boundedRule("bufferMinutes").optional(),
   status: z.enum(["pending", "confirmed", "seated", "completed", "cancelled", "no_show"]).optional(),
@@ -315,6 +290,9 @@ export const restaurantUpdateSchema = z.object({
   confirmationMode: z.enum(["instant", "request"]).optional(),
   requireEmailVerification: z.boolean().optional(),
   tableWarningMinutes: boundedRule("tableWarningMinutes").optional(),
+  noShowWarnAfter: boundedRule("noShowWarnAfter").optional(),
+  noShowAsksFirst: z.boolean().optional(),
+  autoNoShowMinutes: boundedRule("autoNoShowMinutes").nullable().optional(),
   floorPlanElements: z.array(
     z.union([
       // Polyline (wall)

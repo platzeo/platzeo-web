@@ -7,8 +7,8 @@ import {
 } from "@/lib/db/schema";
 import { eq, and, count, gte, lte, sql } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
-import { guestOnReservation, reservationWindow } from "@/lib/permissions/day-plan";
-import { withMailFlag } from "@/lib/reservation-guest-mail";
+import { reservationWindow } from "@/lib/permissions/day-plan";
+import { guestsShown } from "@/lib/guests/shown";
 import { todayStr } from "@/lib/dates";
 import { countOpenRequests } from "@/lib/open-requests";
 
@@ -76,9 +76,10 @@ export async function GET(request: NextRequest) {
     .limit(limit)
     .offset(offset);
 
+  const shown = await guestsShown(ctx, rows.map((r) => r.guest));
   const result = rows.map((r) => ({
     ...r.reservation,
-    guest: withMailFlag(guestOnReservation(ctx, r.guest), r.guest),
+    guest: shown(r.guest),
     table: r.table,
   }));
 

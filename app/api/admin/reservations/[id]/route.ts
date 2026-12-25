@@ -11,8 +11,8 @@ import { eq, and } from "drizzle-orm";
 import { authorize, notFound, type RestaurantContext } from "@/lib/permissions/authorize";
 import { apiError, isUuid, readJson, validationError } from "@/lib/api-errors";
 import type { RestaurantPermission } from "@/lib/permissions/catalogue";
-import { canSeeReservationDate, guestOnReservation } from "@/lib/permissions/day-plan";
-import { withMailFlag } from "@/lib/reservation-guest-mail";
+import { canSeeReservationDate } from "@/lib/permissions/day-plan";
+import { guestShown } from "@/lib/guests/shown";
 import { statusMoments } from "@/lib/reservation-moments";
 import { queueMailForChange, type GuestNotified } from "@/lib/events/mail/guest-queue";
 import { dispatchReservationChange } from "@/lib/webhooks";
@@ -70,7 +70,7 @@ async function loadForAnswer(ctx: RestaurantContext, id: string) {
     declined: requestKind === "declined",
     withdrawn: requestKind === "withdrawn",
     changeRequest: (await openChangeRequests([row.reservation.id])).get(row.reservation.id) ?? null,
-    guest: withMailFlag(guestOnReservation(ctx, row.guest), row.guest),
+    guest: await guestShown(ctx, row.guest),
     table: row.table,
   };
 }

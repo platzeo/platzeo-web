@@ -29,6 +29,8 @@ export interface ReservationEmailData {
   byGuest?: boolean;
   /** The restaurant's own words above and below the facts, as it wrote them. */
   own?: OwnTexts;
+  /** One sentence about the series the visit belongs to. */
+  series?: string | null;
 }
 
 const BRAND_GREEN = "#14422b";
@@ -693,6 +695,8 @@ function ownText(data: Pick<ReservationEmailData, "own" | "guestName" | "date" |
     .join("");
   return `<p style="margin:${where === "above" ? "16px 0 0" : "24px 0 0"};font-size:16px;color:${TEXT_SECONDARY};line-height:1.6;">${html}</p>`;
 }
+const seriesNote = (data: ReservationEmailData) =>
+  data.series ? `<p style="margin:16px 0 0;font-size:15px;color:${TEXT_SECONDARY};line-height:1.6;">${h(data.series)}</p>` : "";
 
 // ─── Reservation mails ──────────────────────────────────────────────
 
@@ -705,6 +709,7 @@ export function bookingConfirmedHtml(data: ReservationEmailData): string {
     ${paragraph(c.confirmed.intro(data.restaurantName))}
     ${ownText(data, "above")}
     ${detailsBlock(data)}
+    ${seriesNote(data)}
     ${manageBlock(data.manageUrl, data.lang)}
     ${calendarBlock(data.calendarLinks, data.lang)}
     ${ownText(data, "below")}
@@ -734,6 +739,7 @@ export function bookingCancelledHtml(data: ReservationEmailData): string {
     ${paragraph(c.cancelled.intro(data.restaurantName))}
     ${ownText(data, "above")}
     ${detailsBlock(data)}
+    ${seriesNote(data)}
     ${ownText(data, "below")}
     ${restaurantContactLine(data, c.cancelled.contact)}
   `, "reservation", data.lang);
@@ -764,6 +770,7 @@ export function bookingChangedHtml(
     ${paragraph((data.byGuest ? c.changed.introByGuest : c.changed.intro)(data.restaurantName))}
     ${detailsBlock(data)}
     <p style="margin:16px 0 0;font-size:14px;color:${TEXT_MUTED};line-height:1.5;">${c.changed.previous}: ${h(data.previousDate)}, ${timeLabel(data.previousTime, data.lang)}${data.previousPartySize ? `, ${c.changed.persons(data.previousPartySize)}` : ""}</p>
+    ${seriesNote(data)}
     ${manageBlock(data.manageUrl, data.lang)}
     ${calendarBlock(data.calendarLinks, data.lang)}
     ${restaurantContactLine(data, data.byGuest ? c.confirmed.contact : c.changed.contact)}

@@ -8,11 +8,16 @@ import {
 import { and, eq, ne, notLike, sql } from "drizzle-orm";
 import { type NextRequest } from "next/server";
 import { authorize } from "@/lib/permissions/authorize";
+import { searchGuests } from "@/lib/guests/search";
 import { DELETED_GUEST_EMAIL, WALKIN_GUEST_EMAIL, isPlaceholderEmail } from "@/lib/guest-placeholder";
 
 export async function GET(request: NextRequest) {
   const ctx = await authorize("guests.read");
   if (ctx instanceof Response) return ctx;
+
+  // `?q=`: the few guests that match what is being typed, for the reservation form.
+  const q = request.nextUrl.searchParams.get("q");
+  if (q !== null) return Response.json(await searchGuests(ctx.restaurantId, q));
 
   // `?email=`: the guest with exactly this address, for the reservation
   // form ("this address belongs to …"). An empty list when there is none.
@@ -48,6 +53,7 @@ export async function GET(request: NextRequest) {
       phone: guests.phone,
       notes: guests.notes,
       noShowCount: guests.noShowCount,
+      vip: guests.vip,
       createdAt: guests.createdAt,
       updatedAt: guests.updatedAt,
       reservationCount: sql<number>`count(${reservations.id})::int`,

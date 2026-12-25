@@ -56,6 +56,7 @@ import {
 // Which reservations hold a table, and when a table is not free right now,
 // is one rule for the whole product: lib/table-state.ts.
 import { HOLDING_STATUSES, notFreeRightNow, rightNow } from "@/lib/table-state";
+import { asksFirst } from "@/lib/no-shows";
 import { loadBookingGate } from "@/lib/billing/gate";
 import { consumeReservationQuota, type ConsumeResult } from "@/lib/billing/quota";
 import { sendQuotaMailsInBackground } from "@/lib/billing/notify";
@@ -227,10 +228,13 @@ export async function POST(
 
   const needsVerification = restaurant.requireEmailVerification;
 
+  // Somebody who stayed away too often, if the restaurant set a rule for it.
+  const byHand = await asksFirst(restaurant, { email, phone });
+
   // If email verification is required, reservation stays pending until verified
   const status = needsVerification
     ? "pending"
-    : requestMode || restaurant.confirmationMode === "request"
+    : requestMode || byHand || restaurant.confirmationMode === "request"
       ? "pending"
       : "confirmed";
 

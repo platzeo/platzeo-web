@@ -9,6 +9,7 @@ import {
   Save,
   AlertTriangle,
   Sparkles,
+  Star,
   Mail,
   Download,
   Trash2,
@@ -336,6 +337,8 @@ export default function GuestsPage() {
   const [editEmail, setEditEmail] = useState("");
   const [editPhone, setEditPhone] = useState("");
   const [editNotes, setEditNotes] = useState("");
+  const [editAllergies, setEditAllergies] = useState("");
+  const [editVip, setEditVip] = useState(false);
   const [editDirty, setEditDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -396,6 +399,8 @@ export default function GuestsPage() {
         setEditEmail(displayEmail(data.email));
         setEditPhone(data.phone || "");
         setEditNotes(data.notes || "");
+        setEditAllergies(data.allergies || "");
+        setEditVip(data.vip);
       })
       .catch((err) => {
         if (cancelled) return;
@@ -503,15 +508,18 @@ export default function GuestsPage() {
         email: editEmail,
         phone: editPhone,
         notes: editNotes || null,
+        allergies: editAllergies || null,
+        vip: editVip,
       });
       const next = {
         firstName: updated.firstName as string,
         lastName: updated.lastName as string,
         email: updated.email as string,
         phone: (updated.phone as string | null) ?? "",
+        vip: updated.vip,
       };
       setGuests((prev) => prev.map((g) => (g.id === detail.id ? { ...g, ...next } : g)));
-      setDetail((prev) => (prev ? { ...prev, ...next, notes: updated.notes ?? null } : null));
+      setDetail((prev) => (prev ? { ...prev, ...next, notes: updated.notes ?? null, allergies: updated.allergies ?? null } : null));
       setEditFirstName(next.firstName);
       setEditLastName(next.lastName);
       setEditEmail(displayEmail(next.email));
@@ -767,6 +775,7 @@ export default function GuestsPage() {
                             >
                               {name}
                             </span>
+                            {guest.vip && <Star className="w-3.5 h-3.5 text-[var(--color-primary)] flex-shrink-0" aria-label="VIP" />}
                             {guest.loyaltyCard && (
                               <Sparkles
                                 className="@3xl:hidden w-3.5 h-3.5 text-[var(--color-primary)] flex-shrink-0"
@@ -957,6 +966,30 @@ export default function GuestsPage() {
                     handleEditChange();
                   }}
                 />
+                <Input
+                  id="guest-allergies"
+                  label="Allergien"
+                  value={editAllergies}
+                  maxLength={500}
+                  autoComplete="off"
+                  className={TOUCH_FIELD}
+                  onChange={(e) => {
+                    setEditAllergies(e.target.value);
+                    handleEditChange();
+                  }}
+                />
+                <label className="flex items-center gap-3 min-h-11 text-sm text-[var(--color-on-surface)] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={editVip}
+                    onChange={(e) => {
+                      setEditVip(e.target.checked);
+                      handleEditChange();
+                    }}
+                    className="w-5 h-5 accent-[var(--color-primary)]"
+                  />
+                  VIP
+                </label>
                 <div className="flex flex-col gap-1">
                   <label
                     htmlFor={notesId}
@@ -1004,6 +1037,8 @@ export default function GuestsPage() {
                   <ReadOnlyField label="Name" value={fullName(detail)} />
                   <ReadOnlyField label="E-Mail" value={displayEmail(detail.email)} />
                   <ReadOnlyField label="Telefon" value={detail.phone || ""} />
+                  {detail.vip && <ReadOnlyField label="VIP" value="Ja" />}
+                  {detail.allergies && <ReadOnlyField label="Allergien" value={detail.allergies} />}
                   <ReadOnlyField label="Notizen" value={detail.notes || ""} />
                 </dl>
                 {detail.marketingConsent && (

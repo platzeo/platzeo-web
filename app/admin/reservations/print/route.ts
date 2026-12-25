@@ -103,12 +103,15 @@ export async function GET(request: NextRequest) {
 
   const body = shown
     .map(({ r, g }) => {
+      const shared = isSharedGuestEmail(g.email);
       const notes = [
+        ...(shared || !g.allergies ? [] : [`Allergien: ${g.allergies}`]),
+        ...(!shared && g.vip ? ["VIP"] : []),
         r.occasion,
         r.notes,
         ...(r.customFields ?? []).filter((f) => f.value).map((f) => `${f.label}: ${f.value}`),
         // Contact data that a merge left over is of no use at the door.
-        ...(isSharedGuestEmail(g.email) ? [] : (g.notes ?? "").split("\n").filter((line) => !LEFT_OVER.test(line))),
+        ...(shared ? [] : (g.notes ?? "").split("\n").filter((line) => !LEFT_OVER.test(line))),
       ].filter(Boolean);
       const names = reservationTableIds(r).map((id) => tableName.get(id)).filter(Boolean);
       return `<tr>

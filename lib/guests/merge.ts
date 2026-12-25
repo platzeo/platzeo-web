@@ -14,7 +14,7 @@
  */
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { auditLog, eventSignups, events, guestMailOutbox, guests, loyaltyCards, loyaltyTransactions, resourceBookings } from "@/lib/db/schema";
+import { auditLog, eventSignups, events, guestMailOutbox, guests, loyaltyCards, loyaltyTransactions, reservationSeries, resourceBookings } from "@/lib/db/schema";
 import { recordEvent, shortGuestName } from "@/lib/events";
 import { displayEmail, isPlaceholderEmail, isSharedGuestEmail } from "@/lib/guest-placeholder";
 import { foldName, phoneKey } from "@/lib/import/values";
@@ -107,6 +107,8 @@ export function mergedProfile(kept: Guest, other: Guest): Partial<typeof guests.
     phone,
     notes: left.join("\n") || null,
     noShowCount: kept.noShowCount + other.noShowCount,
+    vip: kept.vip || other.vip,
+    allergies: [...new Set([kept.allergies?.trim(), other.allergies?.trim()].filter(Boolean))].join(", ") || null,
     createdAt: kept.createdAt < other.createdAt ? kept.createdAt : other.createdAt,
     // Asked a while ago under either record, or asked not to be: that holds for the person.
     reviewAskedAt: [kept.reviewAskedAt, other.reviewAskedAt].reduce((a, b) => (a && b ? (a > b ? a : b) : (a ?? b))),
@@ -150,6 +152,8 @@ export async function mergeGuests(ctx: RestaurantContext, keptId: string, otherI
       .update(resourceBookings)
       .set({ guestId: kept.id, updatedAt: now })
       .where(and(eq(resourceBookings.guestId, other.id), eq(resourceBookings.restaurantId, restaurantId)));
+
+    await tx.update(reservationSeries).set({ guestId: kept.id, updatedAt: now }).where(eq(reservationSeries.guestId, other.id));
 
     // One card per programme: a second one hands its balance over.
     const cards = await tx
