@@ -15,7 +15,8 @@ import { readableError } from "./save-helpers";
 const EXPECTED: Record<"off" | "none" | "unusable" | "ready", AccountView> = {
   off: { state: "none", line: accountLine(null), canDisconnect: false, smallBusiness: false },
   none: { state: "none", line: accountLine(null), canDisconnect: false, smallBusiness: false },
-  unusable: { state: "started", line: "…", canDisconnect: true, smallBusiness: false },
+  // The tallest of its states: two lines and two buttons.
+  unusable: { state: "missing", line: "Stripe braucht noch: Bankverbindung, ein Ausweisfoto und das Geburtsdatum.", canDisconnect: false, smallBusiness: false },
   ready: { state: "ready", line: "…", canDisconnect: true, smallBusiness: false },
 };
 
@@ -31,6 +32,8 @@ export function PaymentAccount({ state, feesNamed }: { state: "off" | "none" | "
   const [known, setAccount] = useState<AccountView | null>(null);
   const [failed, setFailed] = useState(false);
   const [absent, setAbsent] = useState(false);
+  /** What the placeholder took: a shorter answer gives nothing back. */
+  const [room, setRoom] = useState(0);
   const [asking, setAsking] = useState(false);
   const go = useAsyncAction();
   const loading = !known && !failed;
@@ -70,6 +73,7 @@ export function PaymentAccount({ state, feesNamed }: { state: "off" | "none" | "
     api.admin
       .getPaymentAccount()
       .then((view) => {
+        setRoom(document.getElementById("stripe-konto")?.offsetHeight ?? 0);
         setAccount(view);
         if (back === "refresh") void open("setup");
       })
@@ -92,7 +96,7 @@ export function PaymentAccount({ state, feesNamed }: { state: "off" | "none" | "
 
   const setup = account && ["none", "cut_off", "started", "missing", "no_payouts"].includes(account.state);
   return (
-    <div id="stripe-konto" className={`space-y-3 scroll-mt-6 ${loading ? "invisible" : ""}`} aria-busy={loading}>
+    <div id="stripe-konto" className={`space-y-3 scroll-mt-6 ${loading ? "invisible" : ""}`} style={{ minHeight: room }} aria-busy={loading}>
       {!account ? (
         <p role="alert" className="text-sm text-[var(--color-error)]">
           Der Stand Ihres Stripe-Kontos konnte nicht geladen werden. Bitte laden Sie die Seite neu.

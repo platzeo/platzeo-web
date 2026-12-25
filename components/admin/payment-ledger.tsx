@@ -77,7 +77,7 @@ export function PaymentLedger() {
   const name = (r: LedgerRow) => (
     <>
       {r.about && can("reservations.read") ? (
-        <button type="button" onClick={() => openReservationDetail(r.about!.id)} className="text-left font-medium text-[var(--color-on-surface)] hover:underline pointer-coarse:min-h-11">
+        <button type="button" onClick={() => openReservationDetail(r.about!.id)} className="text-left font-medium text-[var(--color-on-surface)] hover:underline pointer-coarse:-my-3 pointer-coarse:py-3">
           {r.about.label}
         </button>
       ) : (
