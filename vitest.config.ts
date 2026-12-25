@@ -40,7 +40,7 @@ export default defineConfig({
           // run one after the other, and each may reset the database in
           // beforeAll.
           pool: "forks",
-          poolOptions: { forks: { singleFork: true } },
+          maxWorkers: 1,
           // For the tests of one file marked `concurrent`.
           maxConcurrency: 8,
           testTimeout: 30_000,
