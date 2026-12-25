@@ -516,7 +516,7 @@ export function SignupsDialog({
                       <Button
                         size="sm"
                         variant={s.arrivedAt ? "tertiary" : "secondary"}
-                        className="h-11 pointer-fine:h-9"
+                        className="h-11 pointer-fine:h-9 mr-2"
                         aria-pressed={s.arrivedAt !== null}
                         aria-label={`${fullName(s)} ist da`}
                         disabled={busy}

@@ -32,11 +32,14 @@ export function ReservationPayment({
   reservationId,
   payment,
   upcoming,
+  alone = false,
   onChanged,
 }: {
   reservationId: string;
   /** The guest can still cancel. */
   upcoming: boolean;
+  /** In a window of its own, with nothing above it. */
+  alone?: boolean;
   payment: PaymentDetail;
   /** Something was done: load it and the list again. */
   onChanged: () => Promise<void>;
@@ -91,7 +94,7 @@ export function ReservationPayment({
 
   const small = "text-xs leading-relaxed text-[var(--color-on-surface-variant)]";
   return (
-    <section aria-label="Zahlung" data-testid="reservation-payment" className="space-y-2 pt-4 border-t border-[var(--color-surface-container)]">
+    <section aria-label="Zahlung" data-testid="reservation-payment" className={`space-y-2${alone ? "" : " pt-4 border-t border-[var(--color-surface-container)]"}`}>
       <p className="text-sm font-medium text-[var(--color-on-surface)]">{payment.words}</p>
       {holds && upcoming && !payment.late && payment.deadline && (
         <p className={small}>Kostenlos stornierbar bis {at(payment.deadline)}</p>

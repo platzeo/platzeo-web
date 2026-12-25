@@ -309,7 +309,7 @@ export default function EventsPage() {
               <Button
                 size="sm"
                 variant="secondary"
-                className="pointer-coarse:h-11 mr-1"
+                className="pointer-coarse:h-11 mr-1 max-sm:mr-0 max-sm:w-full"
                 onClick={() => setSignupsFor(ev)}
               >
                 <Users className="w-3.5 h-3.5" />

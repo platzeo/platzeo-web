@@ -34,6 +34,7 @@ export function PaymentModal({ paymentId, title, onClose, onChanged }: { payment
           reservationId=""
           payment={payment}
           upcoming
+          alone
           onChanged={async () => {
             await load();
             onChanged();
