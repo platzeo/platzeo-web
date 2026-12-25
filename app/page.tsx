@@ -1,8 +1,7 @@
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
 import { MarketingNav } from "@/components/marketing/nav";
 import { MarketingFooter } from "@/components/marketing/footer";
-import { SkipLink, headingClass } from "@/components/marketing/page-shell";
+import { ArrowLink, SkipLink, headingClass } from "@/components/marketing/page-shell";
 import { DEMO_SLUG, marketingMetadata } from "@/components/marketing/site";
 import { contactHref } from "@/lib/contact/rules";
 import { restaurantOrigin, rootOrigin } from "@/lib/restaurant-url";
@@ -64,26 +63,6 @@ const screenClass =
   "w-full border border-[var(--color-surface-container-high)] object-cover object-left-top sm:object-top";
 
 
-
-function ArrowLink({
-  href,
-  className = "",
-  children,
-}: {
-  href: string;
-  className?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <Link
-      href={href}
-      className={`group inline-flex min-h-12 items-center gap-2.5 whitespace-nowrap text-lg font-bold text-[var(--color-primary)] xl:text-[1.1875rem] ${className}`}
-    >
-      {children}
-      <ArrowRight className="w-5 h-5 flex-shrink-0 transition-transform group-hover:translate-x-0.5" />
-    </Link>
-  );
-}
 
 /* ─── Hero ─────────────────────────────────────────────────────── */
 function Hero() {

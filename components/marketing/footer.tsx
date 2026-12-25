@@ -6,7 +6,7 @@ const columns = [
   {
     heading: "Produkt",
     links: [
-      { label: "Features", href: "/features" },
+      { label: "Funktionen", href: "/features" },
       { label: "Integrationen", href: "/integrationen" },
       { label: "Preise", href: "/preise" },
       { label: "Zu platzeo wechseln", href: "/wechseln" },
@@ -39,6 +39,7 @@ const legalLinks = [
 // are German.
 const ENGLISH: Record<string, string> = {
   Produkt: "Product",
+  Funktionen: "Features",
   Integrationen: "Integrations",
   Preise: "Prices",
   "Zu platzeo wechseln": "Switch to platzeo",

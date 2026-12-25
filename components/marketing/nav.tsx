@@ -5,7 +5,7 @@ import { MobileMenu } from "./mobile-menu";
 import type { GuestLang } from "@/lib/guest-language";
 
 const navItems = [
-  { label: "Features", href: "/features" },
+  { label: "Funktionen", href: "/features" },
   { label: "Integrationen", href: "/integrationen" },
   { label: "Preise", href: "/preise" },
   { label: "Dokumentation", href: "/dokumentation" },
