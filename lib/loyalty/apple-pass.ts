@@ -195,6 +195,52 @@ function formatDateDE(d: Date): string {
   return `${day}.${month}.${year}`;
 }
 
+// ─── The pass of a deleted card ─────────────────────────────────────────────
+
+/**
+ * What replaces the pass of a deleted card on the phone: void, without name,
+ * number, balance and code. Without a web service address the phone does not
+ * ask for it again.
+ */
+export async function generateEmptyApplePass(serialNumber: string): Promise<Buffer> {
+  const certs = loadCerts();
+  return signedPass({
+    formatVersion: 1,
+    passTypeIdentifier: certs.passTypeIdentifier,
+    teamIdentifier: certs.teamIdentifier,
+    organizationName: "platzeo",
+    serialNumber,
+    description: "Treuekarte",
+    logoText: "Treuekarte",
+    voided: true,
+    backgroundColor: rgbString(FALLBACK_BG),
+    foregroundColor: rgbString(WHITE),
+    labelColor: rgbString(WHITE),
+    storeCard: { primaryFields: [{ key: "deleted", label: "", value: "Karte gelöscht" }] },
+  });
+}
+
+function signedPass(passJson: Record<string, unknown>): Buffer {
+  const certs = loadCerts();
+  const image = placeholderPng();
+  const pass = new PKPass(
+    {
+      "pass.json": Buffer.from(JSON.stringify(passJson), "utf8"),
+      "icon.png": image,
+      "icon@2x.png": image,
+      "logo.png": image,
+      "logo@2x.png": image,
+    },
+    {
+      wwdr: certs.wwdr,
+      signerCert: certs.signerCert,
+      signerKey: certs.signerKey,
+      signerKeyPassphrase: certs.signerKeyPassphrase,
+    },
+  );
+  return pass.getAsBuffer();
+}
+
 // ─── Pass generation ────────────────────────────────────────────────────────
 
 export async function generateApplePass(input: ApplePassInput): Promise<Buffer> {
@@ -309,24 +355,5 @@ export async function generateApplePass(input: ApplePassInput): Promise<Buffer> 
     },
   };
 
-  const icon = placeholderPng();
-  const logo = placeholderPng();
-
-  const pass = new PKPass(
-    {
-      "pass.json": Buffer.from(JSON.stringify(passJson), "utf8"),
-      "icon.png": icon,
-      "icon@2x.png": icon,
-      "logo.png": logo,
-      "logo@2x.png": logo,
-    },
-    {
-      wwdr: certs.wwdr,
-      signerCert: certs.signerCert,
-      signerKey: certs.signerKey,
-      signerKeyPassphrase: certs.signerKeyPassphrase,
-    },
-  );
-
-  return pass.getAsBuffer();
+  return signedPass(passJson);
 }

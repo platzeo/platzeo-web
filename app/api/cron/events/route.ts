@@ -15,6 +15,7 @@ import { drainNewsletter } from "@/lib/integrations/newsletter";
 import { takeOverUnsubscribes } from "@/lib/integrations/unsubscribes";
 import { markNoShows } from "@/lib/no-shows";
 import { pruneIdempotencyKeys } from "@/lib/loyalty/idempotency";
+import { emptyWallets } from "@/lib/loyalty/wallet-retire";
 import { outdateChangeRequests } from "@/lib/guest-change";
 import { checkWaitlists, pruneWaitlist } from "@/lib/waitlist";
 import { dispatchCreated } from "@/lib/reservation-webhooks";
@@ -59,7 +60,8 @@ import { drainWebhookOutbox, pruneWebhooks } from "@/lib/webhooks";
  * prune (nightly): asks the newsletter services who unsubscribed there
  * (lib/integrations/unsubscribes.ts), makes the next dates of reservations that
  * repeat (lib/series), anonymises guests 36 months after their last visit or
- * booking (lib/guests/retention.ts) and deletes what is past its retention:
+ * booking (lib/guests/retention.ts), takes the names of deleted guests off
+ * their passes (lib/loyalty/wallet-retire.ts) and deletes what is past its retention:
  * audit entries, realtime events and push rows (lib/events/retention.ts),
  * webhook deliveries (lib/webhooks.ts), rate-limit windows that ended
  * (lib/api-rate-limit.ts), loyalty and API idempotency keys
@@ -121,6 +123,7 @@ async function prune() {
     ...events,
     unsubscribes,
     guestRetention,
+    walletPasses: await attempt("prune", "wallet passes", () => emptyWallets()),
     webhookOutbox: webhooks?.webhookOutbox ?? null,
     webhookDeliveries: webhooks?.webhookDeliveries ?? null,
     rateLimits: await attempt("prune", "rate limits", () => pruneRateLimits()),

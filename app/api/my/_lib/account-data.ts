@@ -14,7 +14,7 @@ import {
 } from "@/lib/db/schema";
 import { GUEST_SESSION_COOKIE, guestAccountIsVerified } from "@/lib/guest-auth";
 import { isSharedGuestEmail } from "@/lib/guest-placeholder";
-import { retireWalletPassesOfGuest } from "@/lib/loyalty/wallet-retire";
+import { leaveWallets, scheduleEmptyingWallets } from "@/lib/loyalty/wallet-retire";
 import { recordEvent, shortGuestName } from "@/lib/events";
 import { queueAccountMail } from "@/lib/events/mail/guest-queue";
 import { hashToken } from "@/lib/security";
@@ -146,22 +146,17 @@ export async function deleteAccount(accountId: string, opts: { deleteCards: bool
         .where(eq(loyaltyCards.accountId, accountId))
     : [];
 
-  // Before the rows are gone: a pass in Google Wallet has to be told.
-  for (const guestId of new Set(cards.map((c) => c.guestId))) {
-    await retireWalletPassesOfGuest(guestId);
-  }
-
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     if (cards.length > 0) {
-      await tx.delete(loyaltyCards).where(
-        and(
-          eq(loyaltyCards.accountId, accountId),
-          inArray(
-            loyaltyCards.id,
-            cards.map((c) => c.id),
-          ),
+      const gone = and(
+        eq(loyaltyCards.accountId, accountId),
+        inArray(
+          loyaltyCards.id,
+          cards.map((c) => c.id),
         ),
-      );
+      )!;
+      await leaveWallets(tx, gone);
+      await tx.delete(loyaltyCards).where(gone);
       for (const card of cards) {
         await recordEvent(
           { guest: { id: card.guestId, firstName: card.firstName, lastName: card.lastName } },
@@ -183,4 +178,6 @@ export async function deleteAccount(accountId: string, opts: { deleteCards: bool
     if (deleted) await queueAccountMail(tx, "account.deleted", null, { ...deleted, cardsDeleted: cards.length });
     return { deleted: !!deleted, cardsDeleted: cards.length };
   });
+  if (cards.length > 0) scheduleEmptyingWallets();
+  return result;
 }

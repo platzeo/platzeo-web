@@ -2,12 +2,13 @@ import { db } from "@/lib/db";
 import { effectiveCardStatus } from "@/lib/loyalty/card-state";
 import { loyaltyCards, loyaltyPrograms, restaurants, guests } from "@/lib/db/schema";
 import { eq, or } from "drizzle-orm";
-import { generateApplePass } from "@/lib/loyalty/apple-pass";
+import { generateApplePass, generateEmptyApplePass } from "@/lib/loyalty/apple-pass";
 import {
   isOurPassType,
   isUuidSerial,
   parseApplePassAuth,
 } from "@/lib/loyalty/apple-webservice-auth";
+import { isPassToEmpty, passWasEmptied } from "@/lib/loyalty/wallet-retire";
 import { restaurantOrigin } from "@/lib/restaurant-url";
 import { safeEqual } from "@/lib/security";
 
@@ -59,6 +60,15 @@ export async function GET(
     )
     .limit(1);
 
+  // The card is deleted: the phone gets a pass with nothing of the guest in it.
+  if (!row && (await isPassToEmpty(serialNumber, token))) {
+    const empty = await generateEmptyApplePass(serialNumber);
+    await passWasEmptied(serialNumber, token);
+    return new Response(new Uint8Array(empty), {
+      status: 200,
+      headers: { "Content-Type": "application/vnd.apple.pkpass", "Last-Modified": new Date().toUTCString() },
+    });
+  }
   if (!row || !safeEqual(row.card.qrToken, token)) {
     return new Response("Unauthorized", { status: 401 });
   }

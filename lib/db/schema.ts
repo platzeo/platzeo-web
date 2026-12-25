@@ -2160,6 +2160,32 @@ export const loyaltyAppleDeviceRegistrations = pgTable(
   ],
 );
 
+/**
+ * Passes of deleted cards that still have to lose the guest's name (0099,
+ * lib/loyalty/wallet-retire.ts). No guest, no card, no restaurant: only what
+ * the wallet needs to find the pass, either at Google or on one phone with
+ * Apple Wallet. A row goes when it is done, after 30 days in any case.
+ */
+export const walletPassesToEmpty = pgTable(
+  "wallet_passes_to_empty",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    googleObjectId: varchar("google_object_id", { length: 200 }),
+    appleSerial: varchar("apple_serial", { length: 64 }),
+    appleToken: varchar("apple_token", { length: 64 }),
+    appleDevice: varchar("apple_device", { length: 200 }),
+    applePushToken: varchar("apple_push_token", { length: 200 }),
+    /** When the phone last asked what changed. It fetches the pass next. */
+    appleListedAt: timestamp("apple_listed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("wallet_passes_to_empty_google_idx").on(t.googleObjectId),
+    index("wallet_passes_to_empty_serial_idx").on(t.appleSerial),
+    index("wallet_passes_to_empty_device_idx").on(t.appleDevice),
+  ],
+);
+
 // ─── Loyalty Transactions (phase-1 stub, used heavily in phase 2) ───
 
 export const loyaltyTransactions = pgTable(

@@ -205,6 +205,8 @@ describe("an archived restaurant", () => {
       { ...entry, email, status: "offered", reservationId: offer.id },
       { ...entry, email: uniqueEmail("wartet") },
     ]);
+    const impact = await request(archivePath(w.first.id), { jar: w.orgOwnerJar });
+    expect(json(impact)).toMatchObject({ impact: { upcomingReservations: 0, waiting: 2 } });
 
     expect((await archive(w.orgOwnerJar, w.first.id)).status).toBe(200);
     expect(await db.select().from(schema.waitlistEntries).where(eq(schema.waitlistEntries.restaurantId, w.first.id))).toEqual([]);
