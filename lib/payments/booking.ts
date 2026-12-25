@@ -37,6 +37,7 @@ import { accountTakesNothing } from "./settle";
 import { lockPayment, newKey, openAttempt, paymentOf, setPayment, termsOf, wakePaymentWork, type Payment } from "./store";
 import { aboutPayment, type About } from "./subjects";
 import { bookingLink, paymentPageUrl, paymentToken, type PaymentLink } from "./token";
+import { vatText } from "./vat";
 
 type Restaurant = typeof restaurants.$inferSelect;
 type Reservation = typeof reservations.$inferSelect;
@@ -189,7 +190,7 @@ export type PaymentView = {
   /** What was booked, whatever it is. */
   reservation: { status: string; date: string; time: string; partySize: number };
   /** An event or an activity: its name, who sells it, and once it is paid the code for the door. */
-  ticket: { title: string; seller: string; code: string | null } | null;
+  ticket: { title: string; seller: string; /** Behind the total; null: the terms say that none is charged. */ vat: string | null; code: string | null } | null;
   /** The restaurant said yes and the place is kept until then, as an ISO string. */
   keptUntil: string | null;
   /** Null while Stripe does not answer, and when there is nothing to pay. */
@@ -291,6 +292,7 @@ export async function guestPayment(
       ? {
           title: booked.title,
           seller: sellerLine(row.restaurant),
+          vat: terms.smallBusiness ? null : vatText(false, terms.lang),
           code: state === "done" && booked.type === "signup" ? ticketCode(booked.id) : null,
         }
       : null,

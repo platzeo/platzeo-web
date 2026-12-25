@@ -42,6 +42,8 @@ export type AcceptedTerms = {
   /** The restaurant still has to accept the reservation. The text says so unless it is about this one guest (lib/no-shows.ts). */
   request: boolean;
   lang: PaymentLang;
+  /** Of something that is sold: the seller charged no VAT (§ 19 UStG), and `text` says so. */
+  smallBusiness?: boolean;
   text: string;
   button: string;
 };

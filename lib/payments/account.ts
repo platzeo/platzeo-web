@@ -24,7 +24,7 @@ import { sendBillingMail } from "@/lib/billing/notify";
 import { claimNewest } from "@/lib/billing/stripe-events";
 import type { BillingEffect } from "@/lib/billing/subscription";
 import { todayStr } from "@/lib/dates";
-import { recordEvent, type EventBy, type Tx } from "@/lib/events";
+import { change, recordEvent, type EventBy, type Tx } from "@/lib/events";
 import { guestOrigin } from "@/lib/custom-domain/active";
 import { appBaseUrl } from "@/lib/security";
 import { loggable } from "@/lib/stripe-error";
@@ -313,22 +313,45 @@ export async function dashboardLink(orgId: string): Promise<string> {
   return (await paymentsStripe().accounts.createLoginLink(account.stripeAccountId)).url;
 }
 
-export type AccountView = { state: AccountState; line: string; canDisconnect: boolean };
+export type AccountView = { state: AccountState; line: string; canDisconnect: boolean; /** Charges no VAT (lib/payments/vat.ts). */ smallBusiness: boolean };
 
 export async function accountView(orgId: string): Promise<AccountView> {
   const stored = await paymentAccountOf(orgId);
   const account = stored?.stripeAccountId ? await refreshAccount(stored) : null;
+  const [{ smallBusiness }] = await db.select({ smallBusiness: organisations.smallBusiness }).from(organisations).where(eq(organisations.id, orgId));
   if (!account) {
     const [last] = await allAccountsOf(orgId);
     if (last && !last.replacedAt && last.disabledReason === CUT_OFF) {
-      return { state: accountState(last), line: accountLine(last), canDisconnect: false };
+      return { state: accountState(last), line: accountLine(last), canDisconnect: false, smallBusiness };
     }
   }
   return {
     state: accountState(account),
     line: accountLine(account),
     canDisconnect: !!account && (await whatIsOpen(account.id)) === null,
+    smallBusiness,
   };
+}
+
+/** For everything that is sold from now on. */
+export async function setSmallBusiness({ by, orgId, smallBusiness }: { by: EventBy; orgId: string; smallBusiness: boolean }): Promise<void> {
+  await db.transaction(async (tx) => {
+    const [before] = await tx.select().from(organisations).where(eq(organisations.id, orgId)).for("update");
+    if (!before || before.smallBusiness === smallBusiness) return;
+    await tx.update(organisations).set({ smallBusiness, updatedAt: new Date() }).where(eq(organisations.id, orgId));
+    await recordEvent(
+      by,
+      {
+        action: "organisation.vat.changed",
+        restaurantId: null,
+        organisationId: orgId,
+        entity: { type: "organisation", id: orgId, label: before.name },
+        changes: change("smallBusiness", before.smallBusiness, smallBusiness),
+        realtime: false,
+      },
+      tx,
+    );
+  });
 }
 
 /** Why the account cannot go yet, for the owner; null: nothing depends on it. */

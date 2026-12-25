@@ -232,7 +232,7 @@ export const ROUTE_METHODS: Readonly<Record<string, readonly string[]>> = {
   "/api/platform/invitations/[id]": ["DELETE"],
   "/api/platform/invitations/[id]/resend": ["POST"],
   "/api/platform/my-organisation": ["GET"],
-  "/api/platform/my-organisation/payments": ["GET", "POST", "DELETE"],
+  "/api/platform/my-organisation/payments": ["GET", "POST", "PUT", "DELETE"],
   "/api/platform/my-organisation/restaurants": ["POST"],
   "/api/platform/my-organisation/two-factor": ["GET", "PUT"],
   "/api/platform/organisations": ["GET", "POST"],

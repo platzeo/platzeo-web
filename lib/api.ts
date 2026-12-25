@@ -237,6 +237,8 @@ export const api = {
     getPaymentAccount: () => request<AccountView>("/api/platform/my-organisation/payments"),
     openPaymentAccount: (action: "setup" | "dashboard") =>
       request<{ url: string }>("/api/platform/my-organisation/payments", { method: "POST", body: JSON.stringify({ action }) }),
+    setSmallBusiness: (smallBusiness: boolean) =>
+      request<Done>("/api/platform/my-organisation/payments", { method: "PUT", body: JSON.stringify({ smallBusiness }) }),
     disconnectPaymentAccount: () => request<Done>("/api/platform/my-organisation/payments", { method: "DELETE" }),
     getRestaurant: () => request<AdminRestaurant>("/api/admin/restaurant"),
     updateRestaurant: (data: Record<string, unknown>) =>
