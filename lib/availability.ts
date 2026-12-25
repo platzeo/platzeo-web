@@ -23,6 +23,9 @@
  *   for `datesInReach(date)` and pass them through `relativeToDate`, which
  *   gives each row its `dayOffset`. `reservationInterval` adds that offset,
  *   so yesterday's 23:30 becomes -30..90 and tomorrow's 00:30 1470..1590.
+ * • Times are what the clock shows, lengths are what really passes. In the
+ *   two nights the clocks change the two differ, so the end of a stay is never
+ *   `start + length` but comes from `stayInterval`.
  * • "Today", "day of week" and "minute of day" always come from lib/dates.ts
  *   (restaurant timezone), never from the process-local Date API.
  */
@@ -33,6 +36,7 @@ import { getShiftsForDate, sameDayBookingClosed, type DayHours, type ShiftLike }
 import {
   addDaysStr,
   dateStrInTz,
+  endOnClock,
   minuteOfDayInTz,
   skippedMinutes,
   zonedDateTime,
@@ -59,6 +63,11 @@ export interface MinuteInterval {
 /** Half-open interval overlap: [a.start, a.end) ∩ [b.start, b.end) ≠ ∅. */
 export function overlaps(a: MinuteInterval, b: MinuteInterval): boolean {
   return a.start < b.end && a.end > b.start;
+}
+
+/** A stay that starts at minute `start` of `date` and takes `minutes`, the buffer included. */
+export function stayInterval(date: string, start: number, minutes: number, tz?: string): MinuteInterval {
+  return { start, end: endOnClock(date, start, minutes, tz) };
 }
 
 /**
@@ -142,17 +151,22 @@ const slotStep = (slotIntervalMinutes: number) => Math.max(5, slotIntervalMinute
  * that build "HH:MM" strings from these values rely on them being < 24h.
  * A restaurant that wants to accept bookings starting after midnight models
  * that as a shift on the following weekday.
+ *
+ * `date`: the day the shift belongs to. In the night the clocks go forward a
+ * bar that closes at 3 is open an hour less, in the other one an hour more.
  */
 export function generateSlotMinutes(
   shift: ShiftLike,
   durationMinutes: number,
   slotIntervalMinutes: number,
+  date?: string,
+  tz?: string,
 ): number[] {
   const { start, end } = shiftWindow(shift);
   const interval = slotStep(slotIntervalMinutes);
-  const lastStart = Math.min(end - durationMinutes, MINUTES_PER_DAY - 1);
+  const fits = (m: number) => (date ? endOnClock(date, m, durationMinutes, tz) : m + durationMinutes) <= end;
   const out: number[] = [];
-  for (let m = start; m <= lastStart; m += interval) out.push(m);
+  for (let m = start; m < MINUTES_PER_DAY && fits(m); m += interval) out.push(m);
   return out;
 }
 
@@ -425,9 +439,9 @@ export function resolveBookableSlot<S extends ShiftLike>(
   let matched: S | null = null;
   for (const shift of dayShifts) {
     const { start, end } = shiftWindow(shift);
-    if (slotMinutes < start || slotMinutes > end - durationMinutes) continue;
+    if (slotMinutes < start || endOnClock(date, slotMinutes, durationMinutes, tz) > end) continue;
     insideAShift = true;
-    if (generateSlotMinutes(shift, durationMinutes, restaurant.slotIntervalMinutes).includes(slotMinutes)) {
+    if (generateSlotMinutes(shift, durationMinutes, restaurant.slotIntervalMinutes, date, tz).includes(slotMinutes)) {
       matched = shift;
       break;
     }
@@ -442,7 +456,7 @@ export function resolveBookableSlot<S extends ShiftLike>(
     slotMinutes,
     durationMinutes,
     bufferMinutes,
-    interval: { start: slotMinutes, end: slotMinutes + durationMinutes + bufferMinutes },
+    interval: stayInterval(date, slotMinutes, durationMinutes + bufferMinutes, tz),
     shift: matched,
   };
 }
@@ -523,6 +537,8 @@ export type ReservationLike = Pick<
   "tableId" | "combinedTableIds" | "time" | "durationMinutes"
 > & {
   id?: string;
+  /** The date it is stored under: its length crosses a clock change or not. */
+  date?: string;
   /** Needed for parties without a table only (`freeOnlineSeats`). */
   partySize?: number;
   /**
@@ -584,11 +600,14 @@ export function relativeToDate<R extends { date: string }>(
  * minutes of the date being checked (see `dayOffset`).
  */
 export function reservationInterval(
-  res: Pick<ReservationLike, "time" | "durationMinutes" | "dayOffset">,
+  res: Pick<ReservationLike, "date" | "time" | "durationMinutes" | "dayOffset">,
   bufferMinutes: number,
 ): MinuteInterval {
-  const start = timeToMinutes(res.time) + (res.dayOffset ?? 0) * MINUTES_PER_DAY;
-  return { start, end: start + res.durationMinutes + bufferMinutes };
+  const start = timeToMinutes(res.time);
+  const minutes = res.durationMinutes + bufferMinutes;
+  const end = res.date ? endOnClock(res.date, start, minutes) : start + minutes;
+  const offset = (res.dayOffset ?? 0) * MINUTES_PER_DAY;
+  return { start: start + offset, end: end + offset };
 }
 
 export function reservationUsesTable(
@@ -907,16 +926,13 @@ export function computeDaySlots(args: {
   if (sameDayBookingClosed(args.restaurant, args.date, now, args.tz)) return out;
 
   for (const shift of args.dayShifts) {
-    for (const slotMinutes of generateSlotMinutes(shift, durationMinutes, args.restaurant.slotIntervalMinutes)) {
+    for (const slotMinutes of generateSlotMinutes(shift, durationMinutes, args.restaurant.slotIntervalMinutes, args.date, args.tz)) {
       if (seen.has(slotMinutes)) continue;
       // No clock shows this time (see `slotExists`).
       if (skipped && slotMinutes >= skipped.start && slotMinutes < skipped.end) continue;
       if (!slotMeetsMinAdvance(args.restaurant, args.date, slotMinutes, now, args.tz)) continue;
       seen.add(slotMinutes);
-      const slot: MinuteInterval = {
-        start: slotMinutes,
-        end: slotMinutes + durationMinutes + bufferMinutes,
-      };
+      const slot = stayInterval(args.date, slotMinutes, durationMinutes + bufferMinutes, args.tz);
       const blocked: TableBlockedCheck | undefined = args.alsoBlocked
         ? (table, s) => args.alsoBlocked!(table, s, args.date)
         : undefined;

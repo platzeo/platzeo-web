@@ -38,7 +38,7 @@ import { ActivitiesSection } from "@/components/booking/activities-section";
 import { EventsList } from "@/components/booking/events-list";
 import type { BookingPreviewStep, BookingPreviewDoneVariant } from "@/components/booking/booking-form";
 import { PreviewFrame, type PreviewWidth } from "./preview-frame";
-import { ImpressumFields, LegalLinksNote } from "@/components/admin/impressum-fields";
+import { LegalSettings, firstEmptyLegalField } from "@/components/admin/impressum-fields";
 import { Switch } from "@/components/ui/switch";
 
 // Each tab with the settings it holds. One "Speichern" saves every pending
@@ -53,7 +53,12 @@ const TABS = [
   {
     id: "content",
     label: "Inhalte & Texte",
-    keys: ["pageTitle", "welcomeText", "menuUrl", "formHeading", "stepLabels", "confirmationMsg", "pendingMsg", "footerText", "impressumUrl", "privacyUrl", "impressum", "bookingLanguage"],
+    keys: ["pageTitle", "welcomeText", "menuUrl", "formHeading", "stepLabels", "confirmationMsg", "pendingMsg", "footerText", "bookingLanguage"],
+  },
+  {
+    id: "legal",
+    label: "Impressum & Datenschutz",
+    keys: ["impressumUrl", "privacyUrl", "impressum"],
   },
   {
     id: "fields",
@@ -224,8 +229,8 @@ function BookingPageEditor() {
   }, []);
 
   // The first-steps guide links to a tab and a field, e.g.
-  // ?tab=content&field=impressum-url for a missing legal link: the tab opens
-  // and the field gets the cursor once the page has loaded.
+  // ?tab=legal&field=datenschutz-url, or field=empty for the first one that is
+  // missing there: the tab opens and the field gets the cursor.
   const params = useSearchParams();
   const wantedTab = params.get("tab");
   const wantedField = params.get("field");
@@ -236,13 +241,21 @@ function BookingPageEditor() {
   useEffect(() => {
     if (!wantedField || loading) return;
     const frame = requestAnimationFrame(() => {
-      const field = document.getElementById(wantedField);
+      const field = document.getElementById(wantedField === "empty" && restaurant ? firstEmptyLegalField(restaurant) : wantedField);
       if (!(field instanceof HTMLElement)) return;
       field.scrollIntoView({ block: "center" });
       field.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
+    // Not again after a save: the cursor stays where it is.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wantedField, wantedTab, loading]);
+
+  /** The address follows, so that a link to a field works again after a look at another tab. */
+  function selectTab(id: Tab) {
+    setActiveTab(id);
+    window.history.replaceState(null, "", `/admin/booking-page?tab=${id}`);
+  }
 
   // A phone starts with the phone preview.
   useEffect(() => {
@@ -545,7 +558,7 @@ function BookingPageEditor() {
         {/* Tab navigation. A column beside the editor only from `xl` up:
             below that the width goes to preview and settings, and status
             and tabs form a row above them. */}
-        <aside className="flex flex-wrap items-center gap-x-3 xl:block xl:w-56 px-4 md:px-5 xl:py-6 flex-shrink-0 md:border-b xl:border-b-0 xl:border-r border-[var(--color-surface-container)]">
+        <aside className="flex flex-wrap items-center gap-x-3 xl:block xl:w-[16.5rem] px-4 md:px-5 xl:py-6 flex-shrink-0 md:border-b xl:border-b-0 xl:border-r border-[var(--color-surface-container)]">
           <div className="w-full md:w-auto md:px-3 py-3 xl:pt-0 xl:pb-5">
             <label className="flex items-center justify-between gap-3 cursor-pointer">
               <span className="text-sm text-[var(--color-on-surface)]">
@@ -572,7 +585,7 @@ function BookingPageEditor() {
               id,
               label: errorTabs.has(id) ? `${label} (enthält Fehler)` : dirtyTabs.has(id) ? `${label} (nicht gespeichert)` : label,
             }))}
-            onChange={setActiveTab}
+            onChange={selectTab}
           />
           <nav aria-label="Bereiche der Buchungsseite" className="hidden md:flex flex-wrap xl:flex-col gap-0.5 py-2 xl:py-0">
             {TABS.map(({ id, label }) => {
@@ -582,7 +595,7 @@ function BookingPageEditor() {
                 <button
                   key={id}
                   type="button"
-                  onClick={() => setActiveTab(id)}
+                  onClick={() => selectTab(id)}
                   aria-current={activeTab === id ? "page" : undefined}
                   className={cn(
                     "flex items-center gap-2 whitespace-nowrap text-left px-3 py-2.5 xl:py-2 pointer-coarse:min-h-11 rounded-md text-sm transition-colors cursor-pointer",
@@ -876,32 +889,6 @@ function BookingPageEditor() {
                   error={fieldErrors.pendingMsg}
                 />
 
-                <div className="space-y-3">
-                  <Input
-                    label="Impressum-URL"
-                    type="url"
-                    inputMode="url"
-                    value={r.impressumUrl ?? ""}
-                    placeholder="https://www.beispiel.de/impressum"
-                    onChange={e => setField("impressumUrl", e.target.value.trim())}
-                    error={fieldErrors.impressumUrl}
-                  />
-                  <Input
-                    label="Datenschutz-URL"
-                    type="url"
-                    inputMode="url"
-                    value={r.privacyUrl ?? ""}
-                    placeholder="https://www.beispiel.de/datenschutz"
-                    onChange={e => setField("privacyUrl", e.target.value.trim())}
-                    error={fieldErrors.privacyUrl}
-                  />
-                  <p className="text-xs text-[var(--color-on-surface-variant)]">
-                    Die Links erscheinen in der Fußzeile der Buchungsseite und des eingebetteten Formulars, der Datenschutz-Link zusätzlich unter den Formularen. Bitte die vollständige Adresse mit <code>https://</code> eintragen.
-                  </p>
-                  <LegalLinksNote draft={r} />
-                  <ImpressumFields draft={r} saved={restaurant} onChange={(impressum) => setField("impressum", impressum)} error={fieldErrors.impressum} />
-                </div>
-
                 <Select
                   label="Sprache"
                   value={r.bookingLanguage ?? "de"}
@@ -960,6 +947,9 @@ function BookingPageEditor() {
               </div>
             </section>
           )}
+
+          {/* ── Impressum, privacy ── */}
+          {activeTab === "legal" && <LegalSettings draft={r} saved={restaurant} setField={setField} errors={fieldErrors} />}
 
           {/* ── Fields ── */}
           {activeTab === "fields" && (

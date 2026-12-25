@@ -24,9 +24,9 @@ const schema = z.object({
  */
 export async function POST(request: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
   let lang = requestedBookingLang(request) ?? "de";
-  const limited = (retryAfter: number) => bookingErrorResponse("RATE_LIMITED", 429, lang, undefined, { "Retry-After": String(retryAfter) });
-  const rl = await rateLimitDb(`voucher-withdrawal:${clientIp(request)}`, 5, 60_000);
-  if (!rl.ok) return limited(rl.retryAfter);
+  // Only a machine gets here: a withdrawal counts when it arrives, so no person may be turned away.
+  const rl = await rateLimitDb(`voucher-withdrawal:${clientIp(request)}`, 100, 3_600_000);
+  if (!rl.ok) return bookingErrorResponse("RATE_LIMITED", 429, lang, undefined, { "Retry-After": String(rl.retryAfter) });
   const [restaurant] = await db
     .select({ id: restaurants.id, bookingLanguage: restaurants.bookingLanguage })
     .from(restaurants)
@@ -44,9 +44,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const parsed = schema.safeParse(body);
   if (!parsed.success) return bookingErrorResponse("VALIDATION_FAILED", 400, lang, undefined, undefined, bookingFieldErrors(parsed.error, lang));
   const { name, contract, email } = parsed.data;
-  // It sends a mail to any address somebody types.
-  const perAddress = await rateLimitDb(`voucher-withdrawal-to:${email}`, 5, 3_600_000);
-  if (!perAddress.ok) return limited(perAddress.retryAfter);
-  const { receivedAt } = await declareWithdrawal({ restaurantId: restaurant.id, name, contract, email, lang: parsed.data.lang ?? lang });
-  return Response.json({ receivedAt }, { status: 201, headers: { "Cache-Control": "no-store" } });
+  // The form sends a mail to any address somebody types. Above the limits only that mail stays away.
+  const [bySender, byAddress] = [
+    await rateLimitDb(`voucher-withdrawal-mail:${clientIp(request)}`, 10, 3_600_000),
+    await rateLimitDb(`voucher-withdrawal-to:${email}`, 5, 3_600_000),
+  ];
+  const mailed = bySender.ok && byAddress.ok;
+  const { receivedAt } = await declareWithdrawal({ restaurantId: restaurant.id, name, contract, email, lang: parsed.data.lang ?? lang, holdMail: !mailed });
+  return Response.json({ receivedAt, mailed }, { status: 201, headers: { "Cache-Control": "no-store" } });
 }

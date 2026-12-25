@@ -54,7 +54,7 @@ export const bookingApi = {
     data: { value: number; email: string; recipientName: string; message: string; deliver: { to: string; on: string } | null; lang: "de" | "en"; browserKey: string },
   ) => request<{ payment: PaymentView }>(`/api/booking/${slug}/vouchers`, { method: "POST", body: JSON.stringify(data) }),
   withdrawVoucher: (slug: string, data: { name: string; contract: string; email: string; lang: "de" | "en" }) =>
-    request<{ receivedAt: string }>(`/api/booking/${slug}/voucher-withdrawal`, { method: "POST", body: JSON.stringify(data) }),
+    request<{ receivedAt: string; mailed: boolean }>(`/api/booking/${slug}/voucher-withdrawal`, { method: "POST", body: JSON.stringify(data) }),
   // Also when the page is left right now.
   leavePayment: (slug: string, token: string) =>
     fetch(`/api/booking/${slug}/payment?token=${encodeURIComponent(token)}`, { method: "DELETE", keepalive: true }),

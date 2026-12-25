@@ -135,7 +135,7 @@ Unter **Einstellungen → Tische & Raumplan** legen Sie Bereiche (z. B. *Innen*,
 
 ## 5. Impressum
 
-Gäste müssen sehen können, wer die Buchungsseite anbietet. Unter **Buchungsseite → Inhalte & Texte** tragen Sie entweder im Feld *Impressum-URL* den Link zu Ihrem eigenen Impressum ein oder wählen unter *Impressum von Platzeo* Ihre Rechtsform. Danach fragt platzeo nur, was dafür nötig ist; Adresse, Telefon und E-Mail aus Ihrem Profil stehen schon da. Umgekehrt ergänzt das Impressum, was im Profil noch leer ist. Aus diesen Angaben erstellt platzeo Ihr Impressum unter \`ihr-slug.platzeo.de/impressum\` und verlinkt es auf der Buchungsseite. Für die Angaben sind Sie als Betreiber verantwortlich.
+Gäste müssen sehen können, wer die Buchungsseite anbietet. Unter **Buchungsseite → Impressum & Datenschutz** tragen Sie entweder im Feld *Impressum-URL* den Link zu Ihrem eigenen Impressum ein oder wählen unter *Impressum von Platzeo* Ihre Rechtsform. Danach fragt platzeo nur, was dafür nötig ist; Adresse, Telefon und E-Mail aus Ihrem Profil stehen schon da. Umgekehrt ergänzt das Impressum, was im Profil noch leer ist. Aus diesen Angaben erstellt platzeo Ihr Impressum unter \`ihr-slug.platzeo.de/impressum\` und verlinkt es auf der Buchungsseite. Für die Angaben sind Sie als Betreiber verantwortlich.
 
 ## 6. Buchungsseite einschalten
 
@@ -401,7 +401,7 @@ Ist ein Tisch frei, ist die Änderung sofort eingetragen. Der Gast bekommt eine 
 
 Die *Warteliste* schalten Sie unter **Einstellungen → Buchungseinstellungen** ein. Ist ein Tag oder eine Uhrzeit voll, trägt sich der Gast mit Personenzahl und Wunschzeit ein.
 
-1. Wird ein passender Tisch frei, bekommen Sie eine E-Mail. Die Warteliste steht unter **Reservierungen** beim jeweiligen Tag.
+1. Wird ein passender Tisch frei, bekommen Sie eine E-Mail. Die Warteliste steht unter **Reservierungen** beim jeweiligen Tag. Sind genug Plätze frei, aber kein Tisch für die ganze Gruppe, wählen Sie die Tische selbst aus oder bieten die Plätze ohne Tisch an. Ohne Tisch wird nichts freigehalten.
 2. Mit *Tisch anbieten* erhält der Gast eine E-Mail. platzeo schlägt die freie Uhrzeit vor, die am besten zu seinem Wunsch passt; Sie können eine andere wählen. Der Tisch ist so lange für ihn gehalten, wie Sie unter *Zeit zum Annehmen (Min.)* festlegen, Standard 120 Minuten. Kurz vor dem Besuch ist es weniger: höchstens die Hälfte der Zeit, die bis dahin bleibt.
 3. Nimmt der Gast an, ist die Reservierung bestätigt. Antwortet er nicht oder passt ihm die Uhrzeit nicht, wird der Tisch wieder frei, und der Gast bleibt auf der Liste.
 
@@ -726,11 +726,10 @@ Die Texte der Buchungsseite ändern Sie unter **Buchungsseite → Inhalte & Text
 - **Link zur Speisekarte** – neben der Adresse im Kopf der Seite und in Ihrem Eintrag im Verzeichnis. Haben Sie die Karte als PDF, wählen Sie *PDF hochladen* (höchstens 5 MB).
 - **Bestätigungsnachricht** – nach einer bestätigten Buchung
 - **Anfrage-Nachricht** – nach einer Buchung, die auf Ihre Freigabe wartet
-- **Impressum-URL** und **Datenschutz-URL** – Links im Footer der Buchungsseite und des eingebetteten Formulars
 
-Unter *Mehr* stehen die *Formular-Überschrift* über dem Buchungsformular, die *Schritt-Bezeichnungen* für die beiden Schritte und der *Footer-Text* unter dem Formular.
+Unter *Mehr* stehen die *Formular-Überschrift* über dem Buchungsformular, die *Schritt-Bezeichnungen* für die beiden Schritte und der *Fußzeile* unter dem Formular.
 
-Wie die Seite beim Teilen erscheint (Titel, Beschreibung, Vorschaubild), stellen Sie unter **Buchungsseite → Widgets** unter *Soziale Medien & Suche* ein.
+Wie die Seite beim Teilen erscheint (Titel, Beschreibung, Vorschaubild), stellen Sie unter **Buchungsseite → Widgets** unter *Soziale Medien & Suche* ein. Die Links zu Ihrem Impressum und Ihrer Datenschutzerklärung in der Fußzeile stehen unter **Buchungsseite → Impressum & Datenschutz**.
 
 ## Sprache
 
@@ -756,7 +755,7 @@ Unter **Buchungsseite → Formularfelder** legen Sie fest, welche Felder das Buc
 ## AGB und Newsletter
 
 - **AGB-Checkbox aktivieren** – Gäste müssen zustimmen. Den Link zu Ihren AGB tragen Sie unter *AGB-URL* ein.
-- **Newsletter-Checkbox aktivieren** – erscheint, sobald unter **Einstellungen → Verbindungen** ein Newsletter-Dienst verbunden ist: freiwillige Zustimmung mit Ihrem eigenen Text (*Newsletter-Label*). Formulieren Sie klar, wozu der Gast zustimmt.
+- **Newsletter-Checkbox aktivieren** – erscheint, sobald unter **Einstellungen → Verbindungen** ein Newsletter-Dienst verbunden ist: freiwillige Zustimmung mit Ihrem eigenen Text (*Text zum Newsletter*). Formulieren Sie klar, wozu der Gast zustimmt.
 
 ## Eigene Felder
 
@@ -812,6 +811,41 @@ Unter **Buchungsseite → Widgets** öffnet *Tischaufsteller mit QR-Code drucken
 Der QR-Code führt zu Ihrer Buchungsseite, unter Ihrer eigenen Domain, wenn Sie eine haben. Läuft ein Treueprogramm, bei dem sich Gäste selbst anmelden können, steht daneben ein zweiter Code dafür.
 
 > Wenn Sie die Web-Adresse Ihrer Buchungsseite ändern, führt der gedruckte Code noch zwölf Monate zur neuen Adresse. Drucken Sie die Karten danach neu.`,
+      },
+      {
+        slug: "gutscheine",
+        title: "Gutscheine verkaufen und einlösen",
+        summary: "Im Restaurant und auf der Buchungsseite verkaufen, in Teilen einlösen, Widerrufe klären.",
+        body: `# Gutscheine verkaufen und einlösen
+
+Unter **Einstellungen → Gutscheine** schalten Sie den Verkauf ein und legen die Beträge fest. Danach steht *Gutscheine* im Menü.
+
+## Verkaufen
+
+- **Im Restaurant:** Klicken Sie unter **Gutscheine** auf *Verkaufen*, geben Sie den Betrag ein und wählen Sie, wie bezahlt wurde. Danach drucken Sie den Gutschein aus.
+- **Auf der Buchungsseite:** Dafür brauchen Sie ein Stripe-Konto. Unter dem Formular steht dann *Gutschein verschenken*. Der Käufer bekommt den Gutschein sofort per E-Mail oder lässt ihn an einem gewählten Tag verschicken.
+
+Ein Gutschein gilt bis zum Ende des dritten Jahres nach dem Kauf, in allen Restaurants Ihrer Organisation.
+
+## Einlösen
+
+1. Scannen Sie unter **Gutscheine** den Code oder tippen Sie ihn ein.
+2. Geben Sie den Betrag der Rechnung ein.
+3. Klicken Sie auf *Einlösen*.
+
+Was übrig ist, bleibt auf dem Gutschein. Bis 4 Uhr am nächsten Morgen können Sie eine Einlösung zurücknehmen.
+
+## Gutschein verloren
+
+Suchen Sie ihn mit der E-Mail-Adresse des Käufers und klicken Sie auf *Noch einmal senden*. Dabei können Inhaber und Manager einen neuen Code vergeben, der alte gilt dann nicht mehr.
+
+## Widerruf
+
+Einen online gekauften Gutschein kann der Käufer 14 Tage lang widerrufen. Liegt ein Widerruf vor, steht er beim Gutschein. Erstatten Sie das Geld oder klären Sie ihn mit dem Käufer, dann *Widerruf erledigt*.
+
+## Für die Buchhaltung
+
+Unter **Gutscheine** sehen Sie, wie viel an einem Tag auf allen Gutscheinen offen war. Offene Gutscheine sowie Verkäufe und Einlösungen laden Sie dort als CSV-Datei.`,
       },
     ],
   },
@@ -1945,7 +1979,7 @@ Das neue Restaurant startet mit ausgeschalteter Buchungsseite. Sie schalten sie 
 
 ## Restaurant archivieren
 
-Ein Restaurant, das Sie nicht mehr betreiben, archivieren Sie in der Übersicht der Organisation mit *Archivieren*. Gelöscht wird dabei nichts. Ein archiviertes Restaurant nimmt online keine Buchungen an und belegt keinen Platz im Tarif.
+Ein Restaurant, das Sie nicht mehr betreiben, archivieren Sie in der Übersicht der Organisation mit *Archivieren*. Gelöscht wird dabei nichts. Ein archiviertes Restaurant nimmt online keine Buchungen an und belegt keinen Platz im Tarif. Beim Archivieren wird die Warteliste geschlossen. Offene Angebote enden, und die Gäste erhalten eine E-Mail.
 
 Stehen noch Buchungen bevor, fragt platzeo, was damit geschehen soll:
 

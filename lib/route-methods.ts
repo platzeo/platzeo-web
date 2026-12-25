@@ -132,6 +132,7 @@ export const ROUTE_METHODS: Readonly<Record<string, readonly string[]>> = {
   "/api/admin/vouchers/[id]/pay-out": ["POST"],
   "/api/admin/vouchers/[id]/pdf": ["GET"],
   "/api/admin/vouchers/[id]/send": ["POST"],
+  "/api/admin/vouchers/[id]/withdrawal-done": ["POST"],
   "/api/admin/vouchers/books": ["GET"],
   "/api/admin/vouchers/export": ["GET"],
   "/api/admin/vouchers/lookup": ["POST"],

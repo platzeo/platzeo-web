@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { LOYALTY_ADDON, PLAN_LIST, RESERVATION_PACK, TRIAL_DAYS } from "@/lib/billing/plans";
 import { LOCAL_DEMO_SLUG as DEMO_SLUG } from "@/components/marketing/site";
 import { TEST_HOST, TEST_ORIGIN } from "../helpers/env";
@@ -276,8 +278,15 @@ test("no link on a public page is dead", async ({ page }) => {
     }
   }
 
+  // The help articles are not in the test database; their source is.
+  const articles = readFileSync(join(process.cwd(), "lib", "db", "seed-docs.ts"), "utf8");
   for (const [target, from] of internal) {
     const [pathAndQuery, hash] = target.split("#");
+    const article = /^\/dokumentation\/([\w-]+)$/.exec(pathAndQuery)?.[1];
+    if (article) {
+      expect(articles, `${target}, linked from ${from}`).toContain(`slug: "${article}"`);
+      continue;
+    }
     // /admin sends a visitor without a session to the login.
     const response = await page.request.get(pathAndQuery);
     expect(response.status(), `${target}, linked from ${from}`).toBe(200);

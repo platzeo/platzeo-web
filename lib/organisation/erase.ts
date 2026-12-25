@@ -37,6 +37,8 @@ import {
   auditLog,
   guests,
   organisations,
+  loyaltyCards,
+  loyaltyPrograms,
   paymentAccounts,
   reservations,
   restaurants,
@@ -49,6 +51,7 @@ import { DELETED_STATUS, causeOf, logStatusChanges } from "@/lib/billing/status-
 import { recordEvent, type EventBy } from "@/lib/events";
 import { whatIsOpen } from "@/lib/payments/account";
 import { heldOn } from "@/lib/vouchers/ledger";
+import { leaveWallets, scheduleEmptyingWallets } from "@/lib/loyalty/wallet-retire";
 import { forgetRestaurants } from "@/lib/vouchers/people";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -132,6 +135,14 @@ export async function eraseOrganisation(
       );
     if (restaurantIds.length > 0) {
       await forgetRestaurants(tx, restaurantIds);
+      // The cards go with the restaurants; the names on their passes would stay.
+      await leaveWallets(
+        tx,
+        inArray(
+          loyaltyCards.programId,
+          tx.select({ id: loyaltyPrograms.id }).from(loyaltyPrograms).where(inArray(loyaltyPrograms.restaurantId, restaurantIds)),
+        ),
+      );
       await tx.delete(restaurants).where(inArray(restaurants.id, restaurantIds));
     }
 
@@ -209,6 +220,7 @@ export async function eraseOrganisation(
   });
 
   if (!result.ok) return result;
+  scheduleEmptyingWallets();
   await removeUploads(result.restaurantIds);
   return { ok: true, counts: result.counts };
 }

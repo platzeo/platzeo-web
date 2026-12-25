@@ -202,7 +202,7 @@ async function walletFetch<T>(opts: FetchOpts): Promise<T | null> {
     headers["Content-Type"] = "application/json";
   }
 
-  const response = await fetch(url, { method: opts.method, headers, body });
+  const response = await fetch(url, { method: opts.method, headers, body, signal: AbortSignal.timeout(10_000) });
 
   if (opts.allow404 && response.status === 404) {
     return null;
@@ -409,6 +409,16 @@ export async function upsertLoyaltyObject(input: GoogleObjectInput): Promise<str
   }
 
   return objectId;
+}
+
+/** The pass of a deleted card: greyed out and without the guest's name. Fine when Google does not have it any more. */
+export async function emptyLoyaltyObject(objectId: string): Promise<void> {
+  await walletFetch({
+    method: "PATCH",
+    path: `/loyaltyObject/${encodeURIComponent(objectId)}`,
+    body: { state: "INACTIVE", accountName: "" },
+    allow404: true,
+  });
 }
 
 // --- Save JWT ----------------------------------------------------------

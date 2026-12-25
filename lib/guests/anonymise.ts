@@ -14,7 +14,8 @@
  *    "Gelöschter Gast" of the restaurant, and what staff or the guest wrote
  *    into them (notes, occasion, answers to custom fields) is cleared,
  *  - the links that let the guest manage them are deleted,
- *  - the loyalty cards are deleted with their history,
+ *  - the loyalty cards are deleted with their history, and their passes in the
+ *    wallets lose the name afterwards (lib/loyalty/wallet-retire.ts),
  *  - name, address, phone and notes on event signups are blanked (the head
  *    count of the event stays),
  *  - what names the guest in the audit log and the push outbox is deleted,
@@ -58,6 +59,7 @@ import {
   isPlaceholderEmail,
 } from "@/lib/guest-placeholder";
 import { askedInLog, leaveNewsletter } from "@/lib/integrations/newsletter";
+import { leaveWallets } from "@/lib/loyalty/wallet-retire";
 import { detachGuestReservations } from "@/lib/reservation-change";
 import { settleText } from "@/lib/sms/credits";
 import { entriesOfDeletedBookings } from "./deleted-bookings";
@@ -163,7 +165,10 @@ export async function anonymiseGuest(
     .innerJoin(loyaltyPrograms, eq(loyaltyCards.programId, loyaltyPrograms.id))
     .where(and(eq(loyaltyCards.guestId, guest.id), eq(loyaltyPrograms.restaurantId, restaurantId)));
   const cardIds = cards.map((c) => c.id);
-  if (cardIds.length > 0) await tx.delete(loyaltyCards).where(inArray(loyaltyCards.id, cardIds));
+  if (cardIds.length > 0) {
+    await leaveWallets(tx, inArray(loyaltyCards.id, cardIds));
+    await tx.delete(loyaltyCards).where(inArray(loyaltyCards.id, cardIds));
+  }
 
   // ── Activity bookings ──────────────────────────────────────────
   const movedBookings = await tx

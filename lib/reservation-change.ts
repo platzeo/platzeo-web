@@ -33,7 +33,7 @@
 import { and, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { bookingVerifications, guests, reservations, restaurants, tables } from "@/lib/db/schema";
-import { adjacentDates, bookingLock, datesInReach, relativeToDate, timeToMinutes } from "@/lib/availability";
+import { adjacentDates, bookingLock, datesInReach, relativeToDate, stayInterval, timeToMinutes } from "@/lib/availability";
 import { releaseReservationQuota, restoreReservationQuota } from "@/lib/billing/quota";
 import { recordEvent, recordReservationChanged, type EventBy, type Tx } from "@/lib/events";
 import { reservationLabel } from "@/lib/events/reservations";
@@ -291,14 +291,14 @@ async function tablesTaken(
         ),
       next.date,
     );
-    const start = timeToMinutes(next.time);
+    const slot = stayInterval(next.date, timeToMinutes(next.time), next.durationMinutes + bufferMinutes);
     for (const tableId of wanted) {
       const table = tableById.get(tableId);
       if (!table) continue;
       const block = tableBlock({
         table,
         date: next.date,
-        slot: { start, end: start + next.durationMinutes + bufferMinutes },
+        slot,
         dayReservations,
         bufferMinutes,
         turnoverMinutes: restaurant?.defaultTurnoverMinutes || 90,

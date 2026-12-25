@@ -8,14 +8,17 @@ test("the share image and the changed pages", async ({ page }) => {
   mkdirSync(OUT, { recursive: true });
   await page.setViewportSize({ width: 1200, height: 630 });
   await page.goto("/ueber-uns");
+  await page.waitForLoadState("networkidle");
   await page.evaluate(() => {
     const family = getComputedStyle(document.querySelector("h1")!).fontFamily;
-    document.body.innerHTML = `
+    const cover = document.createElement("div");
+    cover.innerHTML = `
       <div style="position:fixed;inset:0;z-index:9999;background:#fff;overflow:hidden;font-family:${family.replace(/"/g, "'")}">
         <img src="/logos/platzeo-header.svg" alt="" style="position:absolute;left:64px;top:60px;height:44px;width:auto">
         <p style="position:absolute;left:64px;bottom:60px;width:440px;margin:0;font-size:60px;line-height:1.05;font-weight:800;letter-spacing:-0.03em;color:#14422b">Online-Reserv&shy;ierung für Ihr Restaurant</p>
         <img src="/photos/admin-desktop.webp" alt="" style="position:absolute;left:560px;top:60px;width:1000px;height:auto;border:1px solid #dfe3e1;border-radius:10px 0 0 0">
       </div>`;
+    document.documentElement.append(cover);
   });
   await page.waitForLoadState("networkidle");
   await page.evaluate(() => Promise.all([...document.images].map((i) => i.decode())));

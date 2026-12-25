@@ -10,6 +10,7 @@ import {
   compactImpressum,
   hasImprint,
   impressumComplete,
+  impressumFromProfile,
   impressumMissing,
   impressumSchema,
   type ImpressumData,
@@ -158,5 +159,19 @@ describe("the booking form's sentence stays true with the generated notice", () 
   it("treats a restaurant's own page as its own policy, whatever its path", () => {
     expect(isGeneratedPrivacyUrl("https://linde.example/datenschutz")).toBe(false);
     expect(html("https://linde.example/datenschutz")).toContain('data-privacy-note="restaurant"');
+  });
+});
+
+describe("the profile fills the Impressum", () => {
+  it.each([
+    [{ address: "Kirchgasse 3, 65185 Wiesbaden", city: "Wiesbaden" }],
+    [{ address: "Kirchgasse 3", city: "65185 Wiesbaden" }],
+    [{ address: "Kirchgasse 3 65185", city: "Wiesbaden" }],
+  ])("finds street, postcode and town in %o", (profile) => {
+    expect(impressumFromProfile(profile)).toMatchObject({ street: "Kirchgasse 3", postalCode: "65185", city: "Wiesbaden" });
+  });
+
+  it("makes nothing up", () => {
+    expect(impressumFromProfile({ address: "Am Markt 12", city: "Ulm" })).toMatchObject({ street: "Am Markt 12", postalCode: "", city: "Ulm" });
   });
 });

@@ -7,7 +7,7 @@
  * in the restaurant. A sign of life is a reservation (its day, or the day
  * it was made), an activity booking, an event signup, a place on the
  * waitlist, a reservation that repeats and still goes on, a payment, a
- * voucher bought by or for them, or the use of a loyalty card: its issue, a stamp or points (an "earn", or a correction by
+ * voucher bought by or for them (or a gift that still has to go out), or the use of a loyalty card: its issue, a stamp or points (an "earn", or a correction by
  * staff that adds to the balance) and a redemption, read from the card's
  * own transactions. A guest row nobody ever booked with counts from the day
  * it was created.
@@ -67,7 +67,6 @@ import {
   DELETED_GUEST_LAST_NAME,
   WALKIN_GUEST_EMAIL,
 } from "@/lib/guest-placeholder";
-import { retireWalletPassesOfGuest } from "@/lib/loyalty/wallet-retire";
 import { anonymiseGuest, NO_COUNTS, type AnonymisedCounts } from "./anonymise";
 import { GUEST_RETENTION_MONTHS } from "./retention-period";
 
@@ -180,7 +179,7 @@ export function pastRetention(cutoff: RetentionCutoff): SQL {
     AND NOT EXISTS (
       SELECT 1 FROM ${vouchers}
       WHERE ${vouchers.restaurantId} = ${guests.restaurantId}
-        AND ${vouchers.createdAt} >= ${at}
+        AND (${vouchers.createdAt} >= ${at} OR (${vouchers.status} = 'active' AND ${vouchers.deliverTo} IS NOT NULL AND ${vouchers.deliveredAt} IS NULL))
         AND (lower(${vouchers.buyerEmail}) = lower(${guests.email}) OR lower(${vouchers.deliverTo}) = lower(${guests.email}))
     )
   )`;
@@ -353,8 +352,6 @@ export async function runGuestRetention(
             .limit(1)
             .for("update");
           if (!guest) return null;
-          // Google keeps the name on the card until it is told, and the cards go now.
-          await retireWalletPassesOfGuest(guest.id);
           return {
             restaurantId: guest.restaurantId,
             subscribed: guest.subscribed,

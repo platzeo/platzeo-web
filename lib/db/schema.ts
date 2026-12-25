@@ -75,8 +75,6 @@ export const restaurantStatusEnum = pgEnum("restaurant_status", [
   "archived",
 ]);
 
-export const capacityUnitEnum = pgEnum("capacity_unit", ["covers", "tables"]);
-
 /** Billing state of an organisation (lib/billing/state.ts). */
 export const billingStatusEnum = pgEnum("billing_status", [
   "trialing",
@@ -224,8 +222,6 @@ export const restaurants = pgTable(
     heroImageUrl: text("hero_image_url"),
     status: restaurantStatusEnum("status").notNull().default("setup"),
     ownerEmail: varchar("owner_email", { length: 255 }).default(""),
-    /** Unused: the names are in custom_domains since 0083. A later migration drops the column. */
-    customDomain: varchar("custom_domain", { length: 255 }),
     // plan, stripe_customer_id, stripe_subscription_id and trial_ends_at
     // were dropped by migration 0071 (W-101): billing lives on the
     // organisation since 0042.
@@ -256,9 +252,6 @@ export const restaurants = pgTable(
     requestModeAbovePartySize: smallint("request_mode_above_party_size"),
     confirmationMode: confirmationModeEnum("confirmation_mode").notNull().default("instant"),
     requireEmailVerification: boolean("require_email_verification").notNull().default(false),
-    // Read by nothing since 0080. The next migration can drop it, once the
-    // version without it is live (see 0071 for why not sooner).
-    capacityUnit: capacityUnitEnum("capacity_unit").notNull().default("covers"),
     /**
      * No-show protection (0079, lib/payments/guarantee.ts): "off", "card" (a
      * card on file) or "deposit", in cents per person, from a party size on,
@@ -361,9 +354,6 @@ export const restaurants = pgTable(
   },
   (t) => [
     uniqueIndex("restaurants_slug_idx").on(t.slug),
-    uniqueIndex("restaurants_custom_domain_idx")
-      .on(t.customDomain)
-      .where(sql`${t.customDomain} IS NOT NULL`),
     index("restaurants_org_idx").on(t.orgId),
     index("restaurants_status_idx").on(t.status),
     check(
@@ -619,9 +609,6 @@ export const shifts = pgTable(
     name: varchar("name", { length: 100 }).notNull(),
     startTime: time("start_time").notNull(),
     endTime: varchar("end_time", { length: 5 }).notNull(),
-    // Read by nothing. A later migration can drop it, once the version
-    // without it is live (see 0071 for why not sooner).
-    capacity: integer("capacity").notNull().default(60),
     /** Guests that may arrive online at one start time; NULL for no limit (0080). */
     guestsPerStart: integer("guests_per_start"),
     isActive: boolean("is_active").notNull().default(true),
@@ -2160,6 +2147,32 @@ export const loyaltyAppleDeviceRegistrations = pgTable(
   ],
 );
 
+/**
+ * Passes of deleted cards that still have to lose the guest's name (0099,
+ * lib/loyalty/wallet-retire.ts). No guest, no card, no restaurant: only what
+ * the wallet needs to find the pass, either at Google or on one phone with
+ * Apple Wallet. A row goes when it is done, after 30 days in any case.
+ */
+export const walletPassesToEmpty = pgTable(
+  "wallet_passes_to_empty",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    googleObjectId: varchar("google_object_id", { length: 200 }),
+    appleSerial: varchar("apple_serial", { length: 64 }),
+    appleToken: varchar("apple_token", { length: 64 }),
+    appleDevice: varchar("apple_device", { length: 200 }),
+    applePushToken: varchar("apple_push_token", { length: 200 }),
+    /** When the phone last asked what changed. It fetches the pass next. */
+    appleListedAt: timestamp("apple_listed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("wallet_passes_to_empty_google_idx").on(t.googleObjectId),
+    index("wallet_passes_to_empty_serial_idx").on(t.appleSerial),
+    index("wallet_passes_to_empty_device_idx").on(t.appleDevice),
+  ],
+);
+
 // ─── Loyalty Transactions (phase-1 stub, used heavily in phase 2) ───
 
 export const loyaltyTransactions = pgTable(
@@ -3677,10 +3690,19 @@ export const voucherWithdrawals = pgTable(
     email: varchar("email", { length: 255 }),
     lang: varchar("lang", { length: 2 }).$type<"de" | "en">().notNull().default("de"),
     receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+    /** The same for every voucher one statement names; null: the row is the statement (0097). */
+    declarationId: uuid("declaration_id"),
+    /** No acknowledgement was sent: too many went to that address. */
+    mailHeld: boolean("mail_held").notNull().default(false),
+    /** Staff have dealt with it. */
+    settledAt: timestamp("settled_at", { withTimezone: true }),
+    settledBy: uuid("settled_by").references(() => users.id, { onDelete: "set null" }),
   },
   (t) => [
     index("voucher_withdrawals_restaurant_idx").on(t.restaurantId, t.receivedAt),
     index("voucher_withdrawals_voucher_idx").on(t.voucherId),
+    index("voucher_withdrawals_declaration_idx").on(t.declarationId),
+    index("voucher_withdrawals_settled_by_idx").on(t.settledBy),
   ],
 );
 

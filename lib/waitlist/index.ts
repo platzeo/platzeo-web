@@ -163,6 +163,7 @@ export async function closeWaitlists(tx: Tx, restaurantId: string, by: EventBy, 
     ne(waitlistEntries.status, "booked"),
     gte(waitlistEntries.date, dateStrInTz(now)),
   );
+  await lockGuests(tx, restaurantId, open!);
   // All offers first, in one order: each that ends takes the counter of the
   // plan, and must not wait for a row while it has it.
   await tx
@@ -229,11 +230,30 @@ async function isRunning(tx: Tx, restaurantId: string): Promise<boolean> {
 }
 
 /**
- * The entry, locked, and its offer locked before it: whoever changes the
- * reservation locks in the same order (lib/reservation-change.ts).
+ * The guests behind these entries, locked before anything of theirs, as when
+ * two records become one (lib/guests/merge.ts): an offer writes the guest or
+ * deletes them again. Who only pays or books meanwhile is not held up.
+ */
+async function lockGuests(tx: Tx, restaurantId: string, entries: SQL): Promise<void> {
+  await tx.execute(sql`
+    SELECT id FROM guests WHERE restaurant_id = ${restaurantId} AND (
+      email IN (SELECT ${waitlistEntries.email} FROM ${waitlistEntries} WHERE ${entries})
+      OR id IN (
+        SELECT ${reservations.guestId} FROM ${waitlistEntries}
+        JOIN ${reservations} ON ${reservations.id} = ${waitlistEntries.reservationId}
+        WHERE ${entries}
+      )
+    ) ORDER BY id FOR NO KEY UPDATE
+  `);
+}
+
+/**
+ * The entry, locked, with its guest and its offer locked before it: whoever
+ * changes the reservation locks in the same order (lib/reservation-change.ts).
  */
 async function lockEntry(tx: Tx, restaurantId: string, entryId: string): Promise<WaitlistEntry | null> {
   const where = and(eq(waitlistEntries.id, entryId), eq(waitlistEntries.restaurantId, restaurantId));
+  await lockGuests(tx, restaurantId, where!);
   const [seen] = await tx.select().from(waitlistEntries).where(where).limit(1);
   if (seen?.reservationId) {
     await tx.select({ id: reservations.id }).from(reservations).where(eq(reservations.id, seen.reservationId)).for("update");

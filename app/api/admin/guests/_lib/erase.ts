@@ -35,7 +35,7 @@ import { todayStr } from "@/lib/dates";
 import { recordEvent } from "@/lib/events";
 import { isSharedGuestEmail } from "@/lib/guest-placeholder";
 import { anonymiseGuest } from "@/lib/guests/anonymise";
-import { retireWalletPassesOfGuest } from "@/lib/loyalty/wallet-retire";
+import { scheduleEmptyingWallets } from "@/lib/loyalty/wallet-retire";
 import { signupsOfGuest } from "@/lib/guests/signups";
 import type { RestaurantContext } from "@/lib/permissions/authorize";
 import type { OpenBookings } from "./erase-text";
@@ -53,7 +53,7 @@ export async function eraseGuest(ctx: RestaurantContext, guestId: string): Promi
   if (!isUuid(guestId)) return { outcome: "not_found" };
   const restaurantId = ctx.restaurantId;
 
-  return db.transaction(async (tx): Promise<EraseResult> => {
+  const result = await db.transaction(async (tx): Promise<EraseResult> => {
     // Locked, so a booking that comes in for this guest right now waits for
     // the outcome instead of slipping in between the check and the delete.
     const [guest] = await tx
@@ -116,12 +116,6 @@ export async function eraseGuest(ctx: RestaurantContext, guestId: string): Promi
       };
     }
 
-    // The loyalty cards go with the guest. A pass in Google Wallet lives at
-    // Google and has to be told while the card rows still exist. Without
-    // wallet credentials this does nothing; it never throws and gives up
-    // after ten seconds (lib/loyalty/wallet-retire.ts).
-    await retireWalletPassesOfGuest(guest.id);
-
     // ── Take the person out of everything (shared with the nightly
     //    retention job, lib/guests/retention.ts) ───────────────────
     const counts = await anonymiseGuest(tx, guest, now);
@@ -137,4 +131,6 @@ export async function eraseGuest(ctx: RestaurantContext, guestId: string): Promi
     }
     return { outcome: "deleted", counts };
   });
+  if (result.outcome === "deleted") scheduleEmptyingWallets();
+  return result;
 }

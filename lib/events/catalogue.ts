@@ -286,6 +286,7 @@ export const ACTIONS = {
   "voucher.printed": a("vouchers", "Gutschein gedruckt"),
   "voucher.forgotten": a("vouchers", "Namen und Adressen von einem Gutschein entfernt"),
   "voucher.withdrawn": a("vouchers", "Kauf eines Gutscheins widerrufen"),
+  "voucher.withdrawal_settled": a("vouchers", "Widerruf erledigt"),
   "voucher.sent": a("vouchers", "Gutschein noch einmal gesendet"),
   "voucher.mail_failed": a("vouchers", "E-Mail mit dem Gutschein nicht zugestellt"),
   "voucher.exported": a("vouchers", "Gutscheine exportiert"),

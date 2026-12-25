@@ -16,7 +16,7 @@
  * Both run in one transaction that locks the organisation row first, so an
  * archive, a restore and "add a restaurant" cannot overtake each other.
  */
-import { and, eq, gt, gte, inArray, ne, notInArray, or, sql } from "drizzle-orm";
+import { and, eq, gt, gte, inArray, isNull, ne, notInArray, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/lib/db";
 import {
@@ -29,6 +29,7 @@ import {
   staffDevices,
   userRestaurants,
   vouchers,
+  waitlistEntries,
 } from "@/lib/db/schema";
 import {
   ARCHIVED_STATUS,
@@ -39,7 +40,8 @@ import {
 import { resolveBillingState } from "@/lib/billing/state";
 import { logStatusChange, restaurantStatusChange, type StatusCause } from "@/lib/billing/status-log";
 import { dateStrInTz, minuteOfDayInTz } from "@/lib/dates";
-import { CLOSED, heldOn } from "@/lib/vouchers/ledger";
+import { heldOn } from "@/lib/vouchers/ledger";
+import { CLOSED } from "@/lib/vouchers/rules";
 
 type RestaurantRow = typeof restaurants.$inferSelect;
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -171,9 +173,12 @@ export type ArchiveImpact = {
    * Open and confirmed reservations that have not begun. One of today whose
    * time has passed is a party at its table or one that did not come: the
    * cancel option leaves it alone (`cancelBookingsAhead`), so it is not
-   * counted here either.
+   * counted here either. Nor is a table that was only offered to somebody on
+   * the waitlist.
    */
   upcomingReservations: number;
+  /** Guests on the waitlist. It closes with the archive, and they are told (`closeWaitlists`). */
+  waiting: number;
   /** Sign-ups for events that have not ended. */
   upcomingEventSignups: number;
   /** Activity bookings that have not ended. */
@@ -194,7 +199,9 @@ export async function archiveImpact(restaurantId: string, now: Date = new Date()
   const clock = `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}:00`;
   const count = sql<number>`count(*)::int`;
   const sister = alias(restaurants, "sister");
-  const [[r], [s], [b], [staff], [devices], held, [elsewhere]] = await Promise.all([
+  // An offer whose guest is paying already is a booking.
+  const taken = eq(reservations.waitingFor, "payment");
+  const [[r], [w], [s], [b], [staff], [devices], held, [elsewhere]] = await Promise.all([
     db
       .select({ n: count })
       .from(reservations)
@@ -203,6 +210,19 @@ export async function archiveImpact(restaurantId: string, now: Date = new Date()
           eq(reservations.restaurantId, restaurantId),
           or(gt(reservations.date, today), and(eq(reservations.date, today), gt(reservations.time, clock))),
           inArray(reservations.status, ["pending", "confirmed"]),
+          or(isNull(reservations.offeredUntil), taken),
+        ),
+      ),
+    db
+      .select({ n: count })
+      .from(waitlistEntries)
+      .leftJoin(reservations, eq(reservations.id, waitlistEntries.reservationId))
+      .where(
+        and(
+          eq(waitlistEntries.restaurantId, restaurantId),
+          ne(waitlistEntries.status, "booked"),
+          gte(waitlistEntries.date, today),
+          sql`${taken} IS NOT TRUE`,
         ),
       ),
     db
@@ -245,6 +265,7 @@ export async function archiveImpact(restaurantId: string, now: Date = new Date()
   ]);
   return {
     upcomingReservations: r?.n ?? 0,
+    waiting: w?.n ?? 0,
     upcomingEventSignups: s?.n ?? 0,
     upcomingActivityBookings: b?.n ?? 0,
     staffClosedOut: staff?.n ?? 0,
