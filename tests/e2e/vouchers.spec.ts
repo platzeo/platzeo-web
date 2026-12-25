@@ -21,7 +21,9 @@ test("a voucher is bought on a phone, opened to print, and a part of it is redee
   await stripeInBrowser(context, stripe);
   await page.goto(tenantUrl(home.restaurant.slug, "/"));
   await page.getByRole("link", { name: "Gutschein verschenken" }).click();
+  // Also when it was chosen before the page had its script.
   await page.getByText("100 €", { exact: true }).click();
+  await expect(page.getByRole("button", { name: /^Weiter zur Zahlung, 100/ })).toBeVisible();
   await page.getByLabel("Ihre E-Mail-Adresse").fill(uniqueEmail("schenkt"));
   await page.getByRole("button", { name: "Widmung hinzufügen" }).click();
   await page.getByLabel("Für wen").fill("Oma Erna");

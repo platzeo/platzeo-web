@@ -1,7 +1,7 @@
 "use client";
 
 /** The form of the voucher page: the amount, where it goes, and with it the payment. */
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { PrivacyNote } from "@/components/booking/privacy-note";
 import { browserKey, forgetBrowserKey } from "@/components/booking/payment/browser-key";
@@ -95,6 +95,17 @@ export function VoucherForm({
   const [busy, setBusy] = useState(false);
   const [payment, setPayment] = useState<PaymentView | null>(null);
 
+  // On a slow connection people choose and type before the script is there.
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    const early = (selector: string) => form.current?.querySelector<HTMLInputElement>(selector);
+    const amount = early("[type=radio]:checked")?.value;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- once, takes over what is there
+    if (amount) setChosen(amount === "other" ? amount : Number(amount));
+    setEmail((typed) => typed || (early("[type=email]")?.value ?? ""));
+    setSend((ticked) => ticked || Boolean(early("[type=checkbox]")?.checked));
+  }, []);
+
   const [min, max] = [formatCents(minCents, lang), formatCents(maxCents, lang)];
   const cents = chosen === "other" ? parseEuro(other) : chosen;
 
@@ -135,6 +146,7 @@ export function VoucherForm({
 
   return (
     <form
+      ref={form}
       noValidate
       className="space-y-6"
       onSubmit={(e) => {
@@ -154,7 +166,7 @@ export function VoucherForm({
                 chosen === value ? "border-[var(--color-primary-text)] text-[var(--color-primary-text)]" : "border-[var(--color-outline-variant)] text-[var(--color-on-surface)]",
               )}
             >
-              <input type="radio" name={`${uid}-amount`} className="sr-only" checked={chosen === value} onChange={() => setChosen(value)} />
+              <input type="radio" name={`${uid}-amount`} className="sr-only" value={value} checked={chosen === value} onChange={() => setChosen(value)} />
               {value === "other" ? t.other : formatCents(value, lang)}
             </label>
           ))}
