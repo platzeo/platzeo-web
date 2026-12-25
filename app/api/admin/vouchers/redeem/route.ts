@@ -20,7 +20,7 @@ const redeemSchema = z.object({
 export async function POST(request: Request) {
   const ctx = await authorize("vouchers.redeem");
   if (ctx instanceof Response) return ctx;
-  if (!(await rateLimitDb(`voucher:${ctx.user.id}`, 30, 60_000)).ok) return apiError("RATE_LIMITED");
+  if (!(await rateLimitDb(`voucher:${ctx.user.id}`, 60, 60_000)).ok) return apiError("RATE_LIMITED");
   const body = await readJson(request);
   if (body instanceof Response) return body;
   const parsed = redeemSchema.safeParse(body);

@@ -11,7 +11,7 @@ export async function GET(request: NextRequest) {
   const ctx = await authorize("vouchers.redeem");
   if (ctx instanceof Response) return ctx;
   // Enough for a full house, far too few to try codes.
-  if (!(await rateLimitDb(`voucher:${ctx.user.id}`, 30, 60_000)).ok) return apiError("RATE_LIMITED");
+  if (!(await rateLimitDb(`voucher:${ctx.user.id}`, 60, 60_000)).ok) return apiError("RATE_LIMITED");
   try {
     const code = readCode(request.nextUrl.searchParams.get("code"));
     if (!code) throw new BillingError("VOUCHER_CODE_WRONG", "Das ist kein vollständiger Code. Er hat zwölf Zeichen.", 400);
