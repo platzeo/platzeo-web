@@ -7,13 +7,9 @@ import { db } from "@/lib/db";
 import { paymentsConfigured } from "@/lib/payments/config";
 import { formatCents, type PaymentLang } from "@/lib/payments/guarantee";
 import { beforeCancelText, cancelledPaymentText, freeUntilText } from "@/lib/payments/guest-texts";
-import type { ManagePayment } from "@/lib/payments/manage";
+import { payUrlOf, type ManagePayment } from "@/lib/payments/manage";
 import { paymentOf, termsOf } from "@/lib/payments/store";
 import type { TicketSubject } from "@/lib/payments/subjects";
-import { bookingLink, paymentPageUrl } from "@/lib/payments/token";
-import { guestOrigin } from "@/lib/custom-domain/active";
-import { restaurants } from "@/lib/db/schema";
-import { eq } from "drizzle-orm";
 import { freeUntil } from "./cancel";
 import { ticketCode } from "./code";
 
@@ -24,8 +20,6 @@ export type GuestTicket = ManagePayment & {
   code: string | null;
   /** Of an event that is paid per person: fewer people get their part back, `late` no more. */
   fewer: { late: boolean; perPerson: string } | null;
-  /** The restaurant said yes and it is not paid yet. */
-  payUrl: string | null;
 };
 
 /** Null: it is paid on the spot, or nothing was ever paid. */
@@ -39,10 +33,8 @@ export async function guestTicket(subject: TicketSubject, lang: PaymentLang, now
     const afterCancel = cancelledPaymentText(payment, lang);
     return afterCancel ? { ...nothing, afterCancel } : null;
   }
-  if (payment.status === "open" && payment.invitedAt) {
-    const [restaurant] = await db.select({ slug: restaurants.slug }).from(restaurants).where(eq(restaurants.id, payment.restaurantId!));
-    return { ...nothing, payUrl: paymentPageUrl(await guestOrigin(restaurant.slug), bookingLink(payment), lang, payment.kind) };
-  }
+  const payUrl = await payUrlOf(payment, lang);
+  if (payUrl) return { ...nothing, payUrl };
   const cents = payment.paid - payment.refunded;
   if (payment.status !== "paid" || cents <= 0) return null;
   const deadline = freeUntil(accepted.terms, subject);

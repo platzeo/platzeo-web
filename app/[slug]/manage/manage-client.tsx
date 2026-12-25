@@ -225,7 +225,7 @@ const STRINGS = {
     event: "Veranstaltung",
     price: "Preis",
     paid: "Bezahlt",
-    pay: "Jetzt bezahlen",
+    pay: (isTicket: boolean) => (isTicket ? "Jetzt bezahlen" : "Reservierung abschließen"),
     fewer: "Es kommen weniger",
     fewerTitle: "Wie viele kommen?",
     fewerBack: (perPerson: string) => `Für jede Person, die nicht kommt, erhalten Sie ${perPerson} zurück.`,
@@ -286,7 +286,7 @@ const STRINGS = {
     event: "Event",
     price: "Price",
     paid: "Paid",
-    pay: "Pay now",
+    pay: (isTicket: boolean) => (isTicket ? "Pay now" : "Complete reservation"),
     fewer: "Fewer of us are coming",
     fewerTitle: "How many are coming?",
     fewerBack: (perPerson: string) => `For each person who does not come you get ${perPerson} back.`,
@@ -694,12 +694,12 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
         </div>
       )}
 
-      {stillOpen && ticket?.payUrl && (
+      {stillOpen && money?.payUrl && (
         <a
-          href={ticket.payUrl}
+          href={money.payUrl}
           className="gradient-primary primary-edge flex h-12 items-center justify-center rounded-md text-base font-medium text-[var(--color-on-primary)]"
         >
-          {s.pay}
+          {s.pay(ticket !== null)}
         </a>
       )}
       {stillOpen && ticket?.code && <TicketCode key={ticket.code} slug={slug} code={ticket.code} lang={lang} />}
