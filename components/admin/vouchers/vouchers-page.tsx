@@ -1,12 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { Download, Plus, Search, Settings } from "lucide-react";
+import { Download, Plus, Search } from "lucide-react";
 import { useAccess } from "@/components/access-provider";
 import { AdminHeader } from "@/components/admin/header";
 import { ErrorLine } from "@/components/admin/error-line";
 import { SellVoucherModal } from "@/components/admin/vouchers/sell-modal";
-import { VoucherSettingsModal } from "@/components/admin/vouchers/settings-modal";
 import { Till } from "@/components/admin/vouchers/till";
 import { VoucherModal } from "@/components/admin/vouchers/voucher-modal";
 import { Button } from "@/components/ui/button";
@@ -25,11 +25,14 @@ const TOOL = "inline-flex items-center gap-2 min-h-10 pointer-coarse:min-h-11 te
 export function VouchersPage({ code, voucher }: { code: string | null; voucher: string | null }) {
   const { can, overview } = useAccess();
   const [settings, setSettings] = useState<VoucherSettings | null>(null);
-  const [open, setOpen] = useState<"sell" | "settings" | { voucher: string } | null>(voucher ? { voucher } : null);
+  const [open, setOpen] = useState<"sell" | { voucher: string } | null>(voucher ? { voucher } : null);
   const [version, setVersion] = useState(0);
   const changed = useCallback(() => setVersion((n) => n + 1), []);
   const [mayRedeem, mayRead, mayManage] = [can("vouchers.redeem"), can("vouchers.read"), can("vouchers.manage")];
   const own = overview.via !== "impersonation" && overview.via !== "support";
+
+  // Opened by its address: nothing was sold yet, so there is nothing to do here. A code that was read is looked up in any case.
+  const never = overview.vouchers === "none" && !code;
 
   // Read once. Left in the address, every request of this page would name the code to the server's log.
   useEffect(() => {
@@ -56,34 +59,26 @@ export function VouchersPage({ code, voucher }: { code: string | null; voucher: 
             </Button>
           ) : undefined
         }
-        more={
-          mayManage && settings
-            ? {
-                inline: (
-                  <Button variant="secondary" onClick={() => setOpen("settings")}>
-                    <Settings className="w-4 h-4" /> Einstellungen
-                  </Button>
-                ),
-                items: [{ key: "settings", label: "Einstellungen", icon: Settings, onSelect: () => setOpen("settings") }],
-              }
-            : undefined
-        }
       />
       <main className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 space-y-10">
         {settings && !settings.enabled && mayManage && (
           <p className="text-sm text-[var(--color-on-surface)]">
             Der Verkauf ist ausgeschaltet.{" "}
-            <button type="button" onClick={() => setOpen("settings")} className="font-medium text-[var(--color-primary)] underline underline-offset-2 min-h-11 pointer-fine:min-h-0">
-              Einrichten
-            </button>
+            <Link href="/admin/settings?tab=vouchers" className="font-medium text-[var(--color-primary)] underline underline-offset-2">
+              Einschalten
+            </Link>
           </p>
         )}
-        {mayRedeem && own && <Till code={code} onChanged={changed} />}
-        {mayRead && <Sold version={version} onOpen={(id) => setOpen({ voucher: id })} />}
-        {mayManage && <Books version={version} />}
+        {never && !mayManage && <p className="text-sm text-[var(--color-on-surface)]">Hier werden noch keine Gutscheine verkauft.</p>}
+        {!never && (
+          <>
+            {mayRedeem && own && <Till code={code} onChanged={changed} />}
+            {mayRead && <Sold version={version} onOpen={(id) => setOpen({ voucher: id })} />}
+            {mayManage && <Books version={version} />}
+          </>
+        )}
       </main>
       {open === "sell" && settings && <SellVoucherModal settings={settings} onClose={() => setOpen(null)} onSold={changed} />}
-      {open === "settings" && settings && <VoucherSettingsModal settings={settings} onClose={() => setOpen(null)} onSaved={setSettings} />}
       {open && typeof open === "object" && mayRead && <VoucherModal id={open.voucher} onClose={() => setOpen(null)} onChanged={changed} />}
     </div>
   );

@@ -6,6 +6,8 @@
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { addDaysStr, todayStr } from "@/lib/dates";
+import { vouchersInMenu } from "@/lib/permissions/navigation";
+import { rolePermissions } from "@/lib/permissions/roles";
 import { login } from "../helpers/auth";
 import { db, resetDb, schema } from "../helpers/db";
 import { uniqueEmail } from "../helpers/env";
@@ -21,6 +23,7 @@ const { queueVoucherMail } = await import("@/lib/events/mail/guest-queue");
 const { giveUp } = await import("@/lib/events/mail/guest-drain");
 const { loadRestaurantExport } = await import("@/lib/export/restaurant-export");
 const { forgetGuest } = await import("@/lib/vouchers/people");
+const { voucherUse } = await import("@/lib/vouchers/settings");
 
 const { auditLog, guestMailOutbox, restaurantMailOutbox, vouchers, voucherSettings, voucherWithdrawals } = schema;
 const A = "/api/admin/vouchers";
@@ -146,6 +149,24 @@ describe("the restaurant changes", () => {
     const res = await request(`/api/platform/organisations/${org.id}`, { method: "DELETE", jar: admin, json: { confirmName: "Schließt ganz" } });
     expect(res.json<Json>().code).toBe("ORGANISATION_HAS_VOUCHERS");
   });
+});
+
+it("the menu keeps vouchers while guests hold money on them, also when the sale is over, and has none before it began", async () => {
+  const org = await createOrganisation("Verkauft bald");
+  const { restaurant } = await createBookableRestaurant({ orgId: org.id });
+  const jar = await person("restaurant_owner", restaurant.id, org.id);
+  const shown = async () => {
+    const use = await voucherUse(restaurant);
+    return (["service", "restaurant_owner"] as const).map((role) => vouchersInMenu(use, [...rolePermissions(role)]));
+  };
+  const sale = (enabled: boolean) => request("/api/admin/settings/vouchers", { method: "PUT", jar, json: { enabled, amounts: [5000], minCents: 1000, maxCents: 50000 } });
+  expect(await shown()).toEqual([false, false]);
+  expect((await sale(true)).status).toBe(200);
+  const { code } = await sold(jar, 5000);
+  await sale(false);
+  expect(await shown()).toEqual([true, true]);
+  await redeem(jar, code, 5000);
+  expect(await shown()).toEqual([false, true]);
 });
 
 describe("names and words", () => {

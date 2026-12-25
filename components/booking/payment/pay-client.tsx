@@ -156,7 +156,7 @@ export function PayClient({
   if (view.state === "done" && voucher) {
     return (
       <div role="status" className="space-y-4">
-        <h2 className="font-display text-xl font-semibold">{t.voucher.done}</h2>
+        <h2 ref={over} tabIndex={-1} className="font-display text-xl font-semibold outline-none">{t.voucher.done}</h2>
         <p className="font-display text-2xl font-semibold tracking-wide" data-testid="voucher-code">{voucher.code}</p>
         <a
           href={`/api/booking/${slug}/voucher?token=${encodeURIComponent(view.token)}`}

@@ -34,7 +34,7 @@ import { NAVIGATION_HELD_EVENT } from "@/lib/use-unsaved-changes";
 import { useAccess } from "@/components/access-provider";
 import { RestaurantSwitcher } from "@/components/admin/restaurant-switcher";
 import { useRoleContext } from "@/components/admin/access/role-context";
-import { ADMIN_NAV, PAYMENTS_PAGE, VOUCHERS_PAGE, mayOpen } from "@/lib/permissions/navigation";
+import { ADMIN_NAV, PAYMENTS_PAGE, VOUCHERS_PAGE, mayOpen, vouchersInMenu } from "@/lib/permissions/navigation";
 import { useSoleOwner } from "@/components/organisation/sole-owner";
 
 // Entries, labels and the permission each needs come from
@@ -95,7 +95,7 @@ export function Sidebar() {
   const platformWide = overview.accountPermissions.includes("platform.restaurants.read");
   // Only what this person may open in the active restaurant.
   const navItems = ADMIN_NAV.filter(
-    (entry) => mayOpen(entry, overview.permissions) && (entry.href !== PAYMENTS_PAGE || overview.guestPayments === "connected") && (entry.href !== VOUCHERS_PAGE || overview.sellsVouchers || overview.permissions.includes("vouchers.manage")),
+    (entry) => mayOpen(entry, overview.permissions) && (entry.href !== PAYMENTS_PAGE || overview.guestPayments === "connected") && (entry.href !== VOUCHERS_PAGE || vouchersInMenu(overview.vouchers, overview.permissions)),
   ).map((entry) => ({
     ...entry,
     icon: NAV_ICONS[entry.href] ?? LayoutDashboard,
