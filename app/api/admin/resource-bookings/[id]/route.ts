@@ -7,6 +7,7 @@ import { authorize } from "@/lib/permissions/authorize";
 import { recordEvent, diff, touched } from "@/lib/events";
 import { apiError, isUuid, readJson, validationError } from "@/lib/api-errors";
 import { resourceLocks } from "@/lib/availability";
+import { BillingError, billingErrorResponse } from "@/lib/billing/errors";
 import { dateStrInTz } from "@/lib/dates";
 import { activitySnapshot, keepWaitingActivityMails, queueActivityMail } from "@/lib/events/mail/guest-queue";
 import { deletedOf } from "@/lib/guests/deleted-bookings";
@@ -188,6 +189,7 @@ export async function PATCH(
       });
     }
     if (err instanceof Refused) return apiError(err.code);
+    if (err instanceof BillingError) return billingErrorResponse(err);
     console.error("updating a resource booking failed", err);
     return apiError("INTERNAL_ERROR");
   }

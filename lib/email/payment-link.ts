@@ -11,6 +11,7 @@
 import { escapeHtml as h } from "@/lib/security";
 import { feeTexts, formatCents, formatMoment, type PaymentKind } from "@/lib/payments/guarantee";
 import { collectedTexts, refundText } from "@/lib/payments/guest-texts";
+import { checkoutTexts } from "@/lib/tickets/terms";
 import { withRestaurantBrand } from "./brand";
 import type { MailMessage } from "./transport";
 import { headline, layout, linkFallback, paragraph, primaryButton, restaurantContactLine, type EmailLang } from "./templates";
@@ -33,7 +34,8 @@ type Terms = { kind: PaymentKind; amount: number; text: string; button: string }
 export type PaymentLinkMail = PaymentMailCommon &
   (
     | { kind: "hold" | "invited"; url: string; until: Date; terms: Terms }
-    | { kind: "unpaid" }
+    /** `refused`: the restaurant's account took no payment, the guest was not late. */
+    | { kind: "unpaid"; refused?: boolean }
     | { kind: "fee"; url: string; cents: number; cancelled: boolean; until: Date }
     | {
         kind: "charged";
@@ -83,6 +85,19 @@ function copyOf(data: PaymentLinkMail) {
   const visit = formatMoment(data.visit, lang);
   const contact = en ? "For questions, please contact" : "Bei Fragen erreichen Sie";
   const { title } = data;
+  if (data.kind === "unpaid" && data.refused) {
+    return {
+      subject: en ? `Payment was not possible – ${title ?? name}` : `Bezahlen war nicht möglich – ${title ?? name}`,
+      title: en ? "Payment was not possible" : "Bezahlen war nicht möglich",
+      paragraphs: [
+        en
+          ? `${name} cannot take payments right now, so your booking${title ? ` of ${title}` : ""} on ${visit} could not be completed. Nothing was charged. The restaurant knows about it, please contact them if you still want to come.`
+          : `${name} kann gerade keine Zahlungen annehmen, deshalb kam Ihre Buchung${title ? ` für ${title}` : ""} am ${visit} nicht zustande. Es wurde nichts abgebucht. Das Restaurant weiß Bescheid. Wenn Sie noch kommen möchten, melden Sie sich bitte dort.`,
+      ],
+      button: "",
+      contact,
+    };
+  }
   if (data.kind === "unpaid") {
     return {
       subject: en ? `No longer reserved for you – ${title ?? name}` : `Nicht mehr für Sie reserviert – ${title ?? name}`,
@@ -104,6 +119,8 @@ function copyOf(data: PaymentLinkMail) {
   }
   const { terms } = data;
   const until = formatMoment(data.until, lang);
+  // The button that buys stands on the page this one leads to.
+  const button = title ? checkoutTexts(lang).toPayment(formatCents(terms.amount, lang)) : terms.button;
   if (data.kind === "invited") {
     const amount = formatCents(terms.amount, lang);
     const what = title
@@ -117,7 +134,7 @@ function copyOf(data: PaymentLinkMail) {
       subject: en ? `Accepted, one step left – ${title ?? name}` : `Zugesagt, ein Schritt fehlt noch – ${title ?? name}`,
       title: en ? "The restaurant said yes" : "Das Restaurant hat zugesagt",
       paragraphs: [what, terms.text],
-      button: terms.button,
+      button,
       contact,
     };
   }
@@ -130,7 +147,7 @@ function copyOf(data: PaymentLinkMail) {
           ? `We are holding your places for ${title} on ${visit} until ${until}. ${terms.text}`
           : `Ihre Plätze für ${title} am ${visit} sind bis ${until} für Sie gehalten. ${terms.text}`,
       ],
-      button: terms.button,
+      button,
       contact,
     };
   }

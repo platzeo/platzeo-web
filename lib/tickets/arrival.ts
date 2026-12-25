@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { eventSignups, events } from "@/lib/db/schema";
 import { recordEvent, shortGuestName, type EventBy } from "@/lib/events";
+import { paymentOf } from "@/lib/payments/store";
 
 type Signup = typeof eventSignups.$inferSelect;
 type Event = typeof events.$inferSelect;
@@ -13,9 +14,9 @@ const AROUND_MS = 12 * 3_600_000;
 export type Arrival =
   | { ok: true; signup: Signup; event: Event; /** The code was used before, at this moment. */ already: Date | null }
   | { ok: false; reason: "unknown" }
-  | { ok: false; reason: "cancelled" | "unpaid" | "other_day"; signup: Signup; event: Event };
+  | { ok: false; reason: "cancelled" | "unpaid" | "refunded" | "other_day"; signup: Signup; event: Event };
 
-/** `byCode`: read at the door, so it has to be the right evening. Ticked off by hand, staff know. */
+/** `byCode`: read at the door, so it has to be the right evening and the money still there. Ticked off by hand, staff know. */
 export async function setArrived(
   restaurantId: string,
   signupId: string,
@@ -37,6 +38,10 @@ export async function setArrived(
     if (signup.status === "pending" && signup.waitingFor === "payment") return { ok: false, reason: "unpaid", signup, event };
     if (arrived && byCode && (now.getTime() < event.startsAt.getTime() - AROUND_MS || now.getTime() > event.endsAt.getTime() + AROUND_MS)) {
       return { ok: false, reason: "other_day", signup, event };
+    }
+    if (arrived && byCode) {
+      const payment = await paymentOf("signup", signup.id, tx);
+      if (payment?.kind === "ticket" && payment.paid > 0 && payment.refunded >= payment.paid) return { ok: false, reason: "refunded", signup, event };
     }
     if (arrived === (signup.arrivedAt !== null)) return { ok: true, signup, event, already: signup.arrivedAt };
     const [row] = await tx

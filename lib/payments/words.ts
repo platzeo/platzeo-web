@@ -46,8 +46,10 @@ export type PaymentBrief = {
   stateAmount: number;
   /** The guest has until then to pay, after a yes or for a fee. */
   until: string | null;
-  /** Free to cancel until then. */
+  /** The deadline the guest accepted. */
   deadline: string | null;
+  /** Cancelled until then, everything goes back: that deadline, or a later one that holds since. */
+  freeUntil: string | null;
   /** A deposit that was taken off the bill. */
   deducted: boolean;
 };

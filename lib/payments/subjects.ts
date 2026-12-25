@@ -21,6 +21,7 @@ import { queueActivityMail, queueReservationMail, queueSignupMail } from "@/lib/
 import { reservationStart } from "@/lib/manage-links";
 import { bookingAuditLabel } from "@/lib/resource-admin";
 import { ticketLetsGo, ticketPaid } from "@/lib/tickets/settle";
+import type { Dated } from "@/lib/tickets/terms";
 import type { AfterCommit } from "./announce";
 import { formatMoment, type PaymentSubject } from "./guarantee";
 import { reservationLetsGo, reservationPaid } from "./settle-reservation";
@@ -104,6 +105,8 @@ export type About = {
   /** Of a sign-up: the event. */
   eventId: string | null;
   guest: { firstName: string; lastName: string; email: string; phone: string | null } | null;
+  /** Of an event or an activity: what decides until when the money comes back (lib/tickets/terms.ts). */
+  dated: Dated | null;
 };
 
 /** In one go for a list. A payment whose subject was deleted has no entry. */
@@ -123,7 +126,7 @@ export async function aboutPayments(
     for (const { row, guest } of rows) {
       found.set(row.id, {
         type: "reservation", id: row.id, status: row.status, start: reservationStart(row), end: null,
-        partySize: row.partySize, title: null, eventId: null, guest,
+        partySize: row.partySize, title: null, eventId: null, guest, dated: null,
       });
     }
   }
@@ -137,20 +140,22 @@ export async function aboutPayments(
       found.set(row.id, {
         type: "signup", id: row.id, status: row.status, start: event.startsAt, end: event.endsAt,
         partySize: row.partySize, title: event.title, eventId: event.id, guest: row,
+        dated: { start: event.startsAt, refundHours: event.refundHours, movedAt: event.movedAt },
       });
     }
   }
   if (activities.length > 0) {
     const rows = await conn
-      .select({ row: resourceBookings, name: resources.name, guest: guests })
+      .select({ row: resourceBookings, name: resources.name, hours: resources.cancellationHours, guest: guests })
       .from(resourceBookings)
       .innerJoin(resources, eq(resources.id, resourceBookings.resourceId))
       .leftJoin(guests, eq(guests.id, resourceBookings.guestId))
       .where(inArray(resourceBookings.id, activities));
-    for (const { row, name, guest } of rows) {
+    for (const { row, name, hours, guest } of rows) {
       found.set(row.id, {
         type: "activity", id: row.id, status: row.status, start: row.startsAt, end: row.endsAt,
         partySize: row.partySize, title: name, eventId: null, guest,
+        dated: { start: row.startsAt, refundHours: hours, movedAt: null },
       });
     }
   }

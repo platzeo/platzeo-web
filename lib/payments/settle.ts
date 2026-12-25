@@ -184,13 +184,21 @@ export async function giveUpHold(paymentId: string, now: Date = new Date()): Pro
 
 /**
  * The restaurant's account cannot take payments: the reservation goes
- * through without a guarantee, and says so (`skipped`). Not for an event or
- * an activity: nobody gets in for nothing.
+ * through without a guarantee, and says so (`skipped`). Nobody gets into an
+ * event or an activity for nothing: that payment ends, `refused_at` says
+ * why, and the place is free again.
  */
-export async function goWithoutGuarantee(paymentId: string, now: Date = new Date()): Promise<boolean> {
+export async function accountTakesNothing(paymentId: string, now: Date = new Date()): Promise<boolean> {
   return andThen(async (tx, after) => {
     const locked = await lockPayment(tx, paymentId);
-    if (locked?.payment.status !== "open" || locked.payment.kind === "ticket" || !waitsForPayment(locked.subject)) return false;
+    if (locked?.payment.status !== "open" || !waitsForPayment(locked.subject)) return false;
+    if (locked.payment.kind === "ticket") {
+      await setPayment(tx, paymentId, { status: "expired", refusedAt: now, endedAt: now });
+      await subjectLetsGo(tx, locked.subject, { ...locked.payment, refusedAt: now }, after, now);
+      // An attempt that is still open at Stripe has to end there too.
+      await wakePaymentWork(tx);
+      return true;
+    }
     await setPayment(tx, paymentId, { status: "skipped", endedAt: now });
     await subjectGoesAhead(tx, locked.subject, { ...locked.payment, status: "skipped" }, after, now);
     return true;

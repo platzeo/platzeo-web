@@ -293,7 +293,7 @@ export function BookingsTab({
   const qb = question?.booking;
   const qComing = qb ? isComing(qb) : false;
   const qPaid = qb?.payment?.kind === "ticket" ? qb.payment.paid - qb.payment.refunded : 0;
-  const qLate = !!qb?.payment?.deadline && Date.parse(qb.payment.deadline) < Date.now();
+  const qLate = !!qb?.payment?.freeUntil && Date.parse(qb.payment.freeUntil) < Date.now();
   const qCanMail = qComing && qb?.guestHasEmail === true;
 
   return (

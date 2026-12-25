@@ -63,7 +63,7 @@ async function signupPaid(tx: Tx, { row: before, event }: Of<"signup">, after: A
   after.push(() => dispatchSignup(event.restaurantId, event, null, row, "guest"));
 }
 
-/** Not paid in time. Of a booking nobody has heard; a request with a yes is told to both sides. */
+/** Not paid in time, or the restaurant's account took nothing. Of a booking nobody has heard; a request with a yes is told to both sides. */
 export async function ticketLetsGo(tx: Tx, subject: TicketSubject, payment: Payment, after: AfterCommit, now: Date): Promise<void> {
   const gone = { status: "cancelled" as const, waitingFor: null, updatedAt: now };
   if (subject.type === "signup") {

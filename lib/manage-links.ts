@@ -116,17 +116,16 @@ export type CancelRefusal = "already_cancelled" | "not_allowed" | "too_late";
  * record.
  */
 export function cancelRefusal(
-  booking: { status: string; startsAt: Date; cancellationHours?: number | null },
+  booking: { status: string; startsAt: Date; cancellationHours?: number | null; cancelUntil?: Date | null },
   now: Date = new Date(),
 ): CancelRefusal | null {
   if (booking.status === "cancelled") return "already_cancelled";
   if (booking.status !== "pending" && booking.status !== "confirmed") return "not_allowed";
-  const hours = Math.max(0, booking.cancellationHours ?? 0);
-  if (now.getTime() > booking.startsAt.getTime() - hours * 3_600_000) return "too_late";
+  if (now > cancelDeadline(booking)) return "too_late";
   return null;
 }
 
-/** Last moment for an online cancellation (see `cancelRefusal`). */
-export function cancelDeadline(booking: { startsAt: Date; cancellationHours?: number | null }): Date {
-  return new Date(booking.startsAt.getTime() - Math.max(0, booking.cancellationHours ?? 0) * 3_600_000);
+/** Last moment for an online cancellation (see `cancelRefusal`). `cancelUntil`: what holds for a booking that is paid, instead of the hours. */
+export function cancelDeadline(booking: { startsAt: Date; cancellationHours?: number | null; cancelUntil?: Date | null }): Date {
+  return booking.cancelUntil ?? new Date(booking.startsAt.getTime() - Math.max(0, booking.cancellationHours ?? 0) * 3_600_000);
 }

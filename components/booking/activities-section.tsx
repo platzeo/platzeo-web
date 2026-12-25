@@ -28,6 +28,7 @@ import { TicketCheckout } from "@/components/booking/payment/ticket-checkout";
 import { api } from "@/lib/api";
 import { translateBookingError } from "@/lib/booking-i18n";
 import type { PaymentView } from "@/lib/payments/booking";
+import { checkoutTexts } from "@/lib/tickets/terms";
 import { ownImagePath } from "@/lib/own-image";
 import { DIALOG_INPUT_CLASS, DIALOG_LABEL_CLASS, GuestDialog } from "@/components/booking/guest-dialog";
 import { useHistoryDepth } from "@/components/booking/history-depth";
@@ -123,7 +124,6 @@ const STRINGS = {
     notes: "Notiz (optional)",
     bookingFailed: "Die Buchung hat nicht geklappt. Bitte versuchen Sie es erneut.",
     submit: "Buchung absenden",
-    toPayment: (total: string) => `Weiter zur Zahlung, ${total}`,
     payAfterYes: "Bezahlt wird erst, wenn das Restaurant zugesagt hat. Den Link dafür erhalten Sie per E-Mail.",
     submitRequest: "Anfrage absenden",
     requestSent: "Anfrage gesendet",
@@ -166,7 +166,6 @@ const STRINGS = {
     notes: "Note (optional)",
     bookingFailed: "The booking did not go through. Please try again.",
     submit: "Submit booking",
-    toPayment: (total: string) => `Continue to payment, ${total}`,
     payAfterYes: "You only pay once the restaurant has said yes. The link for it comes by email.",
     submitRequest: "Send request",
     requestSent: "Request sent",
@@ -860,7 +859,7 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, rest
                 {selected.confirmationMode === "request"
                   ? t.submitRequest
                   : paysNow && previewPrice > 0
-                    ? t.toPayment(formatPriceCents(previewPrice, locale))
+                    ? checkoutTexts(resolvedLang).toPayment(formatPriceCents(previewPrice, locale))
                     : t.submit}
               </button>
               {selected.paidOnline && !paysNow && (

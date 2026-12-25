@@ -16,8 +16,8 @@ import { arrivalFacts, arrivalRefused } from "../_lib/shared";
  * used before, at that moment; nothing is changed then. `undo: true` takes
  * the mark back.
  *
- * 404 TICKET_UNKNOWN, 409 TICKET_CANCELLED, TICKET_UNPAID, TICKET_OTHER_DAY:
- * the last three with `signup` and `event`, to say whose code it is.
+ * 404 TICKET_UNKNOWN, 409 TICKET_CANCELLED, TICKET_UNPAID, TICKET_REFUNDED
+ * (all of it went back), TICKET_OTHER_DAY: the 409s with `signup` and `event`, to say whose code it is.
  */
 export async function POST(request: NextRequest) {
   const ctx = await authorize("events.signups.manage");

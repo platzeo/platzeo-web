@@ -5,17 +5,18 @@
  * the refunds go to Stripe afterwards, one by one (lib/payments/work.ts),
  * and `refundsOf` says how far they are and which did not get through.
  */
-import { and, asc, eq, inArray, ne } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { bookingLock } from "@/lib/availability";
 import { db } from "@/lib/db";
-import { eventSignups, events, guestPayments, paymentRefunds } from "@/lib/db/schema";
+import { eventSignups, events, guestPayments, paymentDisputes, paymentRefunds } from "@/lib/db/schema";
 import { dateStrInTz } from "@/lib/dates";
 import { recordEvent, type EventBy } from "@/lib/events";
 import { queueSignupMail } from "@/lib/events/mail/guest-queue";
 import { isPlaceholderEmail } from "@/lib/guest-placeholder";
 import { paymentAfterCancel } from "@/lib/payments/follow";
-import { lockLivePayment, stillOwed } from "@/lib/payments/store";
+import { lockLivePayment, mostToReturn } from "@/lib/payments/store";
 import { dispatchSignup } from "@/lib/webhooks";
+import { onlyTheRestaurant } from "./cancel";
 
 type Event = typeof events.$inferSelect;
 
@@ -46,6 +47,7 @@ export async function callOffEvent(restaurantId: string, seen: Event, by: EventB
     let guestsNotified = 0;
     for (const signup of signups) {
       const payment = await lockLivePayment(tx, "signup", signup.id);
+      if (payment && (await mostToReturn(tx, payment.id)) > 0) onlyTheRestaurant(by);
       if (payment) await paymentAfterCancel(tx, payment, { late: false, byGuest: false, declined: false, now });
       if (!known.includes(signup) || !signup.email.includes("@") || isPlaceholderEmail(signup.email)) continue;
       await queueSignupMail(tx, "event.cancelled", restaurantId, event, { ...signup, updatedAt: now }, { now });
@@ -53,7 +55,8 @@ export async function callOffEvent(restaurantId: string, seen: Event, by: EventB
     }
     const [off] = await tx
       .update(events)
-      .set({ cancelledAt: now, published: false, signupEnabled: false, blockEnabled: false, updatedAt: now })
+      // The clock of the refunds written above: `refundsOf` tells them from earlier ones by it.
+      .set({ cancelledAt: sql`now()`, published: false, signupEnabled: false, blockEnabled: false, updatedAt: now })
       .where(eq(events.id, event.id))
       .returning();
     const persons = known.reduce((sum, s) => sum + s.partySize, 0);
@@ -76,31 +79,41 @@ export async function callOffEvent(restaurantId: string, seen: Event, by: EventB
 }
 
 export type RefundProgress = {
-  /** Guests who had paid, and how many of them have it back or on its way from Stripe. */
+  /** Guests who get money back because of it, and with how many that is settled: sent by Stripe, or lost to a dispute, which is with the guest too. */
   total: number;
   done: number;
   /** Did not get through. Staff send it again or give it back another way. */
   failed: { paymentId: string; name: string; amount: number; refunded: number }[];
 };
 
+/** Of an event that was called off. Money that stayed after a late cancellation before that is not its business. */
 export async function refundsOf(eventId: string): Promise<RefundProgress> {
   const rows = await db
-    .select({ payment: guestPayments, signup: eventSignups })
+    .select({ payment: guestPayments, signup: eventSignups, off: events.cancelledAt })
     .from(eventSignups)
+    .innerJoin(events, eq(events.id, eventSignups.eventId))
     .innerJoin(guestPayments, and(eq(guestPayments.subjectType, "signup"), eq(guestPayments.subjectId, eventSignups.id)))
     .where(eq(eventSignups.eventId, eventId))
     .orderBy(asc(eventSignups.lastName), asc(eventSignups.createdAt));
   const paid = rows.filter((r) => r.payment.paid > 0);
-  if (paid.length === 0) return { total: 0, done: 0, failed: [] };
-  const refunds = await db.select().from(paymentRefunds).where(inArray(paymentRefunds.paymentId, paid.map((r) => r.payment.id)));
-  const progress: RefundProgress = { total: paid.length, done: 0, failed: [] };
-  for (const { payment, signup } of paid) {
+  const progress: RefundProgress = { total: 0, done: 0, failed: [] };
+  if (paid.length === 0) return progress;
+  const ids = paid.map((r) => r.payment.id);
+  const [refunds, disputes] = await Promise.all([
+    db.select().from(paymentRefunds).where(inArray(paymentRefunds.paymentId, ids)),
+    db.select().from(paymentDisputes).where(and(inArray(paymentDisputes.paymentId, ids), eq(paymentDisputes.state, "lost"))),
+  ]);
+  for (const { payment, signup, off } of paid) {
     const mine = refunds.filter((r) => r.paymentId === payment.id);
-    const owed = mine.filter((r) => stillOwed(r, mine));
-    if (owed.length > 0) {
+    if (!off || !mine.some((r) => r.createdAt >= off)) continue;
+    progress.total++;
+    const lost = disputes.filter((d) => d.paymentId === payment.id).reduce((sum, d) => sum + d.amount, 0);
+    const left = payment.paid - payment.refunded - lost;
+    if (left <= 0 && (lost > 0 || mine.every((r) => r.state !== "requested"))) progress.done++;
+    else if (left > 0) {
       const name = `${signup.firstName} ${signup.lastName}`.trim();
-      progress.failed.push({ paymentId: payment.id, name, amount: payment.paid - payment.refunded, refunded: payment.refunded });
-    } else if (payment.refunded >= payment.paid && mine.every((r) => r.state !== "requested")) progress.done++;
+      progress.failed.push({ paymentId: payment.id, name, amount: left, refunded: payment.refunded });
+    }
   }
   return progress;
 }

@@ -50,7 +50,7 @@ import {
 } from "@/lib/email";
 import { guestTyped, withGuestTyped } from "@/lib/email/guest-typed";
 import { guestAccountDeletedMail, guestFirstPasswordMail, guestPasswordChangedMail } from "@/lib/email/account-mails";
-import { eventCancelledMail, eventSignupCancelledByRestaurantMail } from "@/lib/email/event-notices";
+import { eventCancelledMail, eventMovedMail, eventSignupCancelledByRestaurantMail } from "@/lib/email/event-notices";
 import { eventTimeRange } from "@/lib/email/event-time";
 import { formatEmailDate } from "@/lib/email/templates";
 import { notConfirmedMail } from "@/lib/email/not-confirmed";
@@ -75,6 +75,7 @@ import { cancelledPaymentText } from "@/lib/payments/guest-texts";
 import { openAttempt, paymentOfReservation, termsOf } from "@/lib/payments/store";
 import { feeLink, paymentPageUrl } from "@/lib/payments/token";
 import { ticketCode, ticketImageUrl } from "@/lib/tickets/code";
+import { sellerName } from "@/lib/tickets/seller";
 import { formatRestaurantAddress } from "@/lib/restaurant-address";
 import { restaurantOrigin } from "@/lib/restaurant-url";
 import { loadReviewSettings, mayAskNow, noteAsked, reviewEndUrls } from "@/lib/reviews";
@@ -183,6 +184,7 @@ async function loadRestaurant(id: string | null) {
       // a contact address there is no Reply-To.
       email: restaurants.email,
       bookingLanguage: restaurants.bookingLanguage,
+      impressum: restaurants.impressum,
       status: restaurants.status,
       statusBeforeArchive: restaurants.statusBeforeArchive,
     })
@@ -637,7 +639,7 @@ async function buildWaitlist(row: GuestMailRow, now: Date): Promise<BuiltGuestMa
 
 // ── Event sign-ups ────────────────────────────────────────────────
 
-type SignupEvent = { title: string; startsAt: Date; endsAt: Date; signupPriceCents?: number | null };
+type SignupEvent = { title: string; startsAt: Date; endsAt: Date; signupPriceCents?: number | null; refundHours?: number; movedAt?: Date | null };
 
 async function buildSignup(row: GuestMailRow, now: Date): Promise<BuiltGuestMail> {
   const restaurant = await loadRestaurant(row.restaurantId);
@@ -679,12 +681,15 @@ async function buildSignup(row: GuestMailRow, now: Date): Promise<BuiltGuestMail
   if (!canMail(to)) return { skip: "no_address" };
 
   const about = visitKey(event.startsAt);
+  let previous: string | null = null;
   // A guest who signs up a second time is told that the first one stands,
-  // confirmed or still open.
+  // confirmed or still open. One that waits for its payment has a mail of
+  // its own (`signup.pay`).
   if (facts.status !== null) {
-    const status = payload.again && facts.status === "pending" ? "confirmed" : facts.status;
+    const status = payload.again && row.kind === "signup.confirmed" && facts.status === "pending" ? "confirmed" : facts.status;
     const decision = decide(inQuestion(row, payload), { status, about }, await earlierMessages(row));
     if (!decision.send) return { skip: decision.reason };
+    previous = decision.previous ?? null;
   }
 
   const lang = guestLangOf({ lang: payload.lang ?? signup.lang }, restaurant.bookingLanguage);
@@ -706,7 +711,10 @@ async function buildSignup(row: GuestMailRow, now: Date): Promise<BuiltGuestMail
   });
 
   const kind = row.kind as GuestMailKind;
-  const money = await ticketMoney({ type: "signup", id: signupId }, kind !== "signup.confirmed", lang);
+  const stands = kind === "signup.confirmed" || kind === "signup.moved";
+  const dated = { start: event.startsAt, refundHours: event.refundHours ?? 0, movedAt: event.movedAt ?? null };
+  const money = await ticketMoney({ type: "signup", id: signupId }, stands ? dated : null, lang);
+  const manageUrl = withGuestLang(eventSignupManageUrl(restaurant.slug, signup.id, restaurant.ownOrigin), { lang: payload.lang ?? signup.lang });
   switch (kind) {
     case "signup.pay":
     case "signup.refund": {
@@ -725,12 +733,13 @@ async function buildSignup(row: GuestMailRow, now: Date): Promise<BuiltGuestMail
           note: money.note,
           // For the door, on a list that is ticked off.
           codeUrl: money.paid ? ticketImageUrl(restaurant.slug, ticketCode(signup.id)) : null,
-          manageUrl: withGuestLang(eventSignupManageUrl(restaurant.slug, signup.id, restaurant.ownOrigin), {
-            lang: payload.lang ?? signup.lang,
-          }),
+          seller: money.paid ? sellerName(restaurant) : null,
+          manageUrl,
           repeated: payload.again,
         }),
       );
+    case "signup.moved":
+      return built(() => eventMovedMail({ ...common, ...ofEvent, previous, note: money.note, manageUrl }));
     case "event.cancelled":
       return built(() => eventCancelledMail({ ...common, ...ofEvent, note: money.note }));
     case "signup.cancelled":
@@ -762,6 +771,7 @@ async function buildActivity(row: GuestMailRow, now: Date): Promise<BuiltGuestMa
 
   let facts: ActivitySnapshot;
   let priceCents = 0;
+  let refundHours = 0;
   if (payload.snapshot) {
     facts = payload.snapshot as ActivitySnapshot;
   } else {
@@ -778,6 +788,7 @@ async function buildActivity(row: GuestMailRow, now: Date): Promise<BuiltGuestMa
     const decision = decide(inQuestion(row, payload), state, await earlierMessages(row));
     if (!decision.send) return { skip: decision.reason };
     priceCents = booking.priceCents;
+    refundHours = resource.cancellationHours;
     facts = activitySnapshot(guest, resource.name, booking);
   }
   if (!canMail(facts.email)) return { skip: "no_address" };
@@ -816,7 +827,7 @@ async function buildActivity(row: GuestMailRow, now: Date): Promise<BuiltGuestMa
 
   const kind = row.kind as GuestMailKind;
   const confirms = kind === "activity.confirmed" || kind === "activity.received";
-  const money = await ticketMoney({ type: "activity", id: bookingId }, !confirms, lang);
+  const money = await ticketMoney({ type: "activity", id: bookingId }, confirms ? { start: startsAt, refundHours, movedAt: null } : null, lang);
   switch (kind) {
     case "activity.invited":
     case "activity.unpaid":
@@ -833,6 +844,7 @@ async function buildActivity(row: GuestMailRow, now: Date): Promise<BuiltGuestMa
           priceCents,
           paid: money.paid,
           note: money.note,
+          seller: money.paid ? sellerName(restaurant) : null,
           manageUrl: withGuestLang(await activityManageLink(row, restaurant, bookingId), facts),
           pending: row.kind === "activity.received",
         }),

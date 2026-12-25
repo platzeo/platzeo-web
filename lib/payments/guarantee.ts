@@ -83,7 +83,7 @@ export function formatMoment(at: Date, lang: PaymentLang): string {
 }
 
 /** The guest may show that the damage was smaller (§ 309 Nr. 5 BGB). Part of every agreement. */
-const SMALLER_DAMAGE = {
+export const SMALLER_DAMAGE = {
   de: "Sie können nachweisen, dass dem Restaurant kein oder ein geringerer Schaden entstanden ist.",
   en: "You may show that the restaurant had no damage or a smaller one.",
 };

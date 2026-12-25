@@ -13,6 +13,7 @@ import { formatCents, type PaymentLang, type PaymentSubject } from "@/lib/paymen
 import { cancelledPaymentText } from "@/lib/payments/guest-texts";
 import { paymentOf, termsOf } from "@/lib/payments/store";
 import { bookingLink, paymentPageUrl } from "@/lib/payments/token";
+import { termsNow, type Dated } from "@/lib/tickets/terms";
 import type { GuestMailKind } from "./guest-kinds";
 
 type About = { type: PaymentSubject; id: string };
@@ -25,7 +26,10 @@ export async function moneyMail(
   { refundId, origin, now }: { refundId?: string; origin: string; now: Date },
 ): Promise<(() => Promise<MailMessage>) | null> {
   const which = kind.slice(kind.indexOf(".") + 1);
-  if (which === "unpaid") return () => paymentLinkMail({ ...common, kind: "unpaid" });
+  if (which === "unpaid") {
+    const refused = !!(await paymentOf(about.type, about.id))?.refusedAt;
+    return () => paymentLinkMail({ ...common, kind: "unpaid", refused });
+  }
   if (which === "refund") {
     const [refund] = refundId ? await db.select().from(paymentRefunds).where(eq(paymentRefunds.id, refundId)) : [];
     if (!refund || !["pending", "succeeded"].includes(refund.state)) return null;
@@ -39,11 +43,13 @@ export async function moneyMail(
   return () => paymentLinkMail({ ...common, kind: which === "invited" ? "invited" : "hold", until, terms: accepted.terms, url });
 }
 
-/** What a mail about a sign-up or an activity says about its payment; nothing where it is paid on the spot. */
-export async function ticketMoney(about: About, cancelled: boolean, lang: PaymentLang): Promise<{ paid: string | null; note: string | null }> {
+/** What a mail about a sign-up or an activity says about its payment; nothing where it is paid on the spot. `dated`: null once it is cancelled. */
+export async function ticketMoney(about: About, dated: Dated | null, lang: PaymentLang): Promise<{ paid: string | null; note: string | null }> {
   const payment = paymentsConfigured() ? await paymentOf(about.type, about.id) : null;
   if (!payment || payment.paid === 0) return { paid: null, note: null };
-  if (cancelled) return { paid: null, note: cancelledPaymentText(payment, lang) };
+  if (!dated) return { paid: null, note: cancelledPaymentText(payment, lang) };
   const rest = payment.paid - payment.refunded;
-  return rest > 0 ? { paid: formatCents(rest, lang), note: (await termsOf(db, payment.id))?.terms.text ?? null } : { paid: null, note: null };
+  if (rest <= 0) return { paid: null, note: null };
+  const accepted = await termsOf(db, payment.id);
+  return { paid: formatCents(rest, lang), note: accepted && termsNow(accepted, dated, lang) };
 }

@@ -232,7 +232,7 @@ export async function POST(
         if (!account || !(await accountStillThere(tx, account))) throw BookingConflictError.code("TICKETS_UNAVAILABLE", lang);
         const centsPerPerson = current.signupPriceCents!;
         const terms = ticketTerms(
-          { title: current.title, start: current.startsAt, refundHours: current.refundHours, partySize, cents: centsPerPerson * partySize, centsPerPerson, lang },
+          { title: current.title, start: current.startsAt, refundHours: current.refundHours, partySize, cents: centsPerPerson * partySize, centsPerPerson, activity: false, lang },
           now,
         );
         paymentLink = await openPayment(tx, {

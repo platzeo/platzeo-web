@@ -1,6 +1,6 @@
 /**
  * Mails a guest gets when the restaurant changes something about an event
- * sign-up: staff cancelled the sign-up, or the whole event was called off.
+ * sign-up: staff cancelled the sign-up, the event was moved or called off.
  * (The confirmation itself is `eventSignupConfirmedMail` in ./index.)
  *
  * German or English by the restaurant's booking language, like every other
@@ -16,6 +16,7 @@ import {
   headline,
   layout,
   paragraph,
+  primaryButton,
   restaurantContactLine,
   TEXT_MUTED,
   TEXT_PRIMARY,
@@ -40,6 +41,15 @@ const COPY = {
       intro: (title: string, r: string) =>
         `${strong(r)} hat Ihre Anmeldung für ${strong(title)} storniert. Die Plätze sind nicht mehr für Sie reserviert.`,
     },
+    before: "Bisher",
+    manage: "Anmeldung verwalten",
+    eventMoved: {
+      subject: (title: string) => `Neuer Termin – ${title}`,
+      title: "Neuer Termin",
+      intro: (title: string, r: string) =>
+        `${strong(title)} bei ${strong(r)} findet zu einer anderen Zeit statt. Ihre Anmeldung gilt weiter.`,
+      cancel: "Passt Ihnen das nicht, stornieren Sie bitte über den Knopf.",
+    },
     eventCancelled: {
       subject: (title: string) => `Veranstaltung abgesagt – ${title}`,
       title: "Veranstaltung abgesagt",
@@ -59,6 +69,15 @@ const COPY = {
       title: "Your sign-up was cancelled",
       intro: (title: string, r: string) =>
         `${strong(r)} has cancelled your sign-up for ${strong(title)}. The seats are no longer held for you.`,
+    },
+    before: "Before",
+    manage: "Manage sign-up",
+    eventMoved: {
+      subject: (title: string) => `New date – ${title}`,
+      title: "New date",
+      intro: (title: string, r: string) =>
+        `${strong(title)} at ${strong(r)} takes place at another time. Your sign-up is still valid.`,
+      cancel: "If that does not suit you, please cancel with the button.",
     },
     eventCancelled: {
       subject: (title: string) => `Event cancelled – ${title}`,
@@ -103,7 +122,9 @@ function details(rows: [string, string][]): string {
 </div>`;
 }
 
-function noticeHtml(kind: "signupCancelled" | "eventCancelled", params: EventNoticeParams, lang: EmailLang): string {
+type Moved = { previous: string | null; manageUrl: string };
+
+function noticeHtml(kind: "signupCancelled" | "eventMoved" | "eventCancelled", params: EventNoticeParams, lang: EmailLang, moved?: Moved): string {
   const c = COPY[lang];
   const date = formatEmailDate(dateStrInTz(params.eventStartsAt), lang);
   const time = c.time(eventTimeRange(params.eventStartsAt, params.eventEndsAt));
@@ -126,9 +147,13 @@ function noticeHtml(kind: "signupCancelled" | "eventCancelled", params: EventNot
     ${details([
       [c.event, h(params.eventTitle)],
       [c.dateTime, `${h(date)}, ${h(time)}`],
+      ...(moved?.previous
+        ? [[c.before, `${h(formatEmailDate(moved.previous.slice(0, 10), lang))}, ${h(c.time(moved.previous.slice(11, 16)))}`] as [string, string]]
+        : []),
       [c.persons, h(params.partySize)],
     ])}
-    ${params.note ? paragraph(h(params.note)) : ""}
+    ${params.note ? paragraph(h(params.note)) : moved ? paragraph(c.eventMoved.cancel) : ""}
+    ${moved ? primaryButton(moved.manageUrl, c.manage) : ""}
     ${contact}
   `,
     "event",
@@ -147,6 +172,18 @@ export async function eventSignupCancelledByRestaurantMail(params: EventNoticePa
     to: params.to,
     subject: COPY[lang].signupCancelled.subject(params.eventTitle),
     html: await withRestaurantBrand(noticeHtml("signupCancelled", params, lang), params),
+    fromName: params.restaurantName,
+    replyTo: params.restaurantEmail,
+  };
+}
+
+/** The event was moved. `note`: what a guest who has paid gets back, and until when. */
+export async function eventMovedMail(params: EventNoticeParams & Moved): Promise<MailMessage> {
+  const lang = resolveLang(params.lang);
+  return {
+    to: params.to,
+    subject: COPY[lang].eventMoved.subject(params.eventTitle),
+    html: await withRestaurantBrand(noticeHtml("eventMoved", params, lang, params), params),
     fromName: params.restaurantName,
     replyTo: params.restaurantEmail,
   };

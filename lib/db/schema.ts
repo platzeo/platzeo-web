@@ -2342,6 +2342,8 @@ export const events = pgTable(
     refundHours: smallint("refund_hours").notNull().default(48),
     /** Called off: not on the booking page any more, everybody who paid gets it back. */
     cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    /** The start changed: who paid before gets everything back until the new one. */
+    movedAt: timestamp("moved_at", { withTimezone: true }),
     // Block mode
     blockEnabled: boolean("block_enabled").notNull().default(false),
     blockWholeHouse: boolean("block_whole_house").notNull().default(false),
@@ -3260,6 +3262,8 @@ export const guestPayments = pgTable(
     overdueReportedAt: timestamp("overdue_reported_at", { withTimezone: true }),
     /** The restaurant said yes and the guest got a link: paid until `hold_until`, or the place is free again (0088). */
     invitedAt: timestamp("invited_at", { withTimezone: true }),
+    /** The restaurant's account took nothing, so the guest could not pay (0088). */
+    refusedAt: timestamp("refused_at", { withTimezone: true }),
     /** Of the random key the booking form sent: only the same browser gets the payment again. */
     browserKeyHash: varchar("browser_key_hash", { length: 64 }),
     /** One customer per payment, made before the first intent: a lost intent is found through it. */

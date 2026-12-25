@@ -13,7 +13,7 @@ type Queryable = Database | Tx;
 export const eventNotFound = () => apiError("NOT_FOUND", { error: "Veranstaltung nicht gefunden" });
 export const signupNotFound = () => apiError("NOT_FOUND", { error: "Anmeldung nicht gefunden" });
 
-const ARRIVAL_CODES = { unknown: "TICKET_UNKNOWN", cancelled: "TICKET_CANCELLED", unpaid: "TICKET_UNPAID", other_day: "TICKET_OTHER_DAY" } as const;
+const ARRIVAL_CODES = { unknown: "TICKET_UNKNOWN", cancelled: "TICKET_CANCELLED", unpaid: "TICKET_UNPAID", refunded: "TICKET_REFUNDED", other_day: "TICKET_OTHER_DAY" } as const;
 
 /** Why a party cannot be ticked off, with who it is where that is known. */
 export function arrivalRefused(refused: Extract<Arrival, { ok: false }>): Response {

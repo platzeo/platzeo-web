@@ -46,7 +46,8 @@ import {
 } from "@/lib/manage-links";
 import { guestLangOf } from "@/lib/guest-language";
 import { managePayment } from "@/lib/payments/manage";
-import { ticketCancelled, ticketSmaller } from "@/lib/tickets/cancel";
+import { cancelUntilOf, ticketCancelled, ticketSmaller } from "@/lib/tickets/cancel";
+import { lockSubject } from "@/lib/payments/subjects";
 import { guestTicket } from "@/lib/tickets/manage";
 
 /**
@@ -133,7 +134,7 @@ function refusalResponse(refusal: CancelRefusal, lang: BookingLang, hours?: numb
 
 /** What a guest may do with the booking right now. */
 function cancelState(
-  booking: { status: string; startsAt: Date; cancellationHours?: number | null },
+  booking: { status: string; startsAt: Date; cancellationHours?: number | null; cancelUntil?: Date | null },
   now: Date,
 ) {
   return {
@@ -246,6 +247,7 @@ export async function GET(
       .from(guests)
       .where(eq(guests.id, booking.guestId))
       .limit(1);
+    const cancelUntil = await cancelUntilOf(db, { type: "activity", row: booking, resource });
     return Response.json({
       kind: "resource",
       booking: {
@@ -260,13 +262,13 @@ export async function GET(
         status: booking.status,
         notes: booking.notes,
         priceCents: booking.priceCents,
-        cancellationHours: resource.cancellationHours,
+        cancellationHours: cancelUntil ? null : resource.cancellationHours,
       },
       guest: guest ?? null,
       restaurant: publicRestaurant(restaurant),
       ticket: await guestTicket({ type: "activity", row: booking, resource }, lang, now),
       ...cancelState(
-        { status: booking.status, startsAt: booking.startsAt, cancellationHours: resource.cancellationHours },
+        { status: booking.status, startsAt: booking.startsAt, cancellationHours: resource.cancellationHours, cancelUntil },
         now,
       ),
     });
@@ -553,51 +555,47 @@ async function cancelResourceBooking(slug: string, token: string, requested: Boo
   if (manageLinkExpired(booking.startsAt, now)) {
     return bookingErrorResponse("TOKEN_EXPIRED", 410, lang);
   }
-  const refusal = cancelRefusal(
-    { status: booking.status, startsAt: booking.startsAt, cancellationHours: resource.cancellationHours },
-    now,
-  );
-  if (refusal) return refusalResponse(refusal, lang, resource.cancellationHours);
-
   const [guest] = await db.select().from(guests).where(eq(guests.id, booking.guestId)).limit(1);
 
-  const paying = booking.waitingFor === "payment";
-  const updated = await db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
+    // As it is now: the payment may have arrived while the page was open.
+    const subject = await lockSubject(tx, "activity", booking.id);
+    if (subject?.type !== "activity") return null;
+    const { row: before } = subject;
+    const cancelUntil = await cancelUntilOf(tx, subject);
+    const { cancellationHours } = subject.resource;
+    const refusal = cancelRefusal({ status: before.status, startsAt: before.startsAt, cancellationHours, cancelUntil }, now);
+    if (refusal) return { refusal, hours: cancelUntil ? null : cancellationHours };
     const [row] = await tx
       .update(resourceBookings)
       .set({ status: "cancelled", waitingFor: null, updatedAt: new Date() })
-      .where(
-        and(
-          eq(resourceBookings.id, booking.id),
-          inArray(resourceBookings.status, ["pending", "confirmed"]),
-        ),
-      )
+      .where(eq(resourceBookings.id, before.id))
       .returning();
-    if (row) {
-      await ticketCancelled(tx, { type: "activity", row: booking, resource }, { by: { guest: null }, now });
-      await recordEvent(
-        { guest: guest ? { id: guest.id, firstName: guest.firstName, lastName: guest.lastName } : null },
-        {
-          action: "resource.booking.cancelled",
-          restaurantId: restaurant.id,
-          organisationId: restaurant.orgId,
-          entity: {
-            type: "resource_booking",
-            id: row.id,
-            label: `${guest ? shortGuestName(guest) + ", " : ""}${resource.name}, ${shortDate(dateStrInTz(row.startsAt))} ${timeStrInTz(row.startsAt)} Uhr`,
-          },
-          changes: change("status", booking.status, row.status),
-          realtime: { date: dateStrInTz(row.startsAt) },
+    await ticketCancelled(tx, subject, { by: { guest: null }, now });
+    await recordEvent(
+      { guest: guest ? { id: guest.id, firstName: guest.firstName, lastName: guest.lastName } : null },
+      {
+        action: "resource.booking.cancelled",
+        restaurantId: restaurant.id,
+        organisationId: restaurant.orgId,
+        entity: {
+          type: "resource_booking",
+          id: row.id,
+          label: `${guest ? shortGuestName(guest) + ", " : ""}${resource.name}, ${shortDate(dateStrInTz(row.startsAt))} ${timeStrInTz(row.startsAt)} Uhr`,
         },
-        tx,
-      );
-      await queueActivityMail(tx, "activity.cancelled", row);
-    }
-    return row;
+        changes: change("status", before.status, row.status),
+        realtime: { date: dateStrInTz(row.startsAt) },
+      },
+      tx,
+    );
+    await queueActivityMail(tx, "activity.cancelled", row);
+    return { before, updated: row };
   });
-  if (!updated) return bookingErrorResponse("ALREADY_CANCELLED", 400, lang);
+  if (!result) return bookingErrorResponse("ALREADY_CANCELLED", 400, lang);
+  if ("refusal" in result) return refusalResponse(result.refusal, lang, result.hours);
 
-  if (!paying) dispatchActivityBooking(restaurant.id, { resource, guest }, booking, updated, "guest");
+  const { before, updated } = result;
+  if (before.waitingFor !== "payment") dispatchActivityBooking(restaurant.id, { resource, guest }, before, updated, "guest");
   return Response.json({
     status: "cancelled",
     booking: { id: updated.id, status: updated.status },
@@ -621,6 +619,9 @@ async function cancelEventSignup(slug: string, token: string, requested: Booking
   if (refusal) return refusalResponse(refusal, lang);
 
   const updated = await db.transaction(async (tx) => {
+    // As it is now: the event may have been moved while the page was open.
+    const subject = await lockSubject(tx, "signup", signup.id);
+    if (subject?.type !== "signup") return undefined;
     const [row] = await tx
       .update(eventSignups)
       .set({ status: "cancelled", waitingFor: null, updatedAt: new Date() })
@@ -629,7 +630,7 @@ async function cancelEventSignup(slug: string, token: string, requested: Booking
       )
       .returning();
     if (row) {
-      await ticketCancelled(tx, { type: "signup", row: signup, event }, { by: { guest: null }, now });
+      await ticketCancelled(tx, subject, { by: { guest: null }, now });
       await recordEvent(
         { guest: { firstName: row.firstName, lastName: row.lastName } },
         {
@@ -673,11 +674,13 @@ async function fewerPeople(slug: string, token: string, wanted: unknown, request
   const partySize = typeof wanted === "number" && Number.isInteger(wanted) && wanted > 0 ? wanted : null;
 
   const result = await db.transaction(async (tx) => {
-    const [before] = await tx.select().from(eventSignups).where(eq(eventSignups.id, found.signup.id)).for("update");
-    if (!partySize || before?.status !== "confirmed" || event.startsAt <= now || partySize >= before.partySize) return null;
+    const subject = await lockSubject(tx, "signup", found.signup.id);
+    if (subject?.type !== "signup") return null;
+    const { row: before } = subject;
+    if (!partySize || before.status !== "confirmed" || subject.event.startsAt <= now || partySize >= before.partySize) return null;
     const [after] = await tx.update(eventSignups).set({ partySize, updatedAt: now }).where(eq(eventSignups.id, before.id)).returning();
     const by = { guest: { firstName: after.firstName, lastName: after.lastName } };
-    await ticketSmaller(tx, { type: "signup", row: before, event }, partySize, { by, now });
+    await ticketSmaller(tx, subject, partySize, { by, now });
     await recordEvent(
       by,
       {

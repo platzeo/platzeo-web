@@ -590,7 +590,7 @@ export const api = {
         body: JSON.stringify(data),
       }),
     updateEvent: (id: string, data: Record<string, unknown>) =>
-      request<EventRow>(`/api/admin/events/${id}`, {
+      request<EventRow & { guestsNotified: number }>(`/api/admin/events/${id}`, {
         method: "PUT",
         body: JSON.stringify(data),
       }),

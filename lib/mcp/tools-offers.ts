@@ -82,7 +82,8 @@ const EVENTS: McpTool[] = [
   tool({
     name: "update_event",
     title: "Veranstaltung ändern",
-    description: "Changes an event. Send only what changes.",
+    description:
+      "Changes an event. Send only what changes. A new startsAt is mailed to everybody who is signed up (guestsNotified), and who has paid may cancel for a full refund until then: ask the person before moving an event with sign-ups.",
     needs: ["events.manage"],
     input: z.object({ id: uuidField("event, from list_events"), ...eventFields }),
     annotations: UPDATE,

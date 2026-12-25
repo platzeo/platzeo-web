@@ -9,6 +9,7 @@ import { api } from "@/lib/api";
 import { translateBookingError } from "@/lib/booking-i18n";
 import type { PaymentView } from "@/lib/payments/booking";
 import { formatCents } from "@/lib/payments/guarantee";
+import { checkoutTexts } from "@/lib/tickets/terms";
 import { ownImagePath } from "@/lib/own-image";
 import {
   EVENT_CLOCK,
@@ -67,7 +68,6 @@ const STRINGS = {
     guests: "Personen",
     notes: "Notiz (optional)",
     submit: "Anmeldung absenden",
-    toPayment: (total: string) => `Weiter zur Zahlung, ${total}`,
     signupFailed: "Die Anmeldung hat nicht geklappt. Bitte versuchen Sie es erneut.",
     // True for a second sign-up of the same address too: the form cannot
     // know of the first one, the mail says what is entered (S2GU-02).
@@ -97,7 +97,6 @@ const STRINGS = {
     guests: "Guests",
     notes: "Note (optional)",
     submit: "Submit sign-up",
-    toPayment: (total: string) => `Continue to payment, ${total}`,
     signupFailed: "The sign-up did not go through. Please try again.",
     doneTitle: "Sign-up confirmed",
     doneText:
@@ -563,7 +562,7 @@ export function EventsList({ slug, heading, lang = "de", privacyUrl, restaurantN
               >
                 {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
                 {active.paidOnline && active.signupPriceCents
-                  ? t.toPayment(formatCents(active.signupPriceCents * form.partySize, resolvedLang))
+                  ? checkoutTexts(resolvedLang).toPayment(formatCents(active.signupPriceCents * form.partySize, resolvedLang))
                   : t.submit}
               </button>
               <PrivacyNote lang={lang} purpose="signup" restaurantName={restaurantName} privacyUrl={privacyUrl} />

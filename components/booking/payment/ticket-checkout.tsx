@@ -9,6 +9,8 @@ import { useEffect, useRef, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import type { BookingLang } from "@/lib/booking-errors";
 import type { PaymentView } from "@/lib/payments/booking";
+import { formatCents } from "@/lib/payments/guarantee";
+import { checkoutTexts } from "@/lib/tickets/terms";
 import { PayClient } from "./pay-client";
 import { paymentTexts } from "./payment-texts";
 
@@ -62,7 +64,7 @@ export function TicketCheckout({
           rel="noopener"
           className="gradient-primary primary-edge flex min-h-12 items-center justify-center rounded-[6px] px-4 py-2 text-base font-medium text-[var(--color-on-primary)]"
         >
-          {payment.button}
+          {checkoutTexts(lang).toPayment(formatCents(payment.amount, lang))}
         </a>
       </div>
     );

@@ -43,7 +43,7 @@ const isPaying = (s: SignupRow) => s.status === "pending" && s.waitingFor === "p
 /** Paid online and not given back in full. */
 const paidOf = (s: SignupRow) => (s.payment?.kind === "ticket" ? s.payment.paid - s.payment.refunded : 0);
 /** After the deadline the restaurant decides whether the money goes back. */
-const isLate = (s: SignupRow) => !!s.payment?.deadline && Date.parse(s.payment.deadline) < Date.now();
+const isLate = (s: SignupRow) => !!s.payment?.freeUntil && Date.parse(s.payment.freeUntil) < Date.now();
 
 /** Persons of one sign-up, as the server takes them (eventStaffSignupSchema). */
 const PARTY_RULE = { min: 1, max: 500, required: true } as const;

@@ -494,7 +494,11 @@ export default function EventsPage() {
             const wasNew = !editor.editing;
             setEditor(null);
             showNotice({
-              text: wasNew ? `„${saved.title}“ wurde angelegt.` : `„${saved.title}“ wurde gespeichert.`,
+              text: wasNew
+                ? `„${saved.title}“ wurde angelegt.`
+                : `„${saved.title}“ wurde gespeichert.${
+                    saved.guestsNotified ? ` ${saved.guestsNotified === 1 ? "1 Gast bekommt" : `${saved.guestsNotified} Gäste bekommen`} eine E-Mail mit dem neuen Termin.` : ""
+                  }`,
             });
             void load();
           }}

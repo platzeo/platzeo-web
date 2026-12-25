@@ -5,20 +5,22 @@
  *
  * Stripe is the stand-in of tests/helpers/fake-stripe-connect.ts.
  */
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { addDaysStr, todayStr } from "@/lib/dates";
 import { login } from "../helpers/auth";
 import { db, resetDb, schema } from "../helpers/db";
 import { uniqueEmail } from "../helpers/env";
 import { startFakeConnect, type FakeConnect } from "../helpers/fake-stripe-connect";
-import { createOwnedRestaurant } from "../helpers/fixtures";
+import { createOwnedRestaurant, createPlatformAdmin } from "../helpers/fixtures";
 import { attempts, payingRestaurant, payment, payments, refunds, reservation, until, type Json, type PayingRestaurant } from "../helpers/guest-payments";
 import { request } from "../helpers/http";
 import { mailLink, waitForMail } from "../helpers/mailpit";
 
 const { ticketCode } = await import("@/lib/tickets/code");
 const { callOffEvent } = await import("@/lib/tickets/call-off");
+const { applyIntentIn } = await import("@/lib/payments/settle");
+const { cancelBookingsAhead } = await import("@/lib/organisation/archive-cancel");
 
 const HOUR = 3_600_000;
 const { eventSignups, resourceBookings } = schema;
@@ -109,6 +111,28 @@ describe("an event that is paid with the sign-up", () => {
     expect((await request("/api/admin/events", { jar: home.owner, json })).status).toBe(201);
   });
 
+  it("sends the link to pay when the same address signs up again from another browser", async () => {
+    const { slug } = await event();
+    const one = await held(slug);
+    const again = await signUp(slug, { email: one.email });
+    expect(again.json<Json>()).toMatchObject({ repeated: true });
+    expect(again.json<Json>().payment).toBeUndefined();
+    const mail = await waitForMail({ to: one.email, subject: "Anmeldung abschließen" });
+    expect(new URL(mailLink(mail, "/pay?token=")).searchParams.get("token")).toContain(one.paymentId);
+  });
+
+  it("ends when the restaurant's account takes no payment: one attempt, the place is free, and the guest reads why", async () => {
+    const { slug } = await event({ signupCapacity: 2 });
+    stripe.refuse = { path: /payment_intents$/, status: 400, error: { type: "invalid_request_error", code: "account_invalid", message: "no" } };
+    const refused = (await signUp(slug)).json<Json>();
+    stripe.refuse = null;
+    expect(refused.payment).toMatchObject({ state: "refused", stripe: null });
+    const { token } = refused.payment;
+    expect((await request(`${base}/payment?token=${encodeURIComponent(token)}`)).json<Json>().state).toBe("refused");
+    expect(await attempts(token.split(".")[0])).toHaveLength(1);
+    expect((await signUp(slug)).json<Json>().payment.state).toBe("open");
+  });
+
   it("gives the last place to one of two who pay at the same moment, and the other one the money back", async () => {
     const { slug } = await event({ signupCapacity: 2 });
     const first = await held(slug);
@@ -147,6 +171,36 @@ describe("an event that is paid with the sign-up", () => {
     expect(await payment(late.paymentId)).toMatchObject({ status: "paid", refunded: 0 });
     expect((await signup(late.id)).status).toBe("cancelled");
     expect(plain((await waitForMail({ to: late.email, subject: "storniert" })).text)).toContain("Die bezahlten 90 € werden nicht erstattet.");
+  });
+
+  it("tells everybody when it is moved, and gives back everything until the new start", async () => {
+    const row = await event({ refundHours: 24 * 30 });
+    const one = await paid(row.slug);
+    const onSite = uniqueEmail("vorort");
+    await db.insert(eventSignups).values({ eventId: row.id, firstName: "Olga", lastName: "Ort", email: onSite, phone: "", partySize: 1, status: "confirmed" });
+    const [startsAt, endsAt] = [row.startsAt, row.endsAt].map((d) => new Date(d.getTime() + 24 * HOUR).toISOString());
+    const moved = await request(`/api/admin/events/${row.id}`, { method: "PUT", jar: home.owner, json: { startsAt, endsAt } });
+    expect(moved.json<Json>(), moved.body).toMatchObject({ guestsNotified: 2 });
+    await waitForMail({ to: onSite, subject: "Neuer Termin" });
+    expect((await waitForMail({ to: one.email, subject: "Neuer Termin" })).text).toContain("alles zurück");
+    // By the hours of the event it would be too late.
+    expect((await manage(one.email, { action: "cancel" })).status).toBe(200);
+    expect(await payment(one.paymentId)).toMatchObject({ refunded: 9000 });
+  });
+
+  it("is neither called off nor cancelled by somebody of the platform when guests get money back", async () => {
+    const row = await event();
+    const one = await paid(row.slug);
+    const admin = await createPlatformAdmin();
+    const jar = await login(admin.email, admin.password);
+    await request("/api/platform/impersonate", { method: "POST", jar, json: { restaurantId: home.restaurant.id } });
+    const refused = [
+      await request(`/api/admin/events/${row.id}/cancel`, { method: "POST", jar, json: {} }),
+      await request(`/api/admin/events/${row.id}/signups/${one.id}`, { method: "PUT", jar, json: { status: "cancelled" } }),
+    ];
+    expect(refused.map((r) => [r.status, r.json<Json>().code])).toEqual([[403, "NOT_FOR_PLATFORM"], [403, "NOT_FOR_PLATFORM"]]);
+    expect((await signup(one.id)).status).toBe("confirmed");
+    expect(await payment(one.paymentId)).toMatchObject({ refunded: 0 });
   });
 
   it("pays everybody back when it is called off, also who pays in the same second", async () => {
@@ -236,7 +290,7 @@ describe("an activity that is paid after the yes", () => {
       .select()
       .from(schema.guestPayments)
       .where(and(eq(schema.guestPayments.subjectType, "activity"), eq(schema.guestPayments.subjectId, booking.id)));
-    return { id: booking.id as string, email, paymentId: row.id, book };
+    return { id: booking.id as string, email, paymentId: row.id, resourceId: resource.id, book };
   }
   const booking = async (id: string) => (await db.select().from(resourceBookings).where(eq(resourceBookings.id, id)))[0];
 
@@ -251,6 +305,24 @@ describe("an activity that is paid after the yes", () => {
     await deliver((await attempts(one.paymentId))[0].stripeIntentId!);
     expect(await booking(one.id)).toMatchObject({ status: "confirmed", waitingFor: null });
     await waitForMail({ to: one.email, subject: "bestätigt" });
+  });
+
+  it("can be cancelled while it is not paid, and then as long as the money was promised back, whatever is set since", async () => {
+    const [open, done] = [await asked(), await asked()];
+    const { guestPayment } = await import("@/lib/payments/booking");
+    const { bookingLink } = await import("@/lib/payments/token");
+    await guestPayment(bookingLink(await payment(done.paymentId)), home.restaurant.slug);
+    await deliver((await attempts(done.paymentId))[0].stripeIntentId!);
+    for (const one of [open, done]) {
+      await db.update(schema.resources).set({ cancellationHours: 720 }).where(eq(schema.resources.id, one.resourceId));
+      const mail = await waitForMail({ to: one.email, subject: "Anfrage eingegangen" });
+      const token = new URL(mailLink(mail, "/manage?resource_token=")).searchParams.get("resource_token");
+      const cancelled = await request(`${base}/manage`, { json: { resource_token: token, action: "cancel" } });
+      expect(cancelled.status, cancelled.body).toBe(200);
+      expect((await booking(one.id)).status).toBe("cancelled");
+    }
+    expect((await payment(open.paymentId)).status).toBe("cancelled");
+    expect(await payment(done.paymentId)).toMatchObject({ paid: 3000, refunded: 3000 });
   });
 
   it("is free again when nobody pays in time, and both sides hear of it", async () => {
@@ -325,5 +397,27 @@ describe("a table that needs a card after the yes", () => {
     expect((await reservation(leaves.reservationId)).status).toBe("cancelled");
     expect(await leaves.now()).toMatchObject({ status: "waiting", reservationId: null });
     await waitForMail({ to: leaves.email, subject: "Der Tisch ist nicht mehr für Sie frei" });
+  });
+});
+
+// Last, it cancels everything that lies ahead.
+describe("a restaurant that is archived", () => {
+  it("in the second a guest pays: the guest hears of it and gets the money back", async () => {
+    const one = await held((await event()).slug);
+    const intent = stripe.guestPays(one.intent);
+    let archived: ReturnType<typeof cancelBookingsAhead> | undefined;
+    await db.transaction(async (tx) => {
+      await applyIntentIn(tx, home.stripeAccount, intent as never, []);
+      archived = db.transaction((other) => cancelBookingsAhead(other, { system: "system" }, home.restaurant));
+      // It has come to the sign-up that is being paid, and waits for it.
+      await until(
+        async () => Number((await tx.execute(sql`SELECT count(*) AS n FROM pg_locks WHERE NOT granted`))[0].n),
+        (n) => n > 0,
+      );
+    });
+    const { signups } = await archived!;
+    expect(signups.map((s) => s.signup.id)).toContain(one.id);
+    expect(await payment(one.paymentId)).toMatchObject({ paid: 9000, refunded: 9000 });
+    await waitForMail({ to: one.email, subject: "Ihre Anmeldung wurde storniert" });
   });
 });

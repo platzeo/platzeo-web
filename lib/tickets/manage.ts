@@ -37,7 +37,7 @@ export async function guestTicket(subject: TicketSubject, lang: PaymentLang, now
   if (payUrl) return { ...nothing, payUrl };
   const cents = payment.paid - payment.refunded;
   if (payment.status !== "paid" || cents <= 0) return null;
-  const deadline = freeUntil(accepted.terms, subject);
+  const deadline = freeUntil(accepted, subject);
   const late = now > deadline;
   const { centsPerPerson } = accepted.terms;
   return {

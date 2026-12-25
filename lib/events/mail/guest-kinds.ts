@@ -52,6 +52,8 @@ export const GUEST_MAIL_KINDS = {
   /** The link to a sign-up that is not paid yet. */
   "signup.pay": "Link zum Bezahlen",
   "signup.refund": "Erstattung",
+  /** The event takes place at another time. */
+  "signup.moved": "Neuer Termin",
   "event.cancelled": "Absage der Veranstaltung",
 
   "activity.confirmed": "Bestätigung der Buchung",

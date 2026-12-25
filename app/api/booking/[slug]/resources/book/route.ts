@@ -44,7 +44,7 @@ import { accountForPayment } from "@/lib/payments/account";
 import { accountStillThere, guestPayment, openPayment } from "@/lib/payments/booking";
 import { paymentsConfigured } from "@/lib/payments/config";
 import type { PaymentLink } from "@/lib/payments/token";
-import { activityTerms } from "@/lib/tickets/activity";
+import { activityTerms, ownActivityBooking } from "@/lib/tickets/activity";
 import { canSell } from "@/lib/tickets/settings";
 
 const CORS = {
@@ -269,6 +269,11 @@ export async function POST(
       // Serialise bookings of this activity on the days it touches so the
       // unit count below and the insert are atomic.
       for (const lock of resourceLocks(resource, candidate)) await tx.execute(lock);
+
+      // Pressed again after a lost answer: the same browser goes on with its
+      // own payment, which holds the unit it would find taken below.
+      const own = paysNow && data.browserKey ? await ownActivityBooking(tx, data.browserKey, { resourceId: resource.id, startsAt, endsAt, partySize: data.partySize }) : null;
+      if (own) return own;
 
       // Candidate rows from a slightly wider window; the exact overlap
       // semantics (buffer after both bookings, strict comparison) live in

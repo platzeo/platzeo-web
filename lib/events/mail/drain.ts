@@ -60,6 +60,7 @@ import { isDeletedGuestEmail, isPlaceholderEmail } from "@/lib/guest-placeholder
 import { buildDisputeMail, buildFeeDueMail, buildRefundFailedMail, queueFeeDueMails } from "@/lib/payments/owner-mails";
 import { ticketMoney } from "./guest-money";
 import type { SeriesOutcome } from "@/lib/series/make";
+import { paymentOf } from "@/lib/payments/store";
 import { aboutPayment, adminTarget } from "@/lib/payments/subjects";
 import { goesToOwner, wantsMail, type RestaurantMailKind } from "./kinds";
 import { loadNotificationSettings, resolveOwners, resolveRecipients } from "./settings";
@@ -345,9 +346,11 @@ async function buildUnpaid(row: OutboxRow, restaurant: NoticeRestaurant): Promis
   if (!about?.guest || isDeletedGuestEmail(about.guest.email)) return { skip: "gone" };
   if (about.status !== "cancelled") return { skip: "outdated" };
   const person = noticeGuest(about.guest);
+  const refused = !!(await paymentOf(type, row.entityId))?.refusedAt;
   return {
     replyTo: person.email || null,
     mail: unpaidNotice({
+      why: refused ? "refused" : (row.payload as { offer?: unknown }).offer === true ? "offer" : "late",
       restaurant,
       guest: person,
       title: about.title,

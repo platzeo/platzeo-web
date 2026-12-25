@@ -96,8 +96,8 @@ export function ReservationPayment({
   return (
     <section aria-label="Zahlung" data-testid="reservation-payment" className={`space-y-2${alone ? "" : " pt-4 border-t border-[var(--color-surface-container)]"}`}>
       <p className="text-sm font-medium text-[var(--color-on-surface)]">{payment.words}</p>
-      {holds && upcoming && !payment.late && payment.deadline && (
-        <p className={small}>Kostenlos stornierbar bis {at(payment.deadline)}</p>
+      {holds && upcoming && !payment.late && payment.freeUntil && (
+        <p className={small}>Kostenlos stornierbar bis {at(payment.freeUntil)}</p>
       )}
       {payment.disputeDue && <p className={small}>Widerspruch bei Stripe bis {at(payment.disputeDue)}</p>}
       {payment.refunds

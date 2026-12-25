@@ -10,10 +10,11 @@ import { db } from "@/lib/db";
 import { eventSignups, guestPayments, paymentAccounts, paymentAttempts, paymentTerms, resourceBookings, restaurants, type reservations } from "@/lib/db/schema";
 import type { Tx } from "@/lib/events";
 import { dateStrInTz, timeStrInTz } from "@/lib/dates";
-import { formatRestaurantAddress } from "@/lib/restaurant-address";
 import { ticketCode } from "@/lib/tickets/code";
+import { sellerLine } from "@/lib/tickets/seller";
 import { changeReservation } from "@/lib/reservation-change";
-import { accountForPayment, registerWalletHost, tellPaymentsStopped, type PaymentAccount } from "./account";
+import { accountForPayment, refreshAccount, registerWalletHost, tellPaymentsStopped, type PaymentAccount } from "./account";
+import { canCharge } from "./account-state";
 import { hashToken } from "@/lib/security";
 import { loggable } from "@/lib/stripe-error";
 import { PATIENCE_MS, StripeAway, readAttempt, startAttempt } from "./attempts";
@@ -32,7 +33,7 @@ import {
   type PaymentSubject,
 } from "./guarantee";
 import { feeIsDue } from "./fee-due";
-import { goWithoutGuarantee } from "./settle";
+import { accountTakesNothing } from "./settle";
 import { lockPayment, newKey, openAttempt, paymentOf, setPayment, termsOf, wakePaymentWork, type Payment } from "./store";
 import { aboutPayment, type About } from "./subjects";
 import { bookingLink, paymentPageUrl, paymentToken, type PaymentLink } from "./token";
@@ -170,9 +171,10 @@ export async function paymentFromSameBrowser(subjectId: string, browserKey: stri
 export type PaymentView = {
   /**
    * open: the guest can pay. done: the booking stands. expired: the table is
-   * free again. cancelled: somebody cancelled.
+   * free again. refused: so is the place, because the restaurant's account
+   * takes no payments. cancelled: somebody cancelled.
    */
-  state: "open" | "done" | "expired" | "cancelled";
+  state: "open" | "done" | "expired" | "refused" | "cancelled";
   /** fee: a fee the bank declined, which the guest pays here. */
   purpose: "booking" | "fee";
   kind: PaymentKind;
@@ -199,6 +201,8 @@ const SELLER_COLUMNS = {
   name: restaurants.name,
   address: restaurants.address,
   city: restaurants.city,
+  phone: restaurants.phone,
+  email: restaurants.email,
   impressum: restaurants.impressum,
 };
 
@@ -219,15 +223,8 @@ type Row = NonNullable<Awaited<ReturnType<typeof loadView>>>;
 
 function stateOf(payment: Payment, booked: About): PaymentView["state"] {
   if (payment.status === "open") return "open";
-  if (payment.status === "expired") return "expired";
+  if (payment.status === "expired") return payment.refusedAt ? "refused" : "expired";
   return payment.status === "cancelled" || booked.status === "cancelled" ? "cancelled" : "done";
-}
-
-/** Who the guest buys from: the business of the Impressum, else the restaurant. */
-function sellerOf(r: Row["restaurant"]): string {
-  const { impressum: i } = r;
-  if (!i?.legalName) return [r.name, formatRestaurantAddress(r.address, r.city)].filter(Boolean).join(", ");
-  return [i.legalName, i.legalName === r.name ? null : r.name, i.street, [i.postalCode, i.city].filter(Boolean).join(" ")].filter(Boolean).join(", ");
 }
 
 const bookedView = (b: About): PaymentView["reservation"] => ({
@@ -257,11 +254,17 @@ export async function guestPayment(
 
   let intent: Stripe.PaymentIntent | Stripe.SetupIntent | null = null;
   if (row.payment.status === "open" && !options.stored) {
-    const attempt = await attemptToGoOn(paymentId);
     try {
+      // One that Stripe knows may be paid already, so it is read in any case.
+      const known = (await openAttempt(db, paymentId))?.stripeIntentId;
+      // Read again only while the stored state says no: guests come back to it.
+      const account = canCharge(row.account) ? row.account : await refreshAccount(row.account, 60_000);
+      const attempt = known || canCharge(account) ? await attemptToGoOn(paymentId) : null;
       intent = attempt ? await startAttempt(attempt) : null;
-      // Stripe does not make the payment: a broken account must not cost the booking.
-      if (attempt && !intent && (await refusedByStripe(attempt)) && (await goWithoutGuarantee(paymentId))) await tellPaymentsStopped(row.account);
+      const underWay = intent?.status === "succeeded" || intent?.status === "processing";
+      const refused = !underWay && (!canCharge(account) || (!!attempt && !intent && (await refusedByStripe(attempt))));
+      if (refused) intent = null;
+      if (refused && (await accountTakesNothing(paymentId))) await tellPaymentsStopped(account);
     } catch (err) {
       if (!(err instanceof StripeAway)) throw err;
       console.error("[payments] no answer from Stripe to a booking:", loggable(err));
@@ -287,7 +290,7 @@ export async function guestPayment(
     ticket: booked.title
       ? {
           title: booked.title,
-          seller: sellerOf(row.restaurant),
+          seller: sellerLine(row.restaurant),
           code: state === "done" && booked.type === "signup" ? ticketCode(booked.id) : null,
         }
       : null,

@@ -343,7 +343,15 @@ export function queueSignupMail(
   restaurantId: string,
   event: { startsAt: Date },
   signup: Signup,
-  options: { lang?: string | null; repeated?: boolean; moment?: string; refundId?: string; now?: Date } = {},
+  options: {
+    lang?: string | null;
+    repeated?: boolean;
+    moment?: string;
+    refundId?: string;
+    /** The start before the event was moved. */
+    previous?: Date;
+    now?: Date;
+  } = {},
 ): Promise<number | null> {
   const now = options.now ?? new Date();
   return queueGuestMail(conn, {
@@ -355,6 +363,7 @@ export function queueSignupMail(
     payload: {
       ...(options.lang ? { lang: options.lang } : {}),
       ...(options.repeated ? { again: true } : {}),
+      ...(options.previous ? { previous: visitKey(options.previous) } : {}),
       ...(options.refundId ? { refundId: options.refundId } : {}),
     },
     now,

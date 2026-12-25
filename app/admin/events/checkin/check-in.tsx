@@ -14,8 +14,18 @@ type DetectorClass = new (options: { formats: string[] }) => Detector;
 const detectorClass = () => (globalThis as { BarcodeDetector?: DetectorClass }).BarcodeDetector ?? null;
 
 const LOOK_EVERY_MS = 250;
+/** Out of view for so long, the same code counts as shown again. */
+const GONE_AFTER_MS = 2000;
 
-type Shown = { ok: true; answer: CheckedIn } | { ok: false; message: string; who: Partial<CheckedIn> | null };
+/** Why a code does not count, in one glance. */
+const REFUSED: Record<string, string> = {
+  TICKET_CANCELLED: "Storniert",
+  TICKET_UNPAID: "Nicht bezahlt",
+  TICKET_REFUNDED: "Geld zurückgegeben",
+  TICKET_OTHER_DAY: "Andere Veranstaltung",
+};
+
+type Shown = { ok: true; answer: CheckedIn } | { ok: false; title: string; message: string; who: Partial<CheckedIn> | null };
 
 export function CheckIn({ code }: { code: string | null }) {
   const [shown, setShown] = useState<Shown | null>(null);
@@ -25,7 +35,10 @@ export function CheckIn({ code }: { code: string | null }) {
   // Known in the browser only.
   const [canScan, setCanScan] = useState<boolean | null>(null);
   const video = useRef<HTMLVideoElement>(null);
+  /** The code on the screen, for taking it back. */
   const lastRead = useRef<string | null>(null);
+  /** The code in front of the camera, and when it was last seen. */
+  const inView = useRef<{ code: string; at: number } | null>(null);
 
   const send = useCallback(async (read: string, undo = false) => {
     setBusy(true);
@@ -33,7 +46,7 @@ export function CheckIn({ code }: { code: string | null }) {
       const answer = await api.admin.checkIn(read, undo);
       setShown(undo ? null : { ok: true, answer });
     } catch (err) {
-      setShown({ ok: false, message: adminErrorMessage(err), who: err instanceof ApiError && err.body.signup ? (err.body as Partial<CheckedIn>) : null });
+      setShown({ ok: false, title: (err instanceof ApiError && REFUSED[err.code ?? ""]) || "Nicht gültig", message: adminErrorMessage(err), who: err instanceof ApiError && err.body.signup ? (err.body as Partial<CheckedIn>) : null });
     } finally {
       setBusy(false);
     }
@@ -63,8 +76,15 @@ export function CheckIn({ code }: { code: string | null }) {
         const detector = new (detectorClass()!)({ formats: ["qr_code"] });
         timer = setInterval(async () => {
           const found = video.current && (await detector.detect(video.current).catch(() => []))[0]?.rawValue;
+          const now = Date.now();
+          const seen = inView.current;
+          if (!found) {
+            if (seen && now - seen.at > GONE_AFTER_MS) inView.current = null;
+            return;
+          }
+          inView.current = { code: found, at: now };
           // The same code stays in front of the camera for a while.
-          if (!found || found === lastRead.current) return;
+          if (seen?.code === found && now - seen.at <= GONE_AFTER_MS) return;
           lastRead.current = found;
           navigator.vibrate?.(60);
           void send(found);
@@ -101,7 +121,7 @@ export function CheckIn({ code }: { code: string | null }) {
                       shown.ok && !shown.answer.already ? "text-[var(--color-status-confirmed)]" : "text-[var(--color-error)]"
                     }`}
                   >
-                    {!shown.ok ? "Nicht gültig" : shown.answer.already ? `Schon benutzt um ${formatTime(shown.answer.already)} Uhr` : "Ist da"}
+                    {!shown.ok ? shown.title : shown.answer.already ? `Schon da seit ${formatTime(shown.answer.already)} Uhr` : "Ist da"}
                   </p>
                   {!shown.ok && <p className="text-base">{shown.message}</p>}
                   {who?.signup && (
@@ -118,6 +138,7 @@ export function CheckIn({ code }: { code: string | null }) {
                     </p>
                   )}
                   {shown.ok && !shown.answer.already && lastRead.current && (
+                    // The next time it is shown counts again; one that is still in view has to go first.
                     <Button variant="tertiary" className="h-11 px-0" onClick={() => void send(lastRead.current!, true)}>
                       Zurücknehmen
                     </Button>

@@ -455,8 +455,9 @@ export function activityBookingNotice(data: ActivityBookingNotice): NoticeMail {
   };
 }
 
-/** The restaurant said yes, and the guest did not pay in time. */
+/** The restaurant said yes or offered a table, and no payment came in time, or the account took none. */
 export function unpaidNotice(data: {
+  why: "late" | "refused" | "offer";
   restaurant: NoticeRestaurant;
   guest: NoticeGuest;
   /** The activity; a table has none. */
@@ -467,17 +468,21 @@ export function unpaidNotice(data: {
   adminUrl: string;
 }): NoticeMail {
   const what = data.title ?? "Tisch";
+  const intro =
+    data.why === "refused"
+      ? "Ihr Stripe-Konto nimmt gerade keine Zahlungen an, deshalb konnte der Gast nicht bezahlen. Die Zeit ist wieder frei, der Gast wei&szlig; Bescheid. Setzen Sie die Buchung wieder auf „Best&auml;tigt“, wenn er trotzdem kommen soll."
+      : data.why === "offer"
+        ? "der Gast wollte den Tisch von der Warteliste, hat Karte oder Anzahlung aber nicht rechtzeitig hinterlegt. Der Tisch ist wieder frei, und der Gast steht wieder auf der Warteliste."
+        : data.title
+          ? "der Gast hat nicht rechtzeitig bezahlt. Die Zeit ist wieder frei, der Gast wei&szlig; Bescheid."
+          : "der Gast hat Karte oder Anzahlung nicht rechtzeitig hinterlegt. Der Tisch ist wieder frei, der Gast wei&szlig; Bescheid.";
   return {
     subject: subjectLine(`Zusage verfallen: ${what}, ${shortDay(data.date)}, ${data.time} Uhr – ${data.guest.name || "Gast"}`),
     html: wrap(
       `
     ${headline("Eine Zusage ist verfallen", TEXT_PRIMARY)}
     ${paragraph("Guten Tag,")}
-    ${paragraph(
-      data.title
-        ? "der Gast hat nicht rechtzeitig bezahlt. Die Zeit ist wieder frei, der Gast wei&szlig; Bescheid."
-        : "der Gast hat Karte oder Anzahlung nicht rechtzeitig hinterlegt. Der Tisch ist wieder frei, der Gast wei&szlig; Bescheid.",
-    )}
+    ${paragraph(intro)}
     ${block([
       ...(data.title ? [row("Aktivit&auml;t", h(data.title))] : []),
       row("Datum und Uhrzeit", `${h(formatEmailDate(data.date, "de"))}, ${h(data.time)} Uhr`),

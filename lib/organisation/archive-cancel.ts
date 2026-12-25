@@ -166,13 +166,16 @@ export async function cancelBookingsAhead(
     .innerJoin(events, eq(events.id, eventSignups.eventId))
     .where(
       and(eq(events.restaurantId, restaurantId), gte(events.endsAt, now), inArray(eventSignups.status, [...OPEN])),
-    );
+    )
+    // Read under the lock: who pays in this second is known afterwards, and is told.
+    .orderBy(eventSignups.id)
+    .for("update", { of: eventSignups });
   const cancelledSignups: CancelledAhead["signups"] = [];
   if (signupRows.length > 0) {
     const eventOf = new Map(signupRows.map((row) => [row.signup.id, row]));
     const rows = await tx
       .update(eventSignups)
-      .set({ status: "cancelled", updatedAt: now })
+      .set({ status: "cancelled", waitingFor: null, updatedAt: now })
       .where(and(inArray(eventSignups.id, [...eventOf.keys()]), inArray(eventSignups.status, [...OPEN])))
       .returning();
     for (const signup of rows) {
@@ -212,13 +215,15 @@ export async function cancelBookingsAhead(
         gt(resourceBookings.endsAt, now),
         inArray(resourceBookings.status, [...OPEN]),
       ),
-    );
+    )
+    .orderBy(resourceBookings.id)
+    .for("update", { of: resourceBookings });
   const cancelledBookings: CancelledAhead["bookings"] = [];
   if (bookingRows.length > 0) {
     const found = new Map(bookingRows.map((row) => [row.booking.id, row]));
     const rows = await tx
       .update(resourceBookings)
-      .set({ status: "cancelled", updatedAt: now })
+      .set({ status: "cancelled", waitingFor: null, updatedAt: now })
       .where(
         and(
           eq(resourceBookings.restaurantId, restaurantId),

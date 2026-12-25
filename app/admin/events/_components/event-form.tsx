@@ -95,7 +95,7 @@ export function EventForm({
   editing: EventRow | null;
   tables: TableRow[];
   onClose: () => void;
-  onSaved: (saved: EventRow) => void;
+  onSaved: (saved: EventRow & { guestsNotified?: number }) => void;
 }) {
   const formId = useId();
   const initial = useMemo(() => initialState(editing), [editing]);
@@ -130,6 +130,9 @@ export function EventForm({
   // The day it falls on, so nobody has to count hours back.
   const refundUntil =
     startsAt && /^\d+$/.test(form.refundHours.trim()) ? formatDateTime(new Date(startsAt.getTime() - Number(form.refundHours) * 3_600_000).toISOString()) : null;
+
+  const movesGuests =
+    !!editing && (editing.signupCount ?? 0) > 0 && !!startsAt && startsAt.getTime() !== Date.parse(editing.startsAt) && Date.parse(editing.endsAt) > now;
 
   // Hints: things worth a second look that staff may still want.
   const startHint =
@@ -347,6 +350,7 @@ export function EventForm({
               error={errors.startsAt}
               onChange={(e) => set("startsAt", e.target.value)}
             />
+            {!errors.startsAt && movesGuests && <p className={HINT}>Alle Angemeldeten bekommen eine E-Mail mit dem neuen Termin.</p>}
             {!errors.startsAt && startHint && <p className={HINT}>{startHint}</p>}
           </div>
           <div className="min-w-0">

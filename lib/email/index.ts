@@ -442,6 +442,8 @@ export async function eventSignupConfirmedMail(params: {
   note?: string | null;
   /** The picture of the code for the door. */
   codeUrl?: string | null;
+  /** Who the guest paid, by the name in the Impressum. */
+  seller?: string | null;
   restaurantAddress?: string;
   /** Link to look at the sign-up and cancel it. */
   manageUrl?: string | null;
@@ -470,6 +472,7 @@ export async function eventSignupConfirmedMail(params: {
       paid: params.paid,
       note: params.note,
       codeUrl: params.codeUrl,
+      seller: params.seller,
       restaurantAddress: params.restaurantAddress,
       manageUrl: params.manageUrl,
       repeated: params.repeated,
@@ -571,6 +574,8 @@ export async function resourceBookingConfirmedMail(params: {
   paid?: string | null;
   /** What became of a payment, or what holds for it. */
   note?: string | null;
+  /** Who the guest paid, by the name in the Impressum. */
+  seller?: string | null;
   manageUrl: string;
   pending?: boolean;
   restaurantEmail?: string | null;
@@ -600,6 +605,7 @@ export async function resourceBookingConfirmedMail(params: {
       priceCents: params.priceCents,
       paid: params.paid,
       note: params.note,
+      seller: params.seller,
       manageUrl: params.manageUrl,
       pending: !!params.pending,
     }), params),

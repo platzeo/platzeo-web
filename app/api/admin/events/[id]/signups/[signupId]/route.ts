@@ -8,6 +8,7 @@ import { archivedBookingRefusal } from "@/lib/permissions/tenant";
 import { eventSignupUpdateSchema } from "@/lib/validations";
 import { apiError, isUuid, readJson, validationError } from "@/lib/api-errors";
 import { bookingLock } from "@/lib/availability";
+import { BillingError, billingErrorResponse } from "@/lib/billing/errors";
 import { dateStrInTz } from "@/lib/dates";
 import { keepWaitingSignupMails, queueSignupMail } from "@/lib/events/mail/guest-queue";
 import { deletedOf, guestsOfSignups } from "@/lib/guests/deleted-bookings";
@@ -75,7 +76,8 @@ const updateSchema = eventSignupUpdateSchema.extend({
  * A sign-up that is paid online: cancelling it, or fewer persons, gives the
  * money back, with a mail that says so. After the deadline `keepPayment`
  * keeps it. More persons need a sign-up of their own. While the guest is
- * still paying it can only be cancelled.
+ * still paying it can only be cancelled. 403 NOT_FOR_PLATFORM: money would
+ * go back, and somebody of the platform is only visiting.
  */
 export async function PUT(
   request: NextRequest,
@@ -189,6 +191,7 @@ export async function PUT(
         capacity: err.capacity,
       });
     }
+    if (err instanceof BillingError) return billingErrorResponse(err);
     throw err;
   }
 

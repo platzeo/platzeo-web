@@ -1,5 +1,6 @@
 import { escapeHtml, escapeUrl } from "@/lib/security";
 import { getLoyaltyStrings } from "@/lib/loyalty/guest-i18n";
+import { checkoutTexts } from "@/lib/tickets/terms";
 import { ownTextParts, type OwnTexts } from "@/lib/events/mail/guest-texts/rules";
 
 export type EmailLang = "de" | "en";
@@ -1185,6 +1186,8 @@ export function eventSignupConfirmedHtml(data: {
   note?: string | null;
   /** The picture of the code for the door. */
   codeUrl?: string | null;
+  /** Who the guest paid, by the name in the Impressum. */
+  seller?: string | null;
   restaurantAddress?: string;
   /** Link to look at the sign-up and cancel it. */
   manageUrl?: string | null;
@@ -1202,6 +1205,7 @@ export function eventSignupConfirmedHtml(data: {
     [c.labels.dateTime, `${h(data.date)}, ${timeLabel(data.time, lang)}`],
     [c.labels.persons, h(data.partySize)],
     ...(data.paid ? [[c.paid, h(data.paid)]] : data.priceCents && data.priceCents > 0 ? [[c.event.priceLabel, h(formatPrice(data.priceCents, lang))]] : []),
+    ...(data.seller ? [[checkoutTexts(lang).seller, h(data.seller)]] : []),
     ...(data.restaurantAddress?.trim() ? [[c.labels.address, h(data.restaurantAddress.trim())]] : []),
   ];
   const manage = data.manageUrl
@@ -1307,6 +1311,8 @@ export function resourceBookingConfirmedHtml(data: {
   paid?: string | null;
   /** What became of a payment, or what holds for it. */
   note?: string | null;
+  /** Who the guest paid, by the name in the Impressum. */
+  seller?: string | null;
   manageUrl: string;
   pending: boolean;
 }): string {
@@ -1316,7 +1322,7 @@ export function resourceBookingConfirmedHtml(data: {
     { lang, restaurantName: data.restaurantName, restaurantPhone: data.restaurantPhone, restaurantEmail: data.restaurantEmail, manageUrl: data.manageUrl },
     c.resource.contact,
   );
-  const priceRow = data.paid ? detailRow(c.paid, h(data.paid), true) : data.priceCents > 0 ? detailRow(c.labels.price, h(formatPrice(data.priceCents, lang)), true) : "";
+  const priceRow = data.paid ? `${detailRow(c.paid, h(data.paid), !data.seller)}${data.seller ? detailRow(checkoutTexts(lang).seller, h(data.seller), true) : ""}` : data.priceCents > 0 ? detailRow(c.labels.price, h(formatPrice(data.priceCents, lang)), true) : "";
   const timeRange = timeLabel(`${data.time}–${data.endTime}`, lang);
   return layout(`
     ${kicker(data.pending ? c.resource.kickerPending : c.resource.kickerConfirmed, data.pending ? "#b8860b" : TEXT_MUTED)}

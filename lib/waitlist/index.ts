@@ -29,8 +29,7 @@ import { shortDate } from "@/lib/events/diff";
 import { queueReservationMail, queueWaitlistMail } from "@/lib/events/mail/guest-queue";
 import { guestLangOf } from "@/lib/guest-language";
 import { guaranteeOf, holdForPayment, type Guarantee } from "@/lib/payments/booking";
-import { paymentAfterCancel } from "@/lib/payments/follow";
-import { lockLivePayment, paymentOfReservation } from "@/lib/payments/store";
+import { paymentOfReservation } from "@/lib/payments/store";
 import { bookingLink, type PaymentLink } from "@/lib/payments/token";
 import { changeReservationIn, type Reservation } from "@/lib/reservation-change";
 import { dispatchWebhook, type WebhookEvent } from "@/lib/webhooks";
@@ -116,7 +115,7 @@ export async function removeEntry(restaurantId: string, entryId: string, by: Eve
   const gone = await db.transaction(async (tx) => {
     const entry = await lockEntry(tx, restaurantId, entryId);
     if (!entry || entry.status === "booked") return null;
-    if (entry.reservationId) await deleteOffer(tx, entry, now);
+    if (entry.reservationId) await deleteOffer(tx, entry, by, now);
     await tx.delete(waitlistEntries).where(eq(waitlistEntries.id, entry.id));
     await recordEvent(
       by,
@@ -147,13 +146,26 @@ async function lockEntry(tx: Tx, restaurantId: string, entryId: string): Promise
 
 /**
  * An offer nobody took leaves nothing behind: the reservation goes, its unit
- * of the plan comes back, and so does the guest record it made.
+ * of the plan comes back, and so does the guest record it made. Once the
+ * guest has begun to pay for it, it is cancelled instead: the payment ends,
+ * what arrives all the same goes back, and the mail that says so needs to
+ * know what it was for.
  */
-async function deleteOffer(tx: Tx, entry: WaitlistEntry, now: Date): Promise<void> {
+async function deleteOffer(tx: Tx, entry: WaitlistEntry, by: EventBy, now: Date): Promise<void> {
   if (!entry.reservationId) return;
-  // The guest had begun to pay for it: the payment ends, and what arrives all the same goes back.
-  const payment = await lockLivePayment(tx, "reservation", entry.reservationId);
-  if (payment) await paymentAfterCancel(tx, payment, { late: false, byGuest: false, declined: true, now });
+  if (await paymentOfReservation(entry.reservationId, tx)) {
+    // Nothing of it belongs to the entry any more, so the entry does not follow (follow.ts).
+    await tx.update(waitlistEntries).set({ reservationId: null, status: "waiting" }).where(eq(waitlistEntries.id, entry.id));
+    await changeReservationIn(tx, {
+      restaurantId: entry.restaurantId,
+      id: entry.reservationId,
+      by,
+      now,
+      record: false,
+      patch: (current) => (current.status === "pending" ? { status: "cancelled" } : null),
+    });
+    return;
+  }
   await releaseReservationQuota(tx, entry.reservationId, { now });
   await deleteOffers(tx, and(eq(reservations.id, entry.reservationId), eq(reservations.status, "pending"))!);
 }
@@ -297,7 +309,7 @@ export async function endOffer(
       .update(waitlistEntries)
       .set({ status: "waiting", reservationId: null, fitsAt: null, lastOfferEndedAt: now, updatedAt: now })
       .where(eq(waitlistEntries.id, entry.id));
-    await deleteOffer(tx, entry, now);
+    await deleteOffer(tx, entry, by, now);
     await recordEvent(
       by,
       { action: "waitlist.offer_ended", restaurantId, entity: entity(entry), realtime: { date: entry.date } },

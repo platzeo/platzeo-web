@@ -36,7 +36,7 @@ test("a guest signs up on a phone, pays, shows the code, and is ticked off at th
   await expect(dialog.getByTestId("payment-total")).toHaveText(/^90/);
   await dialog.getByLabel("Kartennummer").fill("4242 4242 4242 4242");
   await expectNoHorizontalOverflow(page);
-  await dialog.getByRole("button", { name: /^90.*bezahlen$/ }).click();
+  await dialog.getByRole("button", { name: /^Zahlungspflichtig buchen, 90/ }).click();
   await expect(dialog.getByRole("heading", { name: "Bezahlt, Ihre Plätze sind sicher" })).toBeVisible();
   const picture = dialog.getByTestId("ticket-code").getByRole("img");
   await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(200);
@@ -56,7 +56,7 @@ test("a guest signs up on a phone, pays, shows the code, and is ticked off at th
   await expect(result).toContainText("Greta Wein");
   await expect(result).toContainText("90 € bezahlt");
   await staff.reload();
-  await expect(result).toContainText("Schon benutzt um");
+  await expect(result).toContainText("Schon da seit");
   await door.close();
   const [row] = await db.select().from(schema.eventSignups).where(eq(schema.eventSignups.email, email));
   expect(row.arrivedAt).not.toBeNull();

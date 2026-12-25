@@ -11,10 +11,11 @@ import { feeIsDue } from "./fee-due";
 import type { PaymentSubject } from "./guarantee";
 import { DECIDING_DISPUTES, LIVE_PAYMENTS, OPEN_ATTEMPTS, OPEN_DISPUTES, OPEN_REFUNDS, mostToReturn, termsOf, type Attempt, type Payment, type Refund } from "./store";
 import { ENTITY_OF, aboutPayments, type About } from "./subjects";
+import { moneyBackUntil, type Accepted } from "@/lib/tickets/terms";
 import { paymentWords, type PaymentBrief, type PaymentState } from "./words";
 
 type Dispute = typeof paymentDisputes.$inferSelect;
-type Parts = { about: About | null; attempts: Attempt[]; refunds: Refund[]; disputes: Dispute[]; deadline: string | null };
+type Parts = { about: About | null; attempts: Attempt[]; refunds: Refund[]; disputes: Dispute[]; accepted: Accepted | null; freeUntil: Date | null };
 
 const newest = <T extends { createdAt: Date }>(rows: T[]): T | undefined =>
   rows.reduce<T | undefined>((a, b) => (!a || b.createdAt > a.createdAt ? b : a), undefined);
@@ -64,7 +65,8 @@ function briefOf(payment: Payment, parts: Parts): PaymentBrief | null {
       refunded: payment.refunded,
       stateAmount: now.amount,
       until: now.until?.toISOString() ?? null,
-      deadline: parts.deadline,
+      deadline: parts.accepted?.terms.deadline ?? null,
+      freeUntil: parts.freeUntil?.toISOString() ?? null,
       deducted: payment.deductedAt !== null,
     }
   );
@@ -82,10 +84,10 @@ async function partsOf(payments: Payment[]): Promise<Map<string, Parts>> {
   return new Map(
     payments.map(({ id }) => {
       const mine = <T extends { paymentId: string }>(rows: T[]) => rows.filter((r) => r.paymentId === id);
-      return [
-        id,
-        { about: about.get(id) ?? null, attempts: mine(attempts), refunds: mine(refunds), disputes: mine(disputes), deadline: mine(terms)[0]?.terms.deadline ?? null },
-      ];
+      const booked = about.get(id) ?? null;
+      const accepted = mine(terms)[0] ?? null;
+      const freeUntil = accepted && (booked?.dated ? moneyBackUntil(accepted, booked.dated) : new Date(accepted.terms.deadline));
+      return [id, { about: booked, attempts: mine(attempts), refunds: mine(refunds), disputes: mine(disputes), accepted, freeUntil }];
     }),
   );
 }
@@ -146,7 +148,8 @@ export async function paymentDetail(id: string, type: PaymentSubject = "reservat
   const accepted = await termsOf(db, brief.id);
   const parts = (await partsOf([payment])).get(payment.id)!;
   const { about } = parts;
-  if (!about || !accepted) return null;
+  if (!about || !accepted || !parts.freeUntil) return null;
+  const { freeUntil } = parts;
   const mayCollect =
     payment.kind === "card" &&
     feeIsDue(payment, about) &&
@@ -162,8 +165,8 @@ export async function paymentDetail(id: string, type: PaymentSubject = "reservat
     ...brief,
     words: paymentWords(brief),
     accepted: { at: accepted.acceptedAt.toISOString(), text: accepted.terms.text },
-    late: now.getTime() > Date.parse(accepted.terms.deadline),
-    cancelled: cancelledAt && { at: cancelledAt.toISOString(), late: cancelledAt.getTime() > Date.parse(accepted.terms.deadline) },
+    late: now > freeUntil,
+    cancelled: cancelledAt && { at: cancelledAt.toISOString(), late: cancelledAt > freeUntil },
     collect: mayCollect
       ? {
           most: payment.amount - payment.taken,

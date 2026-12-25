@@ -1,6 +1,6 @@
 /** Activities that are paid online: the terms, and the link to pay once the restaurant has said yes to a request. */
-import { eq } from "drizzle-orm";
-import { restaurants, type guests, type resourceBookings, type resources } from "@/lib/db/schema";
+import { and, eq, inArray, ne } from "drizzle-orm";
+import { guestPayments, guests, resourceBookings, restaurants, type resources } from "@/lib/db/schema";
 import { dateStrInTz } from "@/lib/dates";
 import { recordEvent, type EventBy, type Tx } from "@/lib/events";
 import { queueActivityMail } from "@/lib/events/mail/guest-queue";
@@ -13,8 +13,10 @@ import { paymentsConfigured } from "@/lib/payments/config";
 import type { AcceptedTerms, PaymentLang } from "@/lib/payments/guarantee";
 import { paymentOf } from "@/lib/payments/store";
 import type { TicketSubject } from "@/lib/payments/subjects";
+import { bookingLink, type PaymentLink } from "@/lib/payments/token";
 import { bookingAuditLabel, hasMailAddress } from "@/lib/resource-admin";
 import { computeResourcePriceCents } from "@/lib/resource-pricing";
+import { hashToken } from "@/lib/security";
 import { ticketTerms } from "./terms";
 
 type Booking = typeof resourceBookings.$inferSelect;
@@ -33,7 +35,33 @@ export function activityTerms(
 ): AcceptedTerms {
   const { startsAt: start, partySize, priceCents: cents } = booking;
   const centsPerPerson = resource.priceMode === "per_person" ? Math.floor(cents / partySize) : 0;
-  return ticketTerms({ title: resource.name, start, refundHours: resource.cancellationHours, partySize, cents, centsPerPerson, lang }, now);
+  return ticketTerms({ title: resource.name, start, refundHours: resource.cancellationHours, partySize, cents, centsPerPerson, activity: true, lang }, now);
+}
+
+/** The booking of this slot that the same browser is paying for, or has just paid. */
+export async function ownActivityBooking(
+  tx: Tx,
+  browserKey: string,
+  slot: Pick<Booking, "resourceId" | "startsAt" | "endsAt" | "partySize">,
+): Promise<{ booking: Booking; guest: Guest; paymentLink: PaymentLink } | null> {
+  const [row] = await tx
+    .select({ booking: resourceBookings, guest: guests, payment: guestPayments })
+    .from(resourceBookings)
+    .innerJoin(guests, eq(guests.id, resourceBookings.guestId))
+    .innerJoin(guestPayments, and(eq(guestPayments.subjectType, "activity"), eq(guestPayments.subjectId, resourceBookings.id)))
+    .where(
+      and(
+        eq(resourceBookings.resourceId, slot.resourceId),
+        eq(resourceBookings.startsAt, slot.startsAt),
+        eq(resourceBookings.endsAt, slot.endsAt),
+        eq(resourceBookings.partySize, slot.partySize),
+        ne(resourceBookings.status, "cancelled"),
+        eq(guestPayments.browserKeyHash, hashToken(browserKey)),
+        inArray(guestPayments.status, ["open", "paid"]),
+      ),
+    )
+    .limit(1);
+  return row ? { booking: row.booking, guest: row.guest, paymentLink: bookingLink(row.payment) } : null;
 }
 
 export type ActivityInvitation = { terms: AcceptedTerms; account: PaymentAccount; until: Date; resource: Resource; guest: Guest };

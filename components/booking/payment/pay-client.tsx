@@ -9,6 +9,7 @@ import type { BookingLang } from "@/lib/booking-errors";
 import { formatBookingDate, getBookingStrings, translateBookingError } from "@/lib/booking-i18n";
 import { formatCents, formatMoment } from "@/lib/payments/guarantee";
 import type { PaymentView } from "@/lib/payments/booking";
+import { checkoutTexts } from "@/lib/tickets/terms";
 import { PaymentFields, type PaymentFieldsHandle } from "./payment-fields";
 import { paymentTexts } from "./payment-texts";
 import { TicketCode } from "./ticket-code";
@@ -42,6 +43,7 @@ export function PayClient({
   onAgain?: () => void;
 }) {
   const t = paymentTexts(lang);
+  const c = checkoutTexts(lang);
   const b = getBookingStrings(lang);
   const fields = useRef<PaymentFieldsHandle>(null);
   const [view, setView] = useState<PaymentView | null>(null);
@@ -148,6 +150,14 @@ export function PayClient({
       </div>
     );
   }
+  if (view.state === "refused") {
+    return (
+      <div className="space-y-2 text-sm">
+        <p role="alert">{t.ticket.refused}</p>
+        {ticket && <p className="text-[var(--color-on-surface-variant)] [overflow-wrap:anywhere]">{ticket.seller}</p>}
+      </div>
+    );
+  }
   if (view.state !== "open") {
     return (
       <div className="space-y-6">
@@ -171,11 +181,13 @@ export function PayClient({
           {ticket && (
             <dl className="space-y-1 pt-3">
               <div className="flex justify-between gap-4 font-semibold">
-                <dt>{t.total}</dt>
-                <dd data-testid="payment-total">{formatCents(view.amount, lang)}</dd>
+                <dt>{c.total}</dt>
+                <dd>
+                  <span data-testid="payment-total">{formatCents(view.amount, lang)}</span> <span className="font-normal">{c.vat}</span>
+                </dd>
               </div>
               <div className="flex justify-between gap-4 text-[var(--color-on-surface-variant)]">
-                <dt className="flex-shrink-0">{t.seller}</dt>
+                <dt className="flex-shrink-0">{c.seller}</dt>
                 <dd className="text-right [overflow-wrap:anywhere]">{ticket.seller}</dd>
               </div>
             </dl>

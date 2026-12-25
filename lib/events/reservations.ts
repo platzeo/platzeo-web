@@ -199,9 +199,12 @@ export async function recordReservationChanged(
               input.expired === "invited" ? "Karte oder Anzahlung fehlt" : input.expired === "payment" ? "nicht bezahlt" : "E-Mail-Adresse nicht bestätigt"
             }: ${label}`,
             changes,
-            // The restaurant had said yes and counts on them.
-            ...(input.expired === "invited"
-              ? { push: pushFor("reservation.cancelled", after, guest), mail: { kind: "booking.unpaid" as const, entityId: after.id, payload: { of: "reservation" } } }
+            // The restaurant had said yes, or offered the table, and counts on them.
+            ...(input.expired === "invited" || (input.expired === "payment" && before.offeredUntil)
+              ? {
+                  push: pushFor("reservation.cancelled", after, guest),
+                  mail: { kind: "booking.unpaid" as const, entityId: after.id, payload: { of: "reservation", ...(before.offeredUntil ? { offer: true } : {}) } },
+                }
               : {}),
           }
         : {
