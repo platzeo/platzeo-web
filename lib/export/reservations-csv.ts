@@ -19,6 +19,7 @@ const SOURCE: Record<string, string> = {
   phone: "Telefon",
   walkin: "Walk-in",
   google: "Google",
+  directory: "Verzeichnis",
   api: "API",
 };
 

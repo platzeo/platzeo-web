@@ -5,6 +5,7 @@
  */
 import { z } from "zod";
 import { BOOKING_FONTS } from "@/lib/booking-styling";
+import { CUISINE_KEYS, DIRECTORY_LIMITS } from "@/lib/directory/cuisines";
 import { restaurantUpdateSchema, tableUpdateSchema } from "@/lib/validations";
 import { callRoute, handler } from "./call";
 import { answer, confirmField, DELETE, list, noChange, pick, READ_ONLY, tool, UPDATE, uuidField, WRITE, type McpTool, type Row } from "./kit";
@@ -58,6 +59,11 @@ const PAGE_FIELDS = [
   "timeSlotStyle",
   "ogTitle",
   "ogDescription",
+  "directoryListed",
+  "cuisines",
+  "directoryText",
+  "directoryImages",
+  "menuUrl",
 ] as const;
 
 function pageOf(data: unknown): Row {
@@ -99,6 +105,14 @@ const pageInput = z.object({
   timeSlotStyle: R.timeSlotStyle.describe('How guests pick a time: "buttons", "dropdown" or "list"'),
   ogTitle: R.ogTitle.describe("Title when the link is shared (WhatsApp, Facebook …)"),
   ogDescription: R.ogDescription.describe("Description when the link is shared"),
+  directoryListed: R.directoryListed.describe(
+    "Show the restaurant in the public directory www.platzeo.de/restaurants. It appears once address, town, a kitchen and a picture are there. Only change it when the person asks.",
+  ),
+  cuisines: R.cuisines.describe(`Kitchens for the directory, up to ${DIRECTORY_LIMITS.cuisines}, of: ${CUISINE_KEYS.join(", ")}`),
+  directoryText: R.directoryText.describe(
+    `A sentence about the restaurant for the directory, at most ${DIRECTORY_LIMITS.text} characters. null for the description from the profile.`,
+  ),
+  menuUrl: R.menuUrl.describe("Full https:// link to the menu"),
   slug: R.slug.describe(
     "The address of the booking page, <slug>.platzeo.de. The old address keeps leading to the new one. Only change it when the person asks.",
   ),
@@ -111,7 +125,7 @@ const PAGE: McpTool[] = [
     name: "get_booking_page",
     title: "Buchungsseite ansehen",
     description:
-      "How the booking page looks and what it asks: colours, font, layout, texts, form fields, legal links, sharing texts, and whether it is switched on. Images are paths of uploads; they are changed in the admin.",
+      "How the booking page looks and what it asks: colours, font, layout, texts, form fields, legal links, sharing texts, the entry in the directory, and whether it is switched on. Images are paths of uploads; they are changed in the admin.",
     needs: ["settings.read"],
     input: z.object({}),
     annotations: READ_ONLY,
@@ -122,7 +136,7 @@ const PAGE: McpTool[] = [
     name: "update_booking_page",
     title: "Buchungsseite gestalten",
     description:
-      "Changes the look, texts and form of the booking page. Send only the fields that change; null or \"\" clears a text. Read get_booking_page first and describe the change before saving. Switching the page on is go_live, off is take_booking_page_offline.",
+      "Changes the look, texts and form of the booking page and the entry in the directory. Send only the fields that change; null or \"\" clears a text. Read get_booking_page first and describe the change before saving. Switching the page on is go_live, off is take_booking_page_offline.",
     needs: ["settings.booking_page"],
     input: pageInput,
     annotations: UPDATE,

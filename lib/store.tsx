@@ -61,7 +61,7 @@ export interface NewReservationData {
   combinedTableIds?: string[];
   requiredTagIds?: string[];
   areaId?: string;
-  source: "online" | "phone" | "walkin" | "google" | "api";
+  source: "online" | "phone" | "walkin" | "google" | "api" | "directory";
   occasion?: string;
   notes?: string;
   status: ReservationStatus;

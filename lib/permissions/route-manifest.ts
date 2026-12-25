@@ -257,6 +257,8 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
   ...p("PUT", `${A}/settings/reviews`, "settings.profile"),
   ...p("GET", `${A}/settings/sms`, "settings.read"),
   ...p("PUT", `${A}/settings/sms`, "settings.profile"),
+  // A picture of the entry in the directory.
+  ...p("POST", `${A}/directory/image`, "settings.booking_page"),
   // Closed days and days with hours of their own, next to the weekly hours.
   ...p("GET", `${A}/shifts/closures`, "settings.read"),
   ...p(["POST", "PUT", "DELETE"], `${A}/shifts/closures`, "settings.hours"),

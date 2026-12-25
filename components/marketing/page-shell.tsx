@@ -18,6 +18,12 @@ import { TRIAL_DAYS } from "@/lib/billing/plans";
 export const marketingPageClass =
   "flex min-h-screen flex-col overflow-x-clip bg-[var(--color-surface-container-lowest)] font-display text-[1.0625rem] leading-[1.6] text-[var(--color-on-surface-variant)]";
 
+/** The heading of a page (h1). */
+export const pageTitleClass =
+  // Long German words may break (soft hyphens in the title, automatic
+  // hyphenation as a fallback), so the heading never widens the page.
+  "hyphens-auto text-[clamp(2rem,9.6vw,2.75rem)] font-extrabold leading-[1.04] tracking-[-0.032em] text-[var(--color-on-surface)] [overflow-wrap:anywhere] [hyphenate-limit-chars:10_4_4] [-webkit-hyphenate-limit-before:4] [-webkit-hyphenate-limit-after:4] sm:text-5xl lg:text-[clamp(3.25rem,4.9vw,4.5rem)] lg:leading-none";
+
 /** Section headings (h2). The home page uses the same class. */
 export const headingClass =
   "text-[clamp(1.875rem,3.3vw,2.875rem)] font-extrabold leading-[1.08] tracking-[-0.028em] text-[var(--color-on-surface)]";
@@ -33,13 +39,13 @@ export { primaryButtonClass, textLinkClass };
  * First stop of the Tab key on every page: jumps over banner and navigation
  * to the page content. Only visible while it has the focus.
  */
-export function SkipLink({ target = "#inhalt" }: { target?: string }) {
+export function SkipLink({ target = "#inhalt", lang = "de" }: { target?: string; lang?: "de" | "en" }) {
   return (
     <a
       href={target}
       className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:rounded-md focus:bg-[var(--color-primary)] focus:px-4 focus:py-3 focus:font-display focus:text-base focus:font-bold focus:text-white"
     >
-      Zum Inhalt springen
+      {lang === "en" ? "Skip to content" : "Zum Inhalt springen"}
     </a>
   );
 }
@@ -111,11 +117,7 @@ export function PageHeader({
 }) {
   return (
     <section className="marketing-gutter pb-14 pt-12 lg:pb-24 lg:pt-24">
-      {/* Long German words may break (soft hyphens in the title, automatic
-          hyphenation as a fallback), so the heading never widens the page. */}
-      <h1 className="hyphens-auto text-[clamp(2rem,9.6vw,2.75rem)] font-extrabold leading-[1.04] tracking-[-0.032em] text-[var(--color-on-surface)] [overflow-wrap:anywhere] [hyphenate-limit-chars:10_4_4] [-webkit-hyphenate-limit-before:4] [-webkit-hyphenate-limit-after:4] sm:text-5xl lg:text-[clamp(3.25rem,4.9vw,4.5rem)] lg:leading-none">
-        {title}
-      </h1>
+      <h1 className={pageTitleClass}>{title}</h1>
       {(subtitle || action) && (
         <div className="mt-5 grid grid-cols-1 gap-x-8 gap-y-6 lg:mt-8 lg:grid-cols-3 lg:items-end">
           {subtitle && (

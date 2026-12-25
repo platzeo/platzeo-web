@@ -2,7 +2,7 @@
 
 import { Suspense, useState, useEffect, useMemo } from "react";
 import { useSearchParams } from "next/navigation";
-import { Check, Loader2, Plus, X, Copy, ClipboardCheck, ExternalLink, Monitor, Smartphone, Eye } from "lucide-react";
+import { Check, Loader2, Plus, X, Copy, ClipboardCheck, ExternalLink, Monitor, Smartphone, Eye, Printer } from "lucide-react";
 import { AdminHeader } from "@/components/admin/header";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
@@ -26,6 +26,7 @@ import { restaurantImagePath } from "@/lib/restaurant-image";
 import { ownNameOrigin, restaurantOrigin, rootOrigin } from "@/lib/restaurant-url";
 import type { CustomDomainAnswer } from "@/lib/custom-domain/view";
 import { CustomDomainSettings } from "@/components/admin/custom-domain";
+import { DirectoryPreview, DirectorySettings } from "@/components/admin/directory-settings";
 import { useAsyncAction } from "@/components/admin/use-async-action";
 import { useAccess } from "@/components/access-provider";
 import { useUnsavedChanges } from "@/lib/use-unsaved-changes";
@@ -61,6 +62,11 @@ const TABS = [
     label: "Widgets",
     keys: ["ogTitle", "ogDescription"],
   },
+  {
+    id: "directory",
+    label: "Verzeichnis",
+    keys: ["directoryListed", "cuisines", "directoryText", "directoryImages", "menuUrl"],
+  },
   // Saves by itself: a name is checked the moment it is entered.
   { id: "domain", label: "Eigene Domain", keys: [] },
 ] as const;
@@ -94,6 +100,11 @@ const FIELD_LABELS: Record<string, string> = {
   customFields: "Eigene Felder",
   ogTitle: "Titel beim Teilen",
   ogDescription: "Beschreibung beim Teilen",
+  directoryListed: "Im Verzeichnis zeigen",
+  cuisines: "Küche",
+  directoryText: "Ein Satz über Ihr Restaurant",
+  directoryImages: "Bilder",
+  menuUrl: "Link zur Speisekarte",
   deactivationMessage: "Nachricht bei Deaktivierung",
 };
 
@@ -461,6 +472,7 @@ function BookingPageEditor() {
 
       {/* Step switcher: every setting in "Formularfelder" and "Inhalte" is
           visible on some step, so the preview can be driven to each one. */}
+      {activeTab !== "directory" && (
       <div className="flex items-center gap-2 mb-3 flex-wrap">
         <SegmentedControl
           ariaLabel="Vorschau-Schritt"
@@ -477,12 +489,17 @@ function BookingPageEditor() {
           />
         )}
       </div>
+      )}
     </>
   );
 
   // The same shell as the public page, laid out at the width of the chosen
   // device (see PreviewFrame), so "Desktop" shows the desktop layout.
-  const previewPage = (
+  const previewPage = activeTab === "directory" ? (
+    <PreviewFrame width={previewWidth}>
+      <DirectoryPreview draft={r} />
+    </PreviewFrame>
+  ) : (
     <PreviewFrame width={previewWidth}>
       <BookingPageShell
         // The pictures as the public page shows them: another restaurant's
@@ -1045,6 +1062,15 @@ function BookingPageEditor() {
                     />
                     <CopyButton copied={copied === "link"} label="Kopieren" onClick={() => copyToClipboard(bookingUrl, "link")} />
                   </div>
+                  <a
+                    href="/admin/booking-page/print"
+                    target="_blank"
+                    rel="noopener"
+                    className="mt-2 inline-flex min-h-10 pointer-coarse:min-h-11 items-center gap-1.5 text-sm text-[var(--color-primary)] hover:underline"
+                  >
+                    <Printer className="w-4 h-4" aria-hidden="true" />
+                    Tischaufsteller mit QR-Code drucken
+                  </a>
                 </div>
 
                 <div>
@@ -1147,6 +1173,17 @@ function BookingPageEditor() {
                 </div>
               </div>
             </section>
+          )}
+
+          {activeTab === "directory" && (
+            <DirectorySettings
+              draft={r}
+              saved={restaurant}
+              setField={setField}
+              errors={fieldErrors}
+              canEdit={canEdit}
+              readableError={readableError}
+            />
           )}
 
           {activeTab === "domain" && (

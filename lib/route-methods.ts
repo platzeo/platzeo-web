@@ -4,6 +4,7 @@
 export const ROUTE_METHODS: Readonly<Record<string, readonly string[]>> = {
   "/[slug]/manage/calendar": ["GET"],
   "/[slug]/r/[token]": ["GET"],
+  "/admin/booking-page/print": ["GET"],
   "/admin/loyalty/cards/[id]/print": ["GET"],
   "/admin/open": ["GET"],
   "/admin/reservations/print": ["GET"],
@@ -28,6 +29,7 @@ export const ROUTE_METHODS: Readonly<Record<string, readonly string[]>> = {
   "/api/admin/custom-domain": ["GET", "PUT", "DELETE"],
   "/api/admin/custom-domain/check": ["POST"],
   "/api/admin/dashboard": ["GET"],
+  "/api/admin/directory/image": ["POST"],
   "/api/admin/events": ["GET", "POST"],
   "/api/admin/events/[id]": ["GET", "PUT", "DELETE"],
   "/api/admin/events/[id]/signups": ["GET", "POST"],
@@ -169,6 +171,7 @@ export const ROUTE_METHODS: Readonly<Record<string, readonly string[]>> = {
   "/api/cron/events": ["GET"],
   "/api/cron/reminders": ["GET"],
   "/api/custom-domains/certificates": ["GET", "POST"],
+  "/api/directory/times": ["GET"],
   "/api/health": ["GET"],
   "/api/health/jobs": ["GET"],
   "/api/integrations/telegram": ["POST"],
@@ -260,6 +263,7 @@ export const ROUTE_METHODS: Readonly<Record<string, readonly string[]>> = {
   "/api/v1/restaurants": ["GET"],
   "/api/v1/webhooks": ["GET", "POST"],
   "/api/v1/webhooks/[id]": ["DELETE"],
+  "/llms.txt": ["GET"],
   "/my/reservations/[id]": ["GET"],
   "/uploads/[...path]": ["GET"],
 };

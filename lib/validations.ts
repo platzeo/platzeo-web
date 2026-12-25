@@ -10,6 +10,7 @@ import {
   optionListSchema,
 } from "@/lib/booking-fields";
 import { isDateStr } from "@/lib/dates";
+import { CUISINE_KEYS, DIRECTORY_LIMITS } from "@/lib/directory/cuisines";
 import { FEDERAL_STATE_CODES } from "@/lib/federal-state";
 import { z } from "zod";
 import { customCssProblem, isBookingFont } from "@/lib/booking-styling";
@@ -123,6 +124,8 @@ export const bookingReserveApiSchema = z.object({
   // restaurant's booking language applies), it never fails a booking.
   lang: z.enum(["de", "en"]).optional().catch(undefined),
   reviewNotice: reviewNoticeField,
+  /** The guest came from the directory on www.platzeo.de. Never fails a booking. */
+  from: z.literal("directory").optional().catch(undefined),
 });
 
 // ── What guests do themselves (migration 0084) ──────────────────────
@@ -189,7 +192,7 @@ export const adminReservationApiSchema = z.object({
   status: z.enum(["pending", "confirmed", "seated", "completed", "cancelled", "no_show"]).optional(),
   occasion: z.string().optional(),
   notes: z.string().optional(),
-  source: z.enum(["online", "phone", "walkin", "google", "api"]).optional(),
+  source: z.enum(["online", "phone", "walkin", "google", "api", "directory"]).optional(),
 });
 
 // ── Restaurant schema (platform create) ─────────────────────────────
@@ -238,6 +241,18 @@ export const restaurantCreateApiSchema = z.object({
 
 const URL_NEEDS_SCHEME =
   "Bitte die vollständige Adresse mit https:// angeben, z. B. https://www.beispiel.de/impressum";
+/** An https address of a real host: no name without a dot, no number, no login in front of it. */
+function isHttpsAddress(value: string): boolean {
+  if (/\s/.test(value)) return false;
+  try {
+    const { protocol, username, password, hostname } = new URL(value);
+    const host = /^(?:[a-z0-9_-]+\.)+(?:[a-z]{2,}|xn--[a-z0-9-]+)$/;
+    return protocol === "https:" && !username && !password && host.test(hostname);
+  } catch {
+    return false;
+  }
+}
+const MENU_URL_NEEDS_SCHEME = "Bitte die vollständige Adresse mit https:// angeben, z. B. https://www.beispiel.de/speisekarte";
 const STEP_LABEL_TOO_LONG = `Eine Schritt-Bezeichnung darf höchstens ${BOOKING_TEXT_LIMITS.stepLabel} Zeichen lang sein`;
 
 // Logo, hero image and share image: an upload or a picture the app ships
@@ -424,6 +439,19 @@ export const restaurantUpdateSchema = z.object({
   ogTitle: boundedText("Der Titel", BOOKING_TEXT_LIMITS.ogTitle),
   ogDescription: boundedText("Die Beschreibung", BOOKING_TEXT_LIMITS.ogDescription),
   ogImageUrl: ownImage.nullable().optional(),
+  // The directory on www.platzeo.de (lib/directory)
+  directoryListed: z.boolean().optional(),
+  cuisines: z
+    .array(z.enum(CUISINE_KEYS, "Bitte eine Küche aus der Liste wählen"))
+    .max(DIRECTORY_LIMITS.cuisines, `Höchstens ${DIRECTORY_LIMITS.cuisines} Küchen`)
+    .transform((keys) => [...new Set(keys)])
+    .optional(),
+  directoryText: boundedText("Der Satz", DIRECTORY_LIMITS.text),
+  directoryImages: z
+    .array(ownImage.refine((v) => v !== "", { message: FOREIGN_IMAGE_MESSAGE }))
+    .max(DIRECTORY_LIMITS.pictures, `Höchstens ${DIRECTORY_LIMITS.pictures} Bilder`)
+    .optional(),
+  menuUrl: z.string().max(2048).refine(isHttpsAddress, MENU_URL_NEEDS_SCHEME).or(z.literal("")).nullable().optional(),
 }).refine((data) => Object.keys(data).length > 0, {
   message: "At least one field must be provided",
 });
