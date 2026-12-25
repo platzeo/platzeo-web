@@ -15,6 +15,7 @@ import { formatCents } from "@/lib/payments/guarantee";
 import { readCode, showCode } from "@/lib/vouchers/code";
 import type { VoucherAtTill } from "@/lib/vouchers/find";
 import type { Redeemed } from "@/lib/vouchers/ledger";
+import { decided } from "@/lib/vouchers/retry";
 import { formatValidUntil } from "@/lib/vouchers/rules";
 
 const euro = (cents: number) => formatCents(cents, "de");
@@ -29,7 +30,7 @@ export function Till({ code: given, onChanged }: { code: string | null; onChange
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const billRef = useRef<HTMLInputElement>(null);
-  /** The same until the server has answered, whatever is typed meanwhile: a second tap is the same redemption. */
+  /** The same until the server has decided, whatever is typed meanwhile: a second tap is the same redemption. */
   const action = useRef<string | null>(null);
 
   const look = useCallback(async (text: string) => {
@@ -77,8 +78,7 @@ export function Till({ code: given, onChanged }: { code: string | null; onChange
       setCode("");
       onChanged();
     } catch (err) {
-      // The server said no: the next tap is a new one.
-      if (err instanceof ApiError && err.status < 500) action.current = null;
+      if (decided(err)) action.current = null;
       setError(err instanceof ApiError ? adminErrorMessage(err) : NO_ANSWER);
     } finally {
       setBusy(false);
@@ -132,6 +132,7 @@ export function Till({ code: given, onChanged }: { code: string | null; onChange
                 War bis {formatValidUntil(voucher.validUntil, "de")} gültig. Sie können ihn trotzdem annehmen.
               </p>
             )}
+            {voucher.withdrawn && <p className="text-sm font-medium text-[var(--color-error)] pt-1">Der Käufer hat den Kauf widerrufen. Bitte klären Sie das, bevor Sie einlösen.</p>}
             {voucher.frozen && <p className="text-sm font-medium text-[var(--color-error)] pt-1">Der Kauf wird gerade bei der Bank geprüft, bis dahin geht nichts.</p>}
           </div>
           {voucher.balance > 0 && !voucher.frozen && (
@@ -163,7 +164,7 @@ export function Till({ code: given, onChanged }: { code: string | null; onChange
             <ul className="text-sm text-[var(--color-on-surface)]">
               {voucher.today.map((t) => (
                 <li key={t.entry} className="flex items-center justify-between gap-4 border-t border-[var(--color-surface-container)]">
-                  <span>Heute {timeStrInTz(new Date(t.at))} Uhr: {euro(t.amount)}</span>
+                  <span>{timeStrInTz(new Date(t.at))} Uhr: {euro(t.amount)}</span>
                   <Button type="button" variant="tertiary" className="h-11 px-0" disabled={busy} onClick={() => void undo(t.entry)}>
                     Zurücknehmen
                   </Button>

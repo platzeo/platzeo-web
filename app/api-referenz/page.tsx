@@ -431,7 +431,7 @@ const webhookFieldGroups: { title: string; note: string; fields: Record<string, 
   },
   {
     title: "data.voucher",
-    note: "In allen Ereignissen, die mit voucher. beginnen. data.amount ist der verkaufte oder eingelöste Betrag in Cent. Der Code des Gutscheins wird nie gesendet.",
+    note: "In allen Ereignissen, die mit voucher. beginnen. data.amount ist der Betrag, um den es geht, in Cent. Der Code des Gutscheins wird nie gesendet.",
     fields: WEBHOOK_FIELDS.voucher,
   },
   {

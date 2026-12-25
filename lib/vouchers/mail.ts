@@ -3,11 +3,11 @@
  * person it is for on the day the buyer chose, and about money that goes
  * back. Built when they are sent (lib/events/mail/guest-build.ts).
  */
-import { and, asc, eq, isNotNull, isNull, lt, lte, ne, notInArray } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, lt, lte, ne, not, notInArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { paymentRefunds, restaurants, vouchers } from "@/lib/db/schema";
 import { guestOrigin } from "@/lib/custom-domain/active";
-import { dateStrInTz, minuteOfDayInTz } from "@/lib/dates";
+import { dateStrInTz, minuteOfDayInTz, todayStr } from "@/lib/dates";
 import { withRestaurantBrand } from "@/lib/email/brand";
 import { guestTyped } from "@/lib/email/guest-typed";
 import { detailRow, detailTable, headline, layout, paragraph, restaurantContactLine } from "@/lib/email/templates";
@@ -18,13 +18,12 @@ import type { GuestMailKind } from "@/lib/events/mail/guest-kinds";
 import { formatCents } from "@/lib/payments/guarantee";
 import { formatRestaurantAddress } from "@/lib/restaurant-address";
 import { escapeHtml as h } from "@/lib/security";
-import { showCode } from "./code";
-import { balanceOf, entityOf, isFrozen, type Voucher } from "./ledger";
+import { sellerParts } from "@/lib/tickets/seller";
+import { shortCode, showCode } from "./code";
+import { CLOSED, balanceOf, entityOf, isFrozen, type Voucher } from "./ledger";
+import { noticeAsText, noticeLinkText, withdrawalFunction, withdrawalNotice } from "./legal";
 import type { VoucherSheet } from "./pdf";
 import { formatValidUntil, voucherTitle } from "./rules";
-
-/** Nobody can redeem anything there. */
-const CLOSED = ["setup", "suspended", "archived"] as const;
 
 /** Everything on the printed sheet, as the restaurant is now. */
 export async function sheetOf(voucher: Voucher): Promise<VoucherSheet> {
@@ -37,6 +36,8 @@ export async function sheetOf(voucher: Voucher): Promise<VoucherSheet> {
         .orderBy(asc(restaurants.name))
     : [];
   const site = restaurant ? new URL(await guestOrigin(restaurant.slug)).host : null;
+  const closed = !!restaurant && (CLOSED as readonly string[]).includes(restaurant.status);
+  const left = await balanceOf(db, voucher.id);
   return {
     restaurant: {
       id: restaurant?.id ?? "",
@@ -45,12 +46,14 @@ export async function sheetOf(voucher: Voucher): Promise<VoucherSheet> {
       primaryColor: restaurant?.primaryColor ?? null,
       fontFamily: restaurant?.fontFamily ?? null,
     },
-    where: [formatRestaurantAddress(restaurant?.address, restaurant?.city), restaurant?.phone ?? "", site ?? ""].filter(Boolean),
+    where: closed ? [] : [formatRestaurantAddress(restaurant?.address, restaurant?.city), restaurant?.phone ?? "", site ?? ""].filter(Boolean),
+    closed,
     alsoIn: others.map((o) => o.name),
     code: voucher.code,
     value: voucher.value,
-    recipientName: voucher.recipientName,
-    message: voucher.message,
+    left: left < voucher.value ? { cents: left, day: todayStr() } : null,
+    recipientName: guestTyped(voucher.recipientName).normalize("NFC"),
+    message: guestTyped(voucher.message).normalize("NFC"),
     smallBusiness: voucher.smallBusiness,
     validUntil: voucher.validUntil!,
     lang: voucher.lang,
@@ -68,7 +71,16 @@ export async function renderSheet(voucher: Voucher): Promise<Buffer> {
 
 export type BuiltVoucherMail = { message: () => Promise<MailMessage>; label: string; to: string } | { skip: "gone" | "outdated" | "no_address" };
 
-export async function voucherMail(kind: GuestMailKind, voucherId: string, payload: { refundId?: string }): Promise<BuiltVoucherMail> {
+export type VoucherMailPayload = {
+  refundId?: string;
+  /** The voucher has a new code. */
+  newCode?: boolean;
+  /** It goes to another address from now on; the one so far is in `snapshot`. */
+  moved?: boolean;
+  snapshot?: { email?: string };
+};
+
+export async function voucherMail(kind: GuestMailKind, voucherId: string, payload: VoucherMailPayload): Promise<BuiltVoucherMail> {
   const [found] = await db
     .select({ voucher: vouchers, restaurant: restaurants })
     .from(vouchers)
@@ -78,11 +90,11 @@ export async function voucherMail(kind: GuestMailKind, voucherId: string, payloa
   const { voucher, restaurant } = found;
   const { lang } = voucher;
   const en = lang === "en";
-  const to = kind === "voucher.gift" ? voucher.deliverTo : voucher.buyerEmail;
+  const to = kind === "voucher.gift" ? voucher.deliverTo : kind === "voucher.changed" ? payload.snapshot?.email : voucher.buyerEmail;
   if (!to) return { skip: "no_address" };
   const { label } = entityOf(voucher);
   const common = { restaurantName: restaurant.name, restaurantPhone: restaurant.phone, restaurantEmail: restaurant.email, lang };
-  const send = async (subject: string, body: string[], attach: boolean): Promise<MailMessage> => ({
+  const send = async (subject: string, body: string[], attach: false | "sheet" | "sheet and notice"): Promise<MailMessage> => ({
     to,
     subject,
     html: await withRestaurantBrand(
@@ -96,8 +108,43 @@ export async function voucherMail(kind: GuestMailKind, voucherId: string, payloa
     ),
     fromName: restaurant.name,
     replyTo: restaurant.email,
-    ...(attach ? { attachments: [{ filename: sheetName(voucher), content: await renderSheet(voucher), contentType: "application/pdf" }] } : {}),
+    ...(attach
+      ? {
+          attachments: [
+            { filename: sheetName(voucher), content: await renderSheet(voucher), contentType: "application/pdf" },
+            ...(attach === "sheet and notice"
+              ? [{ filename: `${noticeLinkText(lang)}.txt`, content: Buffer.from(noticeAsText(withdrawalNotice(sellerParts(restaurant), await withdrawalUrl(), lang)), "utf8"), contentType: "text/plain; charset=utf-8" }]
+              : []),
+          ],
+        }
+      : {}),
   });
+
+  const withdrawalUrl = async () => `${await guestOrigin(restaurant.slug)}/widerruf${en ? "?lang=en" : ""}`;
+
+  if (kind === "voucher.changed") {
+    const amount = formatCents(voucher.value, lang);
+    return {
+      to,
+      label,
+      message: () =>
+        send(
+          en ? `Your voucher from ${restaurant.name} was changed` : `Ihr Gutschein von ${restaurant.name} wurde geändert`,
+          [
+            headline(en ? "Your voucher was changed" : "Ihr Gutschein wurde geändert"),
+            paragraph(
+              [
+                en ? `This is about the voucher for ${amount}.` : `Es geht um den Gutschein über ${amount}.`,
+                ...(payload.newCode ? [en ? `It has a new code, which ends in ${h(shortCode(voucher.code).slice(1))}. The old one no longer counts.` : `Er hat einen neuen Code, der auf ${h(shortCode(voucher.code).slice(1))} endet. Der alte gilt nicht mehr.`] : []),
+                ...(payload.moved ? [en ? "It was sent to another address." : "Er wurde an eine andere Adresse geschickt."] : []),
+              ].join(" "),
+            ),
+            paragraph(en ? "If you did not ask for this, please tell the restaurant." : "Haben Sie nicht darum gebeten, sagen Sie bitte dem Restaurant Bescheid."),
+          ],
+          false,
+        ),
+    };
+  }
 
   if (kind === "voucher.refund") {
     const [refund] = payload.refundId ? await db.select().from(paymentRefunds).where(eq(paymentRefunds.id, payload.refundId)) : [];
@@ -139,6 +186,41 @@ export async function voucherMail(kind: GuestMailKind, voucherId: string, payloa
   );
   const name = guestTyped(voucher.recipientName);
   const words = guestTyped(voucher.message);
+  if (kind === "voucher.waiting" || kind === "voucher.undelivered") {
+    if (left === 0 || !voucher.deliverTo || (kind === "voucher.waiting" && voucher.deliveredAt)) return { skip: "outdated" };
+    const whom = h(voucher.deliverTo);
+    const waits = kind === "voucher.waiting";
+    return {
+      to,
+      label,
+      message: () =>
+        send(
+          waits
+            ? en ? `Your voucher from ${restaurant.name} has to wait` : `Ihr Gutschein von ${restaurant.name} wartet noch`
+            : en ? `Your voucher from ${restaurant.name} did not arrive` : `Ihr Gutschein von ${restaurant.name} kam nicht an`,
+          waits
+            ? [
+                headline(en ? "Your voucher has to wait" : "Ihr Gutschein wartet noch"),
+                paragraph(
+                  en
+                    ? `${h(restaurant.name)} is closed right now, so we have not sent the voucher to ${whom} yet. It goes out as soon as the restaurant is open again.`
+                    : `${h(restaurant.name)} ist gerade geschlossen, deshalb haben wir den Gutschein noch nicht an ${whom} geschickt. Er geht hinaus, sobald wieder geöffnet ist.`,
+                ),
+                facts,
+              ]
+            : [
+                headline(en ? "Your voucher did not arrive" : "Ihr Gutschein kam nicht an"),
+                paragraph(
+                  en
+                    ? `The email with the voucher could not be delivered to ${whom}. The voucher is valid and attached: please print it or pass it on yourself.`
+                    : `Die E-Mail mit dem Gutschein konnte an ${whom} nicht zugestellt werden. Der Gutschein gilt und hängt an: Bitte drucken Sie ihn oder geben Sie ihn selbst weiter.`,
+                ),
+                facts,
+              ],
+          waits ? false : "sheet",
+        ),
+    };
+  }
   if (kind === "voucher.gift") {
     if (left === 0) return { skip: "outdated" };
     return {
@@ -153,10 +235,13 @@ export async function voucherMail(kind: GuestMailKind, voucherId: string, payloa
             facts,
             paragraph(en ? "Show the code at the restaurant. The voucher to print is attached." : "Zeigen Sie den Code im Restaurant. Zum Ausdrucken hängt der Gutschein an."),
           ],
-          true,
+          "sheet",
         ),
     };
   }
+  // Sold over the counter there is no right of withdrawal.
+  const online = voucher.soldBy === "online";
+  const url = await withdrawalUrl();
   const day = voucher.deliverTo && !voucher.deliveredAt && voucher.deliverOn ? formatValidUntil(voucher.deliverOn, lang) : null;
   return {
     to,
@@ -166,23 +251,35 @@ export async function voucherMail(kind: GuestMailKind, voucherId: string, payloa
         `${voucherTitle(voucher.value, lang)} – ${restaurant.name}`,
         [
           headline(en ? "Your voucher" : "Ihr Gutschein"),
+          ...(payload.newCode ? [paragraph(en ? "It has a new code. The old one no longer counts." : "Er hat einen neuen Code. Der alte gilt nicht mehr.")] : []),
           paragraph(en ? "The voucher to print is attached." : "Zum Ausdrucken hängt der Gutschein an."),
-          ...(voucher.deliverTo
+          ...(voucher.deliverTo && !voucher.giftFailedAt
             ? [
                 paragraph(
                   day
                     ? en
                       ? `On ${day} we also send it to ${h(voucher.deliverTo)}.`
                       : `Am ${day} schicken wir ihn auch an ${h(voucher.deliverTo)}.`
-                    : en
-                      ? `We also sent it to ${h(voucher.deliverTo)}.`
-                      : `Wir haben ihn auch an ${h(voucher.deliverTo)} geschickt.`,
+                    : voucher.giftSentAt
+                      ? en
+                        ? `We also sent it to ${h(voucher.deliverTo)}.`
+                        : `Wir haben ihn auch an ${h(voucher.deliverTo)} geschickt.`
+                      : en
+                        ? `We also send it to ${h(voucher.deliverTo)}.`
+                        : `Wir schicken ihn auch an ${h(voucher.deliverTo)}.`,
                 ),
               ]
             : []),
           facts,
+          ...(online
+            ? [
+                paragraph(
+                  `${en ? "The notice on your right of withdrawal is attached as text." : "Die Widerrufsbelehrung hängt als Text an."} <a href="${h(url)}">${withdrawalFunction(lang).start}</a>`,
+                ),
+              ]
+            : []),
         ],
-        true,
+        online ? "sheet and notice" : "sheet",
       ),
   };
 }
@@ -198,11 +295,42 @@ export async function deliver(tx: Tx, voucher: Voucher, now: Date): Promise<void
   await tx.update(vouchers).set({ deliveredAt: now, updatedAt: now }).where(eq(vouchers.id, voucher.id));
 }
 
-/** The cron: in the morning of the day, or as soon as possible after it. */
+/** The mail server took it. A buyer who was erased meanwhile leaves nobody's words behind. */
+export async function giftSent(tx: Tx, voucherId: string, now: Date): Promise<void> {
+  const [voucher] = await tx.update(vouchers).set({ giftSentAt: now, giftFailedAt: null }).where(eq(vouchers.id, voucherId)).returning();
+  if (voucher && !voucher.buyerEmail) await forgetWords(tx, voucherId);
+}
+
+const forgetWords = (tx: Tx, voucherId: string) => tx.update(vouchers).set({ recipientName: "", message: "", deliverTo: null }).where(eq(vouchers.id, voucherId));
+
+/** It did not get through, and is not tried again: the buyer can still pass it on. */
+export async function giftFailed(tx: Tx, voucherId: string, now: Date): Promise<void> {
+  const [voucher] = await tx.update(vouchers).set({ giftFailedAt: now }).where(eq(vouchers.id, voucherId)).returning();
+  if (voucher?.buyerEmail) await queueVoucherMail(tx, "voucher.undelivered", voucher, { now });
+  else if (voucher) await forgetWords(tx, voucherId);
+}
+
+/** Some restaurant that takes the voucher is open. Every table is named: in a select from one table Drizzle drops the name. */
+const SOMEWHERE_OPEN = sql`EXISTS (
+  SELECT 1 FROM "restaurants" r
+  WHERE (r."id" = "vouchers"."restaurant_id" OR r."org_id" = "vouchers"."org_id")
+    AND r."status"::text NOT IN (${sql.join(CLOSED.map((s) => sql`${s}`), sql`, `)})
+)`;
+
+/** The cron: in the morning of the day, or as soon as possible after it. While no restaurant is open it waits, and the buyer hears of that once. */
 export async function deliverDue(now: Date = new Date()): Promise<number> {
   const today = dateStrInTz(now);
   const day = minuteOfDayInTz(now) >= FROM_MINUTE ? lte(vouchers.deliverOn, today) : lt(vouchers.deliverOn, today);
-  const due = and(eq(vouchers.status, "active"), isNotNull(vouchers.deliverTo), isNull(vouchers.deliveredAt), day);
+  const onTheDay = and(eq(vouchers.status, "active"), isNotNull(vouchers.deliverTo), isNull(vouchers.deliveredAt), day);
+  await db.transaction(async (tx) => {
+    const waiting = await tx
+      .update(vouchers)
+      .set({ waitToldAt: now })
+      .where(and(onTheDay, isNull(vouchers.waitToldAt), not(SOMEWHERE_OPEN)))
+      .returning();
+    for (const voucher of waiting) if (voucher.buyerEmail) await queueVoucherMail(tx, "voucher.waiting", voucher, { now });
+  });
+  const due = and(onTheDay, SOMEWHERE_OPEN);
   const rows = await db.select({ id: vouchers.id }).from(vouchers).where(due).limit(200);
   let sent = 0;
   for (const { id } of rows) {

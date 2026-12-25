@@ -11,6 +11,7 @@ import { formatBookingDate, getBookingStrings, translateBookingError } from "@/l
 import { formatCents, formatMoment } from "@/lib/payments/guarantee";
 import type { PaymentView } from "@/lib/payments/booking";
 import { checkoutTexts } from "@/lib/tickets/terms";
+import { noticeLinkText } from "@/lib/vouchers/legal";
 import { useStepFocus } from "../use-step-focus";
 import { PaymentFields, type PaymentFieldsHandle } from "./payment-fields";
 import { paymentTexts } from "./payment-texts";
@@ -131,7 +132,17 @@ export function PayClient({
   }
 
   const { reservation: r } = view;
-  const terms = <p className="text-sm" data-testid="payment-terms">{view.text}</p>;
+  const terms = (
+    <p className="text-sm" data-testid="payment-terms">
+      {view.text}
+      {voucher && (
+        <>
+          {" "}
+          <a href={`/widerruf?lang=${lang}`} target="_blank" rel="noopener" className="underline underline-offset-2">{noticeLinkText(lang)}</a>
+        </>
+      )}
+    </p>
+  );
   const visit = `${formatBookingDate(r.date, lang)}, ${r.time}${b.timesUhr ? ` ${b.timesUhr}` : ""}, ${r.partySize} ${r.partySize === 1 ? b.person : b.persons}`;
 
   if (view.purpose === "fee" && view.state !== "open") {

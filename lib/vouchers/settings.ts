@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { restaurants, voucherSettings } from "@/lib/db/schema";
+import { restaurants, vouchers, voucherSettings } from "@/lib/db/schema";
 import type { Tx } from "@/lib/events";
 import { accountForPayment } from "@/lib/payments/account";
 import { paymentsConfigured } from "@/lib/payments/config";
@@ -33,6 +33,17 @@ export async function sellsVouchers(restaurant: { id: string; orgId: string | nu
 /** Sold on the booking page: switched on, and guests can pay here in general. */
 export async function sellsOnline(restaurantId: string): Promise<boolean> {
   return paymentsConfigured() && (await loadVoucherSettings(restaurantId)).enabled;
+}
+
+/** The page "/widerruf" is there as long as somebody may have bought one online, also when the sale is over. */
+export async function mayWithdraw(restaurantId: string): Promise<boolean> {
+  if (await sellsOnline(restaurantId)) return true;
+  const [sold] = await db
+    .select({ id: vouchers.id })
+    .from(vouchers)
+    .where(and(eq(vouchers.restaurantId, restaurantId), eq(vouchers.soldBy, "online"), eq(vouchers.status, "active")))
+    .limit(1);
+  return !!sold;
 }
 
 /** What the page "/gutschein" offers. `open` false: nothing can be sold right now. Null: this restaurant sells none. */

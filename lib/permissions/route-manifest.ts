@@ -416,16 +416,17 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
   ...p("POST", "/api/admin/payments/[id]/refund", "payments.manage"),
 
   // ── Gift vouchers ───────────────────────────────────────────────
-  ...p("GET", `${A}/vouchers`, "vouchers.read"),
   ...p("POST", `${A}/vouchers`, "vouchers.sell"),
-  ...p("GET", `${A}/vouchers/lookup`, "vouchers.redeem"),
+  ...p("POST", `${A}/vouchers/search`, "vouchers.read"),
+  ...p("POST", `${A}/vouchers/lookup`, "vouchers.redeem"),
   ...p(["POST", "DELETE"], `${A}/vouchers/redeem`, "vouchers.redeem"),
   ...p("GET", `${A}/vouchers/books`, "vouchers.manage"),
   ...p("GET", `${A}/vouchers/export`, "vouchers.manage"),
   ...p("GET", `${A}/vouchers/[id]`, "vouchers.read"),
-  ...p("GET", `${A}/vouchers/[id]/pdf`, "vouchers.read"),
+  ...p("GET", `${A}/vouchers/[id]/pdf`, "vouchers.sell"),
   ...p("POST", `${A}/vouchers/[id]/send`, "vouchers.sell"),
   ...p("POST", `${A}/vouchers/[id]/pay-out`, "vouchers.manage"),
+  ...p("POST", `${A}/vouchers/[id]/forget`, "vouchers.manage"),
   ...p("GET", `${A}/settings/vouchers`, "vouchers.read"),
   ...p("PUT", `${A}/settings/vouchers`, "vouchers.manage"),
 

@@ -14,6 +14,7 @@ export const PAGE_ROUTES: readonly string[] = [
   "/[slug]/manage/waitlist",
   "/[slug]/pay",
   "/[slug]/verify",
+  "/[slug]/widerruf",
   "/admin",
   "/admin/activity",
   "/admin/analytics",

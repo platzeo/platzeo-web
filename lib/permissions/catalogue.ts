@@ -134,11 +134,11 @@ export const PERMISSIONS = {
   "loyalty.manage": def("restaurant", "loyalty", "write", "Treueprogramm und Belohnungen einrichten", OAUTH),
 
   // ── Gift vouchers ───────────────────────────────────────────────
-  "vouchers.redeem": def("restaurant", "vouchers", "write", "Gutscheine einlösen und eine Einlösung am selben Tag zurücknehmen", DEVICE),
-  "vouchers.read": def("restaurant", "vouchers", "read", "Verkaufte Gutscheine mit den Käufern ansehen und drucken", DEVICE),
-  "vouchers.sell": def("restaurant", "vouchers", "write", "Gutscheine im Restaurant verkaufen und erneut senden", DEVICE),
+  "vouchers.redeem": def("restaurant", "vouchers", "write", "Gutscheine einlösen und eine Einlösung bis 4 Uhr am nächsten Morgen zurücknehmen", DEVICE),
+  "vouchers.read": def("restaurant", "vouchers", "read", "Verkaufte Gutscheine mit den Käufern ansehen, ohne den ganzen Code", DEVICE),
+  "vouchers.sell": def("restaurant", "vouchers", "write", "Gutscheine im Restaurant verkaufen, drucken und erneut senden", DEVICE),
   // Money goes out, and the books: people only.
-  "vouchers.manage": def("restaurant", "vouchers", "write", "Verkauf von Gutscheinen einrichten, Beträge auszahlen und Listen exportieren"),
+  "vouchers.manage": def("restaurant", "vouchers", "write", "Verkauf von Gutscheinen einrichten, Beträge auszahlen, neue Codes und andere Adressen vergeben, Listen exportieren"),
 
   // ── Analytics ───────────────────────────────────────────────────
   "analytics.read": def("restaurant", "analytics", "read", "Auswertungen ansehen", DEVICE_KEY_OAUTH),

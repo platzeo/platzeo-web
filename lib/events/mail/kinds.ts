@@ -33,6 +33,8 @@ export const RESTAURANT_MAIL_KINDS = [
   "payment.dispute",
   "payment.refund_failed",
   "payment.fee_due",
+  /** A buyer withdrew from the purchase of a voucher: the money is due within 14 days. */
+  "payment.withdrawal",
 ] as const;
 
 export type RestaurantMailKind = (typeof RESTAURANT_MAIL_KINDS)[number];
@@ -119,6 +121,7 @@ export function wantsMail(kind: RestaurantMailKind, settings: NotificationSettin
     case "payment.dispute":
     case "payment.refund_failed":
     case "payment.fee_due":
+    case "payment.withdrawal":
       return true;
   }
 }

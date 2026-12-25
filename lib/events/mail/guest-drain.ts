@@ -153,6 +153,10 @@ export async function giveUp(
       .returning({ id: guestMailOutbox.id });
     if (updated.length === 0) return false;
     if (sms) await settleText(tx, row.id, "unsent");
+    if (row.kind === "voucher.gift" && row.entityId) {
+      const { giftFailed } = await import("@/lib/vouchers/mail");
+      await giftFailed(tx, row.entityId, now);
+    }
     if (!row.restaurantId) return true;
     const plain = sms ? { action: "reservation.sms_failed" as const, type: "reservation" } : LOG_WITHOUT_NAME[row.kind.split(".")[0]];
     const action = log?.action ?? plain?.action;

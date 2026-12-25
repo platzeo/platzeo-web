@@ -15,6 +15,7 @@ import { storedGuestLang } from "@/lib/guest-language";
 import { getPublicRestaurant } from "@/lib/public-restaurant";
 import { formatRestaurantAddress } from "@/lib/restaurant-address";
 import { redirectOldSlugOrNotFound } from "@/lib/slug-redirects";
+import { withdrawalFunction } from "@/lib/vouchers/legal";
 import { voucherOffer } from "@/lib/vouchers/settings";
 // @font-face rules of the five selectable fonts; the files come from this app.
 import "@/components/booking/fonts/booking-fonts.css";
@@ -107,7 +108,11 @@ export default async function VoucherPage({ params, searchParams }: Props) {
           </p>
         )}
       </main>
-      <footer className="flex justify-center px-4 pb-8 text-[var(--color-on-surface-variant)]">
+      <footer className="mx-auto flex w-full max-w-xl flex-col items-center gap-6 px-4 sm:px-6 pb-8 text-[var(--color-on-surface-variant)]">
+        {/* Easy to find for whoever has bought one (§ 356a BGB). */}
+        <a href={`/widerruf?lang=${lang}`} className="inline-flex min-h-11 items-center self-start text-sm font-medium text-[var(--color-primary-text)] underline underline-offset-2">
+          {withdrawalFunction(lang).start}
+        </a>
         <PoweredByBadge className="h-8" />
       </footer>
     </div>

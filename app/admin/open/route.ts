@@ -54,7 +54,8 @@ export async function GET(request: NextRequest) {
   const date = query.get("date");
   if (isDateStr(date)) return to(`/admin/reservations?date=${date}`);
   if (query.has("event")) return to("/admin/events");
-  if (query.has("voucher")) return to("/admin/vouchers");
+  const voucherId = query.get("voucher");
+  if (voucherId !== null) return to(isUuid(voucherId) ? `/admin/vouchers?voucher=${voucherId}` : "/admin/vouchers");
   if (query.has("activity")) return to("/admin/resources?tab=bookings");
   if (query.get("settings") === "notifications") return to("/admin/settings?tab=notifications");
   return to("/admin/dashboard");

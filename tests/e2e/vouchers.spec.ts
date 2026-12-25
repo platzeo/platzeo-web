@@ -31,7 +31,7 @@ test("a voucher is bought on a phone, opened to print, and a part of it is redee
   await page.getByRole("button", { name: /^Weiter zur Zahlung, 100/ }).click();
   await expect(page.getByTestId("payment-total")).toHaveText(/^100/);
   await page.getByLabel("Kartennummer").fill("4242 4242 4242 4242");
-  await page.getByRole("button", { name: /^100.*bezahlen$/ }).click();
+  await page.getByRole("button", { name: /^Zahlungspflichtig kaufen, 100/ }).click();
   await expect(page.getByRole("heading", { name: "Bezahlt, hier ist Ihr Gutschein" })).toBeVisible();
   const code = (await page.getByTestId("voucher-code").textContent())!;
   const sheet = await page.request.get(new URL((await page.getByRole("link", { name: "Gutschein öffnen und drucken" }).getAttribute("href"))!, page.url()).toString());
@@ -45,6 +45,16 @@ test("a voucher is bought on a phone, opened to print, and a part of it is redee
   await staff.goto(`${TEST_ORIGIN}/admin/vouchers?code=${code}`);
   await expect(staff.getByTestId("voucher-balance")).toContainText("100 €");
   await staff.getByLabel("Rechnung (€)").fill("63,50");
+  // The first answer gets lost on the way: the second tap must not take it off again.
+  let lost = false;
+  await staff.route("**/api/admin/vouchers/redeem", async (route) => {
+    if (lost) return route.continue();
+    lost = true;
+    await route.fetch();
+    await route.fulfill({ status: 429, json: { error: "Zu viele Anfragen", code: "RATE_LIMITED" } });
+  });
+  await staff.getByRole("button", { name: "Einlösen" }).click();
+  await expect(staff.getByRole("alert").filter({ hasText: /\S/ }).first()).toBeVisible();
   await staff.getByRole("button", { name: "Einlösen" }).click();
   await expect(staff.getByTestId("redeemed")).toContainText("63,50 € eingelöst");
   await expect(staff.getByTestId("redeemed")).toContainText("Rest auf dem Gutschein: 36,50 €");

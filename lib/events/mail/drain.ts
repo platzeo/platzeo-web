@@ -57,7 +57,7 @@ import {
 import { sendMail } from "@/lib/email/transport";
 import { reportError } from "@/lib/error-report";
 import { isDeletedGuestEmail, isPlaceholderEmail } from "@/lib/guest-placeholder";
-import { buildDisputeMail, buildFeeDueMail, buildRefundFailedMail, queueFeeDueMails } from "@/lib/payments/owner-mails";
+import { buildDisputeMail, buildFeeDueMail, buildRefundFailedMail, buildWithdrawalMail, queueFeeDueMails } from "@/lib/payments/owner-mails";
 import { stillPaid } from "./guest-money";
 import type { SeriesOutcome } from "@/lib/series/make";
 import { paymentOf } from "@/lib/payments/store";
@@ -413,6 +413,8 @@ async function buildPayment(row: OutboxRow, restaurant: NoticeRestaurant, now: D
         ? { skip: "gone" }
         : row.kind === "payment.refund_failed"
           ? await buildRefundFailedMail(row.entityId, about, linkTo)
+          : row.kind === "payment.withdrawal"
+            ? await buildWithdrawalMail(row.entityId, about, linkTo)
           : await buildDisputeMail(row.entityId, about, linkTo);
   return "skip" in built ? built : { mail: built.mail, replyTo: null };
 }
@@ -442,6 +444,7 @@ function build(row: OutboxRow, restaurant: NoticeRestaurant, now: Date): Promise
     case "payment.dispute":
     case "payment.refund_failed":
     case "payment.fee_due":
+    case "payment.withdrawal":
       return buildPayment(row, restaurant, now);
     default:
       return Promise.resolve({ skip: "unknown_kind" });

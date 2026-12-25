@@ -3,7 +3,9 @@ import { readJson, validationError } from "@/lib/api-errors";
 import { db } from "@/lib/db";
 import { diff, recordEvent } from "@/lib/events";
 import { formatCents } from "@/lib/payments/guarantee";
+import { ARCHIVED_STATUS } from "@/lib/billing/gate";
 import { authorize } from "@/lib/permissions/authorize";
+import { ARCHIVED_READ_ONLY_MESSAGE } from "@/lib/permissions/tenant";
 import { MAX_AMOUNTS, VOUCHER_BOUNDS, type VoucherSettings } from "@/lib/vouchers/rules";
 import { loadVoucherSettings, saveVoucherSettings } from "@/lib/vouchers/settings";
 
@@ -30,6 +32,8 @@ export async function GET() {
 export async function PUT(request: Request) {
   const ctx = await authorize("vouchers.manage");
   if (ctx instanceof Response) return ctx;
+  // The permission works in an archived restaurant for paying out.
+  if (ctx.restaurant.status === ARCHIVED_STATUS) return Response.json({ error: ARCHIVED_READ_ONLY_MESSAGE, code: "RESTAURANT_ARCHIVED", readOnly: true }, { status: 403 });
   const body = await readJson(request);
   if (body instanceof Response) return body;
   const parsed = schema.safeParse(body);

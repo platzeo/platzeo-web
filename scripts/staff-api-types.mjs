@@ -62,7 +62,7 @@ export const ROUTES = [
   "POST /api/admin/loyalty/cards/[id]/adjust",
   "POST /api/admin/loyalty/cards/[id]/redeem",
   "GET /api/admin/loyalty/program",
-  "GET /api/admin/vouchers/lookup",
+  "POST /api/admin/vouchers/lookup",
   "POST /api/admin/vouchers/redeem",
   "DELETE /api/admin/vouchers/redeem",
   "GET /api/admin/resources",

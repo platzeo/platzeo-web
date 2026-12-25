@@ -14,6 +14,7 @@ import { parseEuro } from "@/lib/payments/euro-input";
 import { formatCents } from "@/lib/payments/guarantee";
 import { cn } from "@/lib/utils";
 import type { VoucherDetail } from "@/lib/vouchers/find";
+import { decided } from "@/lib/vouchers/retry";
 import { MAX_MESSAGE, MAX_NAME, mayBuy, type VoucherSettings } from "@/lib/vouchers/rules";
 
 const euro = (cents: number) => formatCents(cents, "de");
@@ -27,7 +28,7 @@ export function SellVoucherModal({ settings, onClose, onSold }: { settings: Vouc
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [sold, setSold] = useState<VoucherDetail | null>(null);
-  /** The same until the server has answered: a second tap sells no second one. */
+  /** The same until the server has decided: a second tap sells no second one. */
   const action = useRef<string | null>(null);
   const cents = parseEuro(amount);
 
@@ -41,8 +42,15 @@ export function SellVoucherModal({ settings, onClose, onSold }: { settings: Vouc
       setSold(await api.admin.sellVoucher({ value: cents, paidWith, recipientName: name.trim(), message: message.trim(), buyerEmail: email.trim(), actionId: action.current }));
       onSold();
     } catch (err) {
-      if (err instanceof ApiError && err.status < 500) action.current = null;
       setError(adminErrorMessage(err));
+      if (err instanceof ApiError && err.status === 409) {
+        // The first press may have come through. Only when that can be seen in the list is the next one a new sale.
+        const seen = await api.admin.getVouchers("").then(() => true, () => false);
+        if (seen) {
+          action.current = null;
+          onSold();
+        }
+      } else if (decided(err)) action.current = null;
     } finally {
       setBusy(false);
     }

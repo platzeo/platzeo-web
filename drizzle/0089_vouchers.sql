@@ -47,6 +47,9 @@ CREATE TABLE IF NOT EXISTS "vouchers" (
   "deliver_to" varchar(255),
   "deliver_on" date,
   "delivered_at" timestamp with time zone,
+  "gift_sent_at" timestamp with time zone,
+  "gift_failed_at" timestamp with time zone,
+  "wait_told_at" timestamp with time zone,
   "lang" varchar(2) DEFAULT 'de' NOT NULL,
   "issued_at" timestamp with time zone,
   "valid_until" date,
@@ -68,6 +71,21 @@ CREATE INDEX IF NOT EXISTS "vouchers_buyer_idx" ON "vouchers" USING btree (lower
 CREATE INDEX IF NOT EXISTS "vouchers_due_idx" ON "vouchers" USING btree ("deliver_on")
   WHERE "status" = 'active' AND "deliver_to" IS NOT NULL AND "delivered_at" IS NULL;
 CREATE INDEX IF NOT EXISTS "vouchers_created_by_idx" ON "vouchers" USING btree ("created_by");
+
+-- What a buyer declared with "Vertrag widerrufen" (§ 356a BGB). voucher_id:
+-- the one it names, when it is one of ours.
+CREATE TABLE IF NOT EXISTS "voucher_withdrawals" (
+  "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+  "restaurant_id" uuid NOT NULL REFERENCES "restaurants"("id") ON DELETE CASCADE,
+  "voucher_id" uuid REFERENCES "vouchers"("id") ON DELETE SET NULL,
+  "name" varchar(100) NOT NULL,
+  "contract" varchar(200) NOT NULL,
+  "email" varchar(255),
+  "lang" varchar(2) DEFAULT 'de' NOT NULL,
+  "received_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "voucher_withdrawals_restaurant_idx" ON "voucher_withdrawals" USING btree ("restaurant_id", "received_at");
+CREATE INDEX IF NOT EXISTS "voucher_withdrawals_voucher_idx" ON "voucher_withdrawals" USING btree ("voucher_id");
 
 CREATE TABLE IF NOT EXISTS "voucher_entries" (
   "seq" bigserial PRIMARY KEY NOT NULL,

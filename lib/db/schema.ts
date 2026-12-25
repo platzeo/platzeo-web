@@ -3622,7 +3622,12 @@ export const vouchers = pgTable(
     /** Whom it is for, and the day they get it. */
     deliverTo: varchar("deliver_to", { length: 255 }),
     deliverOn: date("deliver_on"),
+    /** Its mail was queued. What became of that is in the next two. */
     deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+    giftSentAt: timestamp("gift_sent_at", { withTimezone: true }),
+    giftFailedAt: timestamp("gift_failed_at", { withTimezone: true }),
+    /** The buyer was told that it waits, because no restaurant is open. */
+    waitToldAt: timestamp("wait_told_at", { withTimezone: true }),
     lang: varchar("lang", { length: 2 }).$type<"de" | "en">().notNull().default("de"),
     issuedAt: timestamp("issued_at", { withTimezone: true }),
     validUntil: date("valid_until"),
@@ -3646,6 +3651,29 @@ export const vouchers = pgTable(
       sql`(${t.soldBy} = 'online' AND ${t.paidWith} IS NULL) OR (${t.soldBy} = 'counter' AND ${t.paidWith} IS NOT NULL AND ${t.paidWith} IN ('cash', 'card'))`,
     ),
     check("vouchers_issued", sql`(${t.status} = 'active') = (${t.issuedAt} IS NOT NULL AND ${t.validUntil} IS NOT NULL)`),
+  ],
+);
+
+/** What a buyer declared with "Vertrag widerrufen" (§ 356a BGB, lib/vouchers/withdrawal.ts). */
+export const voucherWithdrawals = pgTable(
+  "voucher_withdrawals",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    restaurantId: uuid("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    /** The one it names, when it is one of ours. */
+    voucherId: uuid("voucher_id").references(() => vouchers.id, { onDelete: "set null" }),
+    name: varchar("name", { length: 100 }).notNull(),
+    /** What the buyer wrote about the purchase; a code in it is shortened. */
+    contract: varchar("contract", { length: 200 }).notNull(),
+    email: varchar("email", { length: 255 }),
+    lang: varchar("lang", { length: 2 }).$type<"de" | "en">().notNull().default("de"),
+    receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("voucher_withdrawals_restaurant_idx").on(t.restaurantId, t.receivedAt),
+    index("voucher_withdrawals_voucher_idx").on(t.voucherId),
   ],
 );
 

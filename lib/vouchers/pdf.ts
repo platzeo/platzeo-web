@@ -19,14 +19,18 @@ import { vatText } from "@/lib/payments/vat";
 import { restaurantImagePath } from "@/lib/restaurant-image";
 import { appBaseUrl } from "@/lib/security";
 import { showCode } from "./code";
-import { voucherTerms } from "./rules";
+import { formatValidUntil, voucherTerms } from "./rules";
 
 export type VoucherSheet = {
   restaurant: { id: string; name: string; logoUrl: string | null; primaryColor: string | null; fontFamily: string | null };
   /** Address, phone, website: what is there. */
   where: string[];
+  /** The restaurant that sold it takes none right now, only the others do. */
+  closed: boolean;
   /** Other restaurants it counts in. */
   alsoIn: string[];
+  /** A part was used: what is left, and the day that was. */
+  left: { cents: number; day: string } | null;
   code: string;
   value: number;
   recipientName: string;
@@ -48,7 +52,7 @@ const INK = "#1c1b1a";
 const QUIET = "#5c5a57";
 
 const FONT_DIR = "components/booking/fonts";
-/** Each font is two files: the letters most names need, and the rest of the Latin ones. */
+/** Each font is two files: the letters most names need, and the rest of the Latin ones. Inter helps out with what the others lack. */
 const FONTS: Record<string, string> = {
   "DM Sans": `${FONT_DIR}/dm-sans`,
   Lora: `${FONT_DIR}/lora`,
@@ -56,6 +60,8 @@ const FONTS: Record<string, string> = {
   "Space Grotesk": `${FONT_DIR}/space-grotesk`,
   Inter: "public/fonts/inter",
 };
+
+const INTER_PARTS = ["latin", "latin-ext", "cyrillic", "greek", "vietnamese"];
 
 type Doc = InstanceType<typeof PDFDocument>;
 type Face = "head" | "text";
@@ -76,7 +82,37 @@ function parsed(doc: Doc, file: string): Font {
   return known;
 }
 
-/** A text in pieces of one font file each. A sign no font has (an emoji) is left out. */
+function fontsFor(doc: Doc, name: string | null): Fonts {
+  const load = (font: string, parts: string[]): Font[] => parts.map((part) => parsed(doc, `${FONTS[font]}-${part}.woff2`));
+  const text = load("Inter", INTER_PARTS);
+  return { text, head: name && name !== "Inter" && FONTS[name] ? [...load(name, ["latin", "latin-ext"]), ...text] : text };
+}
+
+/** Most lines the name and the greeting take on the sheet. */
+const NAME_LINES = 4;
+const MESSAGE_LINES = 9;
+const NAME: Style = { face: "head", size: 17, color: INK, bold: true };
+const MESSAGE: Style = { face: "text", size: 11.5, color: INK };
+
+/** Joiners and the like, which leave nothing to see. */
+const UNSEEN = /[\p{Cf}\ufe0e\ufe0f]/gu;
+
+/**
+ * Asked before anybody pays: what somebody typed that cannot be printed.
+ * `letters`: as they were typed, each once. `long`: too many lines.
+ */
+export function sheetProblem(words: { recipientName: string; message: string }): { letters: string } | { long: true } | null {
+  const fonts = fontsFor(new PDFDocument({ autoFirstPage: false }), null);
+  const missing = new Set<string>();
+  for (const { segment } of new Intl.Segmenter("de", { granularity: "grapheme" }).segment(`${words.recipientName} ${words.message}`.normalize("NFC"))) {
+    const seen = segment.replace(UNSEEN, "").trim();
+    if ([...seen].some((sign) => !fonts.text.some((f) => f.hasGlyphForCodePoint(sign.codePointAt(0)!)))) missing.add(segment);
+  }
+  if (missing.size > 0) return { letters: [...missing].slice(0, 10).join(" ") };
+  return wrap(fonts, words.message, MESSAGE, WIDTH).length > MESSAGE_LINES ? { long: true } : null;
+}
+
+/** A text in pieces of one font file each. A sign no font has is left out; `sheetProblem` asks before. */
 function pieces(fonts: Font[], text: string): { font: Font; text: string }[] {
   const out: { font: Font; text: string }[] = [];
   for (const sign of text) {
@@ -138,6 +174,9 @@ const writer =
     const shown = all.slice(0, lines);
     if (all.length > lines) shown[lines - 1] = `${shown[lines - 1]}…`;
     let y = top;
+    // One line for the letters of all fonts to stand on.
+    const [main] = fonts[style.face];
+    const base = (main.ascent * size) / main.unitsPerEm;
     for (const line of shown) {
       if (!draws()) {
         y += size * leading;
@@ -153,7 +192,7 @@ const writer =
           const at = positions[i];
           const outline = glyph.path.toSVG();
           if (outline) {
-            doc.save().translate(x + at.xOffset * scale, y + (font.ascent - at.yOffset) * scale).scale(scale, -scale).path(outline);
+            doc.save().translate(x + at.xOffset * scale, y + base - at.yOffset * scale).scale(scale, -scale).path(outline);
             if (style.bold) doc.lineWidth(font.unitsPerEm * 0.022).fillAndStroke(color, color);
             else doc.fill(color);
             doc.restore();
@@ -214,9 +253,7 @@ export async function voucherPdf(sheet: VoucherSheet): Promise<Buffer> {
     doc.on("end", () => resolve(Buffer.concat(parts)));
     doc.on("error", reject);
   });
-  const load = (name: string): Font[] => ["latin", "latin-ext"].map((part) => parsed(doc, `${FONTS[name] ?? FONTS.Inter}-${part}.woff2`));
-  const text = load("Inter");
-  const fonts: Fonts = { text, head: restaurant.fontFamily && restaurant.fontFamily !== "Inter" ? load(restaurant.fontFamily) : text };
+  const fonts = fontsFor(doc, restaurant.fontFamily);
   let draws = false;
   const write = writer(doc, fonts, () => draws);
   /** In the middle between top and bottom. */
@@ -238,13 +275,18 @@ export async function voucherPdf(sheet: VoucherSheet): Promise<Buffer> {
     y = write(restaurant.name, left, y, { face: "head", size: logo ? 15 : 24, color: INK, bold: true }, { lines: 2 });
     y = write(en ? "Voucher" : "Gutschein", left, y + 34, { face: "head", size: 20, color: QUIET });
     y = write(formatCents(sheet.value, lang), left, y + 2, { face: "head", size: 62, color: accent, bold: true }, { leading: 1.25 });
+    if (sheet.left) {
+      const day = formatValidUntil(sheet.left.day, lang);
+      const left = formatCents(sheet.left.cents, lang);
+      y = write(en ? `${left} left on ${day}` : `Noch ${left} am ${day}`, HALF, y + 4, { face: "text", size: 11.5, color: INK });
+    }
     if (sheet.recipientName || sheet.message) {
       y += 14;
       if (draws) doc.moveTo(left + HALF / 2 - 22, y).lineTo(left + HALF / 2 + 22, y).lineWidth(1.2).stroke(accent);
       y += 18;
     }
-    if (sheet.recipientName) y = write(`${en ? "For" : "Für"} ${sheet.recipientName}`, left, y, { face: "head", size: 17, color: INK, bold: true }, { lines: 2 });
-    return sheet.message ? write(sheet.message, left, y + (sheet.recipientName ? 12 : 0), { face: "text", size: 11.5, color: INK }, { lines: 9, leading: 1.5 }) : y;
+    if (sheet.recipientName) y = write(`${en ? "For" : "Für"} ${sheet.recipientName}`, left, y, NAME, { lines: NAME_LINES });
+    return sheet.message ? write(sheet.message, left, y + (sheet.recipientName ? 12 : 0), MESSAGE, { lines: MESSAGE_LINES, leading: 1.5 }) : y;
   });
 
   centred((top) => {
@@ -256,7 +298,7 @@ export async function voucherPdf(sheet: VoucherSheet): Promise<Buffer> {
     y = write(restaurant.name, 0, y + 26, { face: "text", size: 10.5, color: INK, bold: true }, { lines: 2 });
     for (const line of sheet.where) y = write(line, 0, y, { face: "text", size: 10, color: QUIET }, { lines: 2 });
     if (sheet.alsoIn.length === 0) return y;
-    return write(`${en ? "Also valid at" : "Gilt auch in"}: ${sheet.alsoIn.join(", ")}`, 0, y + 10, { face: "text", size: 9, color: QUIET }, { lines: 4 });
+    return write(`${sheet.closed ? (en ? "Valid at" : "Gilt in") : en ? "Also valid at" : "Gilt auch in"}: ${sheet.alsoIn.join(", ")}`, 0, y + 10, { face: "text", size: 9, color: QUIET }, { lines: 4 });
   });
 
   // Where to fold.

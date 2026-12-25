@@ -1,22 +1,12 @@
-import { type NextRequest } from "next/server";
 import { z } from "zod";
 import { readJson, validationError } from "@/lib/api-errors";
 import { BillingError, billingErrorResponse } from "@/lib/billing/errors";
 import { authorize } from "@/lib/permissions/authorize";
-import { listVouchers, voucherDetail } from "@/lib/vouchers/find";
+import { voucherDetail } from "@/lib/vouchers/find";
 import { MAX_MESSAGE, MAX_NAME, mayBuy } from "@/lib/vouchers/rules";
 import { sellOverTheCounter } from "@/lib/vouchers/sell";
 import { loadVoucherSettings } from "@/lib/vouchers/settings";
 import { refuseVisitors } from "@/lib/vouchers/visitors";
-
-/** GET /api/admin/vouchers?q=&offset=: what this restaurant sold, or what a code, an address or a name finds. */
-export async function GET(request: NextRequest) {
-  const ctx = await authorize("vouchers.read");
-  if (ctx instanceof Response) return ctx;
-  const { searchParams } = request.nextUrl;
-  const offset = Math.min(Math.max(Number.parseInt(searchParams.get("offset") ?? "0", 10) || 0, 0), 100_000);
-  return Response.json(await listVouchers(ctx, (searchParams.get("q") ?? "").slice(0, 255), offset), { headers: { "Cache-Control": "no-store" } });
-}
 
 const schema = z.object({
   value: z.number().int(),
@@ -44,6 +34,9 @@ export async function POST(request: Request) {
     const settings = await loadVoucherSettings(ctx.restaurantId);
     if (!settings.enabled) throw new BillingError("VOUCHERS_OFF", "Der Verkauf von Gutscheinen ist ausgeschaltet.", 409);
     if (!mayBuy(settings, value)) return validationError({ value: "Für diesen Betrag werden keine Gutscheine verkauft." });
+    const { sheetProblem } = await import("@/lib/vouchers/pdf");
+    const problem = sheetProblem(data);
+    if (problem) return validationError({ message: "letters" in problem ? `Diese Zeichen können wir nicht drucken: ${problem.letters}` : "Die Widmung hat zu viele Zeilen für den Gutschein." });
     const voucher = await sellOverTheCounter({
       ...data,
       cents: value,

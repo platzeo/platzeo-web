@@ -83,6 +83,7 @@ import { appBaseUrl, generateSecureToken, hashToken } from "@/lib/security";
 import type { AuditAction } from "../catalogue";
 import { shortDate, shortGuestName } from "../diff";
 import { reservationLabel } from "../reservations";
+import type { VoucherMailPayload } from "@/lib/vouchers/mail";
 import { CONFIRM_WITHIN_MS, type GuestMailKind } from "./guest-kinds";
 import {
   activitySnapshot,
@@ -885,12 +886,17 @@ async function buildCard(row: GuestMailRow): Promise<BuiltGuestMail> {
 
 async function buildVoucher(row: GuestMailRow): Promise<BuiltGuestMail> {
   if (!row.entityId) return { skip: "gone" };
-  const voucherId = row.entityId;
-  const { voucherMail } = await import("@/lib/vouchers/mail");
-  const mail = await voucherMail(row.kind as GuestMailKind, voucherId, row.payload as Payload);
+  const id = row.entityId;
+  const { giftSent, voucherMail } = await import("@/lib/vouchers/mail");
+  const { withdrawalMail } = await import("@/lib/vouchers/withdrawal");
+  const mail = row.kind === "voucher.withdrawal" ? await withdrawalMail(id) : await voucherMail(row.kind as GuestMailKind, id, row.payload as VoucherMailPayload);
   if ("skip" in mail) return mail;
   if (!canMail(mail.to)) return { skip: "no_address" };
-  return { message: mail.message, log: { action: "voucher.mail_failed", entity: { type: "voucher", id: voucherId, label: mail.label } } };
+  return {
+    message: mail.message,
+    log: { action: "voucher.mail_failed", entity: { type: "voucher", id, label: mail.label } },
+    ...(row.kind === "voucher.gift" ? { onSent: (tx, now) => giftSent(tx, id, now) } : {}),
+  };
 }
 
 /**

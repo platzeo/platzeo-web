@@ -143,7 +143,7 @@ describe("redeeming", () => {
   it("nobody can try codes", async () => {
     const jar = await person("service", home.restaurant.id, home.orgId);
     const tries = [];
-    for (let i = 0; i < 61; i++) tries.push((await request(`${A}/lookup?code=2222-2222-2222`, { jar })).status);
+    for (let i = 0; i < 61; i++) tries.push((await request(`${A}/lookup`, { jar, json: { code: "2222-2222-2222" } })).status);
     expect(tries).toEqual([...Array(60).fill(404), 429]);
   });
 });
@@ -183,13 +183,13 @@ describe("the entries", () => {
 describe("bought online", () => {
   it("has its value once it is paid, and comes as a PDF by mail and on the page", async () => {
     const one = await ordered(5000, { recipientName: "Oma Erna", message: "Lass es dir schmecken" });
-    const till = () => request(`${A}/lookup?code=${one.code}`, { jar: waiter });
+    const till = () => request(`${A}/lookup`, { jar: waiter, json: { code: one.code } });
     expect((await till()).status).toBe(404);
     await pays(one);
     expect((await till()).json<Json>()).toMatchObject({ value: 5000, balance: 5000, validUntil: `${Number(todayStr().slice(0, 4)) + 3}-12-31` });
     expect(await kinds(one.id)).toEqual([["issue", 5000]]);
     const mail = await waitForMail({ to: one.email, subject: "Gutschein über" });
-    expect(mail.attachments.map((a) => a.type)).toEqual(["application/pdf"]);
+    expect(mail.attachments.map((a) => a.type)).toEqual(["application/pdf", "text/plain"]);
     expect(mail.attachments[0].size).toBeGreaterThan(5000);
     const sheet = await request(`/api/booking/${home.restaurant.slug}/voucher?token=${encodeURIComponent(one.token)}`);
     expect(sheet.headers["content-type"]).toBe("application/pdf");

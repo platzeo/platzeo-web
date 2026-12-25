@@ -62,6 +62,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!account || !usable) return bookingErrorResponse("TICKETS_UNAVAILABLE", 409, lang);
   if (!mayBuy(settings, data.value)) return bookingErrorResponse("VALIDATION_FAILED", 400, lang);
 
+  // Before anybody pays.
+  const { sheetProblem } = await import("@/lib/vouchers/pdf");
+  const problem = sheetProblem(data);
+  if (problem) return "letters" in problem ? bookingErrorResponse("VOUCHER_LETTERS", 400, lang, { letters: problem.letters }) : bookingErrorResponse("VOUCHER_WORDS_LONG", 400, lang);
+
   const sold = await db.transaction((tx) =>
     sellOnline(tx, {
       restaurant: { id: restaurant.id, orgId: restaurant.orgId! },

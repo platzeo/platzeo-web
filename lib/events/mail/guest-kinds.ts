@@ -75,6 +75,14 @@ export const GUEST_MAIL_KINDS = {
   /** To the person it is for, on the day the buyer chose. */
   "voucher.gift": "Gutschein an den Beschenkten",
   "voucher.refund": "Erstattung",
+  /** To the address known so far: there is a new code, or it goes to another one now. */
+  "voucher.changed": "Änderung an Ihrem Gutschein",
+  /** To the buyer: no restaurant is open, so the one it is for gets it later. */
+  "voucher.waiting": "Gutschein wartet",
+  /** To the buyer: it did not reach the person it is for. */
+  "voucher.undelivered": "Gutschein kam nicht an",
+  /** To whoever declared it: that and when it came in. */
+  "voucher.withdrawal": "Eingang des Widerrufs",
 
   /** A sign-in link, or the link that confirms the address of an account. */
   "account.link": "Anmeldelink",

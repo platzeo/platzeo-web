@@ -1,4 +1,5 @@
 /** What a restaurant sells, how long a voucher counts, and what the pages say about it. Pure. */
+import { addDaysStr, dateStrInTz, minuteOfDayInTz } from "@/lib/dates";
 import { formatCents, type PaymentLang } from "@/lib/payments/guarantee";
 
 export type VoucherSettings = { enabled: boolean; amounts: number[]; minCents: number; maxCents: number };
@@ -17,6 +18,9 @@ export const mayBuy = (settings: VoucherSettings, cents: number): boolean =>
 
 /** Until the end of the third year after the one it was sold in (§§ 195, 199 BGB). `day`: YYYY-MM-DD. */
 export const validUntil = (day: string): string => `${Number(day.slice(0, 4)) + 3}-12-31`;
+
+/** The evening belongs to the day it began on: a new one starts at 4 in the morning. */
+export const workDay = (at: Date): string => (minuteOfDayInTz(at) < 4 * 60 ? addDaysStr(dateStrInTz(at), -1) : dateStrInTz(at));
 
 /** "31.12.2029", "31 December 2029". */
 export function formatValidUntil(day: string, lang: PaymentLang): string {

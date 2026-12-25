@@ -14,6 +14,9 @@ export const showCode = (code: string): string => code.match(/.{1,4}/g)?.join("-
 /** "…9RTC": enough to tell two apart in a list. The whole code is money. */
 export const shortCode = (code: string): string => `…${code.slice(-4)}`;
 
+/** A code somewhere in what somebody wrote. */
+export const CODE_IN_TEXT = new RegExp(`\\b${Array(3).fill(`[${CODE_ALPHABET}]{4}`).join("[\\s.-]?")}\\b`, "i");
+
 /** What was typed or read by a camera, also an address with the code in it. Null: no code of ours. */
 export function readCode(text: unknown): string | null {
   if (typeof text !== "string" || text.length > 500) return null;

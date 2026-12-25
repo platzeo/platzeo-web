@@ -47,6 +47,8 @@ export const WEBHOOK_EVENTS = [
   "payment.disputed",
   "voucher.sold",
   "voucher.redeemed",
+  "voucher.undone",
+  "voucher.paid_out",
   "loyalty.card.created",
   "loyalty.stamp.added",
   "loyalty.reward.redeemed",
@@ -81,6 +83,8 @@ export const WEBHOOK_EVENT_LABELS: Record<WebhookEvent, string> = {
   "payment.disputed": "Zahlung bei der Bank beanstandet",
   "voucher.sold": "Gutschein verkauft",
   "voucher.redeemed": "Vom Gutschein eingelöst",
+  "voucher.undone": "Einlösung zurückgenommen",
+  "voucher.paid_out": "Gutschein ausgezahlt",
   "loyalty.card.created": "Treuekarte erstellt",
   "loyalty.stamp.added": "Stempel/Punkte vergeben",
   "loyalty.reward.redeemed": "Belohnung eingelöst",
@@ -717,6 +721,8 @@ const EVENT_ORDER: Record<WebhookEvent, number> = {
   "payment.disputed": 5,
   "voucher.sold": 5,
   "voucher.redeemed": 6,
+  "voucher.undone": 7,
+  "voucher.paid_out": 7,
   "loyalty.card.created": 5,
   "loyalty.stamp.added": 6,
   "loyalty.reward.redeemed": 7,
@@ -959,8 +965,8 @@ export function sampleWebhookData(event: WebhookEvent): WebhookData {
     return webhookData(event, { payment, amount: 8000, guest: SAMPLE_GUEST });
   }
   if (event.startsWith("voucher.")) {
-    const sold = event === "voucher.sold";
-    return webhookData(event, { voucher: SAMPLE_VOUCHER, balance: sold ? 10000 : 3650, amount: sold ? 10000 : 6350 });
+    const [balance, amount] = event === "voucher.sold" || event === "voucher.undone" ? [10000, event === "voucher.sold" ? 10000 : 6350] : event === "voucher.paid_out" ? [0, 3650] : [3650, 6350];
+    return webhookData(event, { voucher: SAMPLE_VOUCHER, balance, amount });
   }
   const status = event.endsWith(".cancelled") ? "cancelled" : "confirmed";
   if (event.startsWith("event_signup.")) {

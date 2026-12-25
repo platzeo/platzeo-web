@@ -10,6 +10,8 @@ import { restaurants, users, voucherEntries, vouchers } from "@/lib/db/schema";
 import { dateStrInTz, todayStr } from "@/lib/dates";
 import { readCode, shortCode, showCode } from "./code";
 import { balanceOf, inReach, isFrozen, moneyBack, type Voucher, type VoucherEntry, type VoucherReach } from "./ledger";
+import { workDay } from "./rules";
+import { withdrawalEnds, withdrawalOf } from "./withdrawal";
 
 /** What the person at the till sees. */
 export type VoucherAtTill = {
@@ -20,7 +22,9 @@ export type VoucherAtTill = {
   expired: boolean;
   /** The bank is asking about the purchase. */
   frozen: boolean;
-  /** Redemptions of today that can be taken back, the newest first. */
+  /** The buyer withdrew from the purchase. */
+  withdrawn: boolean;
+  /** Redemptions that can still be taken back, the newest first. */
   today: { entry: number; amount: number; at: string }[];
 };
 
@@ -46,8 +50,9 @@ async function atTill(voucher: Voucher): Promise<VoucherAtTill> {
     validUntil: voucher.validUntil!,
     expired: voucher.validUntil! < today,
     frozen: await isFrozen(db, voucher.id),
+    withdrawn: (await withdrawalOf(db, voucher.id)) !== null,
     today: rows
-      .filter((r) => r.kind === "redeem" && !undone.has(r.seq) && dateStrInTz(r.createdAt) === today)
+      .filter((r) => r.kind === "redeem" && !undone.has(r.seq) && workDay(r.createdAt) === workDay(new Date()))
       .map((r) => ({ entry: r.seq, amount: -r.amount, at: r.createdAt.toISOString() })),
   };
 }
@@ -121,6 +126,12 @@ export async function listVouchers(reach: VoucherReach, search: string, offset: 
 
 export type VoucherDetail = VoucherRow & {
   message: string;
+  /** What became of the mail to the person it is for; null: there is none. */
+  gift: "planned" | "queued" | "sent" | "failed" | null;
+  /** Declared with "Vertrag widerrufen", as an ISO string. */
+  withdrawnAt: string | null;
+  /** Bought online, not used, and withdrawn in time or still in the time to do so: the whole price goes back in one step. */
+  returnable: boolean;
   frozen: boolean;
   /** Went back or was called back although it was spent already. */
   loss: number;
@@ -134,7 +145,7 @@ export async function ownVoucher(reach: VoucherReach, id: string): Promise<Vouch
 
 /** `whole`: with the whole code, which is not for somebody who is only visiting for the platform. */
 export async function voucherDetail(voucher: Voucher, whole: boolean): Promise<VoucherDetail> {
-  const [entries, frozen, back, balance] = await Promise.all([
+  const [entries, frozen, back, balance, withdrawal] = await Promise.all([
     db
       .select({ entry: voucherEntries, restaurant: restaurants.name, firstName: users.firstName, lastName: users.lastName })
       .from(voucherEntries)
@@ -145,12 +156,18 @@ export async function voucherDetail(voucher: Voucher, whole: boolean): Promise<V
     isFrozen(db, voucher.id),
     moneyBack(db, voucher.id),
     balanceOf(db, voucher.id),
+    withdrawalOf(db, voucher.id),
   ]);
+  const ends = withdrawalEnds(voucher.issuedAt!);
+  const inTime = todayStr() <= ends || (!!withdrawal && dateStrInTz(withdrawal.receivedAt) <= ends);
   const taken = -entries.filter((e) => e.entry.kind === "refund" || e.entry.kind === "dispute").reduce((n, e) => n + e.entry.amount, 0);
   return {
     ...rowOf(voucher, balance),
     ...(whole ? { code: showCode(voucher.code) } : {}),
     message: voucher.message,
+    gift: !voucher.deliverTo ? null : voucher.giftFailedAt ? "failed" : voucher.giftSentAt ? "sent" : voucher.deliveredAt ? "queued" : "planned",
+    withdrawnAt: withdrawal?.receivedAt.toISOString() ?? null,
+    returnable: voucher.soldBy === "online" && balance === voucher.value && inTime,
     frozen,
     loss: back ? Math.max(back.refund + back.dispute - taken, 0) : 0,
     entries: entries.map(({ entry: e, restaurant, firstName, lastName }) => ({

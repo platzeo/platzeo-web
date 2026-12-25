@@ -516,10 +516,10 @@ export function queueVoucherMail(
   conn: DbOrTx,
   kind: Extract<GuestMailKind, `voucher.${string}`>,
   voucher: { id: string; restaurantId: string | null },
-  options: { moment?: string | null; refundId?: string; now?: Date } = {},
+  options: { moment?: string | null; refundId?: string; payload?: Record<string, unknown>; now?: Date } = {},
 ): Promise<number | null> {
-  const { moment, refundId, now } = options;
-  return queueGuestMail(conn, { kind, restaurantId: voucher.restaurantId, entityId: voucher.id, moment, payload: refundId ? { refundId } : {}, now });
+  const { moment, refundId, payload, now } = options;
+  return queueGuestMail(conn, { kind, restaurantId: voucher.restaurantId, entityId: voucher.id, moment, payload: { ...payload, ...(refundId ? { refundId } : {}) }, now });
 }
 
 // ── Guest accounts ────────────────────────────────────────────────

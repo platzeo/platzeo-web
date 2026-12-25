@@ -10,13 +10,13 @@ import { accountStillThere, openPayment } from "@/lib/payments/booking";
 import type { PaymentAccount } from "@/lib/payments/account";
 import { formatCents, type PaymentLang } from "@/lib/payments/guarantee";
 import type { PaymentLink } from "@/lib/payments/token";
-import { vatText } from "@/lib/payments/vat";
 import { isSmallBusiness } from "@/lib/tickets/settings";
 import { dispatchWebhook } from "@/lib/webhooks";
 import { book, entityOf, type Voucher } from "./ledger";
 import { deliver } from "./mail";
 import { newCode } from "./new-code";
-import { validUntil, voucherTerms, voucherTitle } from "./rules";
+import { buyButton, checkoutTerms } from "./legal";
+import { validUntil, voucherTitle } from "./rules";
 
 export type VoucherWords = { recipientName: string; message: string; lang: PaymentLang };
 
@@ -54,7 +54,6 @@ export async function sellOnline(
       lang,
     })
     .returning();
-  const amount = formatCents(cents, lang);
   const link = await openPayment(tx, {
     restaurantId: restaurant.id,
     subject: { type: "voucher", id: voucher.id },
@@ -71,8 +70,8 @@ export async function sellOnline(
       request: false,
       lang,
       smallBusiness,
-      text: [voucherTerms(validUntil(dateStrInTz(now)), lang), ...(smallBusiness ? [vatText(true, lang)] : [])].join(" "),
-      button: lang === "en" ? `Pay ${amount}` : `${amount} bezahlen`,
+      text: checkoutTerms(validUntil(dateStrInTz(now)), smallBusiness, lang),
+      button: buyButton(cents, lang),
     },
     account: order.account,
     usable: true,
@@ -124,7 +123,11 @@ export async function sellOverTheCounter(
         .where(eq(voucherEntries.actionId, order.actionId))
     )[0]?.voucher;
   const own = (found: Voucher): Voucher => {
-    if (found.restaurantId !== order.restaurantId || found.value !== order.cents) throw new BillingError("VOUCHER_CHANGED", "Bitte laden Sie die Seite neu und versuchen Sie es noch einmal.", 409);
+    if (found.restaurantId !== order.restaurantId) throw new BillingError("VOUCHER_CHANGED", "Bitte laden Sie die Seite neu und versuchen Sie es noch einmal.", 409);
+    // The answer to the first press got lost, and another amount was typed since.
+    if (found.value !== order.cents) {
+      throw new BillingError("VOUCHER_SOLD_ALREADY", `Der erste Versuch kam an: Ein Gutschein über ${formatCents(found.value, "de")} ist schon verkauft und steht in der Liste.`, 409);
+    }
     return found;
   };
   const known = await earlier();

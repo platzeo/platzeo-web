@@ -48,6 +48,7 @@ import {
   tables,
   tags,
   voucherEntries,
+  voucherWithdrawals,
   vouchers,
   waitlistEntries,
 } from "@/lib/db/schema";
@@ -55,6 +56,7 @@ import { DEFAULT_TIMEZONE } from "@/lib/dates";
 import { displayEmail } from "@/lib/guest-placeholder";
 import { smsConfigured } from "@/lib/sms/seven";
 import { germanDateTime } from "@/app/api/admin/guests/_lib/export-format";
+import { shortCode } from "@/lib/vouchers/code";
 import { csvText } from "./csv";
 import { reservationRows } from "./reservations-csv";
 import type { ZipEntry } from "@/lib/zip";
@@ -101,6 +103,7 @@ export async function loadRestaurantExport(restaurantId: string) {
     seriesRows,
     voucherRows,
     voucherEntryRows,
+    withdrawalRows,
     smsRows,
   ] = await Promise.all([
     db.select().from(areas).where(eq(areas.restaurantId, rid)).orderBy(asc(areas.name)),
@@ -131,6 +134,7 @@ export async function loadRestaurantExport(restaurantId: string) {
       .innerJoin(vouchers, eq(vouchers.id, voucherEntries.voucherId))
       .where(eq(vouchers.restaurantId, rid))
       .orderBy(asc(voucherEntries.seq)),
+    db.select().from(voucherWithdrawals).where(eq(voucherWithdrawals.restaurantId, rid)).orderBy(asc(voucherWithdrawals.receivedAt)),
     smsConfigured() ? db.select().from(smsSettings).where(eq(smsSettings.restaurantId, rid)) : null,
   ]);
 
@@ -178,7 +182,9 @@ export async function loadRestaurantExport(restaurantId: string) {
     waitlist: waitlistRows,
     changeRequests: changeRequestRows,
     series: seriesRows,
-    vouchers: voucherRows,
+    // The whole code is money, and this file is passed around.
+    vouchers: voucherRows.map((v) => ({ ...v, code: shortCode(v.code), oldCodes: v.oldCodes.map(shortCode) })),
+    voucherWithdrawals: withdrawalRows,
     voucherEntries: voucherEntryRows,
     cards: cardRows,
     transactions: transactionRows,
@@ -284,6 +290,7 @@ export function restaurantExportFiles(
         aktivitaetenBuchungen: clean(data.bookings),
         gutscheine: clean(data.vouchers),
         gutscheinBuchungen: clean(data.voucherEntries),
+        gutscheinWiderrufe: clean(data.voucherWithdrawals),
       }),
     },
     { name: `${prefix}reservierungen.csv`, content: reservationsCsv(data, tz) },

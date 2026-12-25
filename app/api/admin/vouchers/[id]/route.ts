@@ -13,5 +13,5 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   if (!voucher) return notFound("Gutschein nicht gefunden");
   // The payment belongs to the restaurant that sold it.
   const payment = voucher.soldBy === "online" && voucher.restaurantId === ctx.restaurantId ? await paymentDetail(id, "voucher") : null;
-  return Response.json({ ...(await voucherDetail(voucher, !isVisitor(ctx))), payment }, { headers: { "Cache-Control": "no-store" } });
+  return Response.json({ ...(await voucherDetail(voucher, ctx.can("vouchers.sell") && !isVisitor(ctx))), payment }, { headers: { "Cache-Control": "no-store" } });
 }

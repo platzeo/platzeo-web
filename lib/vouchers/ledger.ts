@@ -13,22 +13,25 @@
  *    writes the refund down, before Stripe is asked (`followMoney`), and
  *    comes back when the refund comes to nothing.
  */
-import { and, asc, desc, eq, inArray, isNull, lt, or, sql, sum, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lt, or, sql, sum, type SQL } from "drizzle-orm";
 import { BillingError } from "@/lib/billing/errors";
 import { db } from "@/lib/db";
 import { guestPayments, paymentDisputes, paymentRefunds, voucherEntries, vouchers } from "@/lib/db/schema";
-import { addDaysStr, dateStrInTz, zonedMidnight } from "@/lib/dates";
+import { addDaysStr, dateStrInTz, todayStr, zonedMidnight } from "@/lib/dates";
 import { recordEvent, type EventBy, type Tx } from "@/lib/events";
 import { formatCents } from "@/lib/payments/guarantee";
 import { OPEN_DISPUTES, type Conn } from "@/lib/payments/store";
 import { dispatchWebhook } from "@/lib/webhooks";
-import { formatValidUntil } from "./rules";
+import { formatValidUntil, workDay } from "./rules";
 
 export type Voucher = typeof vouchers.$inferSelect;
 export type VoucherEntry = typeof voucherEntries.$inferSelect;
 
 /** Who is asking: a voucher counts in every restaurant of the organisation it was sold in. */
 export type VoucherReach = { organisationId: string | null; restaurantId: string };
+
+/** Of a restaurant's status: nobody can redeem anything there. */
+export const CLOSED = ["setup", "suspended", "archived"] as const;
 
 export const inReach = (reach: VoucherReach): SQL =>
   reach.organisationId ? eq(vouchers.orgId, reach.organisationId) : and(isNull(vouchers.orgId), eq(vouchers.restaurantId, reach.restaurantId))!;
@@ -48,6 +51,20 @@ export async function balancesOf(conn: Conn, ids: string[]): Promise<Map<string,
     .where(and(inArray(voucherEntries.voucherId, ids), inArray(voucherEntries.kind, ["redeem", "undo"])))
     .groupBy(voucherEntries.voucherId);
   return new Map(rows.map((r) => [r.id, { spent: r.spent }]));
+}
+
+/**
+ * What is still on the vouchers that count: how many, and how much. One a
+ * buyer is paying for right now counts with its value.
+ */
+export async function heldOn(conn: Conn, which: SQL): Promise<{ count: number; cents: number }> {
+  const left = sql`CASE WHEN ${vouchers.status} = 'pending' THEN ${vouchers.value}
+    ELSE coalesce((SELECT e.balance FROM ${voucherEntries} e WHERE e.voucher_id = ${vouchers.id} ORDER BY e.seq DESC LIMIT 1), 0) END`;
+  const [row] = await conn
+    .select({ count: sql<number>`count(*)::int`, cents: sql<number>`coalesce(sum(${left}), 0)::int` })
+    .from(vouchers)
+    .where(and(which, or(eq(vouchers.status, "pending"), and(eq(vouchers.status, "active"), gte(vouchers.validUntil, todayStr()))), sql`${left} > 0`));
+  return row;
 }
 
 /** The one place that writes an entry. The voucher is locked. */
@@ -144,7 +161,7 @@ export async function redeemVoucher(order: {
   return { entry: entry.seq, redeemed, balance: entry.balance, open: Math.max(order.bill - redeemed, 0) };
 }
 
-/** A redemption of today that was a mistake. */
+/** A redemption that was a mistake, until the end of the working day (`workDay`). */
 export async function undoRedemption(order: {
   reach: VoucherReach;
   by: EventBy;
@@ -153,7 +170,7 @@ export async function undoRedemption(order: {
   now?: Date;
 }): Promise<{ balance: number }> {
   const now = order.now ?? new Date();
-  return db.transaction(async (tx) => {
+  const { balance, undone } = await db.transaction(async (tx) => {
     const [found] = await tx
       .select({ entry: voucherEntries, voucher: vouchers })
       .from(voucherEntries)
@@ -162,10 +179,10 @@ export async function undoRedemption(order: {
       .for("update", { of: vouchers });
     if (!found) throw new BillingError("VOUCHER_ENTRY_UNKNOWN", "Diese Einlösung gibt es nicht.", 404);
     const { entry, voucher } = found;
-    const [undone] = await tx.select().from(voucherEntries).where(eq(voucherEntries.undoes, entry.seq));
-    if (undone) return { balance: await balanceOf(tx, voucher.id) };
-    if (dateStrInTz(entry.createdAt) !== dateStrInTz(now)) {
-      throw new BillingError("VOUCHER_UNDO_TOO_LATE", "Eine Einlösung lässt sich nur am selben Tag zurücknehmen.", 409);
+    const [earlier] = await tx.select().from(voucherEntries).where(eq(voucherEntries.undoes, entry.seq));
+    if (earlier) return { balance: await balanceOf(tx, voucher.id), undone: null };
+    if (workDay(entry.createdAt) !== workDay(now)) {
+      throw new BillingError("VOUCHER_UNDO_TOO_LATE", "Eine Einlösung lässt sich nur bis 4 Uhr am nächsten Morgen zurücknehmen.", 409);
     }
     await book(tx, {
       voucherId: voucher.id,
@@ -183,8 +200,10 @@ export async function undoRedemption(order: {
       { action: "voucher.undone", entity: entityOf(voucher), summary: `Einlösung von ${euro(-entry.amount)} zurückgenommen, Rest ${euro(balance)}`, meta: { cents: -entry.amount } },
       tx,
     );
-    return { balance };
+    return { balance, undone: { voucher, amount: -entry.amount } };
   });
+  if (undone) dispatchWebhook({ restaurantId: order.reach.restaurantId, event: "voucher.undone", data: { ...undone, balance } });
+  return { balance };
 }
 
 // ── Money of the purchase that goes back ──────────────────────────
@@ -240,7 +259,7 @@ export async function payOut(order: {
   seen: number;
   note: string | null;
 }): Promise<{ balance: number }> {
-  return db.transaction(async (tx) => {
+  const { voucher, balance } = await db.transaction(async (tx) => {
     const [voucher] = await tx
       .select()
       .from(vouchers)
@@ -268,8 +287,10 @@ export async function payOut(order: {
       { action: "voucher.paid_out", entity: entityOf(voucher), summary: `${euro(order.amount)} vom Gutschein ausgezahlt, Rest ${euro(entry.balance)}`, meta: { cents: order.amount } },
       tx,
     );
-    return { balance: entry.balance };
+    return { voucher, balance: entry.balance };
   });
+  dispatchWebhook({ restaurantId: order.reach.restaurantId, event: "voucher.paid_out", data: { voucher, balance, amount: order.amount } });
+  return { balance };
 }
 
 /** For the activity log: which voucher, and nobody's name. The code is money and is not written down there. */

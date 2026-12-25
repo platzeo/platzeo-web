@@ -22,14 +22,19 @@ const euro = (cents: number) => formatCents(cents, "de");
 const TOOL = "inline-flex items-center gap-2 min-h-10 pointer-coarse:min-h-11 text-sm font-medium text-[var(--color-primary)] hover:underline";
 
 /** Gift vouchers: the till on top, for whoever may see them what was sold, and the books. */
-export function VouchersPage({ code }: { code: string | null }) {
+export function VouchersPage({ code, voucher }: { code: string | null; voucher: string | null }) {
   const { can, overview } = useAccess();
   const [settings, setSettings] = useState<VoucherSettings | null>(null);
-  const [open, setOpen] = useState<"sell" | "settings" | { voucher: string } | null>(null);
+  const [open, setOpen] = useState<"sell" | "settings" | { voucher: string } | null>(voucher ? { voucher } : null);
   const [version, setVersion] = useState(0);
   const changed = useCallback(() => setVersion((n) => n + 1), []);
   const [mayRedeem, mayRead, mayManage] = [can("vouchers.redeem"), can("vouchers.read"), can("vouchers.manage")];
   const own = overview.via !== "impersonation" && overview.via !== "support";
+
+  // Read once. Left in the address, every request of this page would name the code to the server's log.
+  useEffect(() => {
+    if (code || voucher) window.history.replaceState(null, "", window.location.pathname);
+  }, [code, voucher]);
 
   useEffect(() => {
     if (!mayRead) return;
@@ -79,7 +84,7 @@ export function VouchersPage({ code }: { code: string | null }) {
       </main>
       {open === "sell" && settings && <SellVoucherModal settings={settings} onClose={() => setOpen(null)} onSold={changed} />}
       {open === "settings" && settings && <VoucherSettingsModal settings={settings} onClose={() => setOpen(null)} onSaved={setSettings} />}
-      {open && typeof open === "object" && <VoucherModal id={open.voucher} onClose={() => setOpen(null)} onChanged={changed} />}
+      {open && typeof open === "object" && mayRead && <VoucherModal id={open.voucher} onClose={() => setOpen(null)} onChanged={changed} />}
     </div>
   );
 }
