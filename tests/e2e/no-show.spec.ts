@@ -55,7 +55,7 @@ test("from the setting to the paid fee: a card, a no-show, the fee and its row u
 
   // The owner switches it on.
   // The line about Stripe comes late here, and nothing moves for it.
-  await page.route("**/api/admin/payment-account", async (route) => {
+  await page.route("**/api/platform/my-organisation/payments", async (route) => {
     await new Promise((later) => setTimeout(later, 1500));
     await route.continue();
   });
