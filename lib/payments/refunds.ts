@@ -19,6 +19,7 @@ import { paymentsStripe } from "./config";
 import { awayIfStripe, underLease, type Lease } from "./lease";
 import { applyRefund, disputeReported, refundReported } from "./money-back";
 import { bankDecides, lockPayment, newKey, returnable, type Refund } from "./store";
+import { subjectMoneyMoved } from "./subjects";
 
 type AtStripe = { account: string; intent: string };
 
@@ -84,7 +85,7 @@ async function send(refundId: string, lease: Lease): Promise<void> {
 async function ready(refundId: string, lease: Lease): Promise<Refund | null> {
   return db.transaction(async (tx) => {
     const [seen] = await tx.select({ paymentId: paymentRefunds.paymentId }).from(paymentRefunds).where(eq(paymentRefunds.id, refundId));
-    await lockPayment(tx, seen.paymentId);
+    const { payment } = (await lockPayment(tx, seen.paymentId))!;
     const [refund] = await tx.select().from(paymentRefunds).where(eq(paymentRefunds.id, refundId));
     if (refund.state !== "requested" || (await bankDecides(tx, refund.paymentId))) return null;
     const left = (await returnable(tx, refund.paymentId, refund.id)).find((r) => r.attemptId === refund.attemptId)?.amount ?? 0;
@@ -92,6 +93,7 @@ async function ready(refundId: string, lease: Lease): Promise<Refund | null> {
     const now = new Date();
     if (amount <= 0) {
       await tx.update(paymentRefunds).set({ state: "canceled", errorCode: "nothing_left", updatedAt: now }).where(eq(paymentRefunds.id, refundId));
+      await subjectMoneyMoved(tx, payment);
       return null;
     }
     await lease.renew(tx);
@@ -101,6 +103,7 @@ async function ready(refundId: string, lease: Lease): Promise<Refund | null> {
       .set({ amount, idempotencyKey: newKey(), createdAt: now, updatedAt: now })
       .where(eq(paymentRefunds.id, refundId))
       .returning();
+    if (amount !== refund.amount) await subjectMoneyMoved(tx, payment);
     return fresh;
   });
 }

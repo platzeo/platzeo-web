@@ -7,6 +7,7 @@
  *  - `subjectGoesAhead`, `subjectLetsGo`: the money is there, or it will not
  *    come and the place is free again.
  *  - `queueRefundMail`: the mail about money that goes back.
+ *  - `subjectMoneyMoved`: a refund or a dispute was written down or changed.
  *  - `aboutPayments`: what lists, mails and the payment page say about it.
  *
  * Another type adds its answers here and nothing else in the core.
@@ -66,6 +67,18 @@ export const subjectLetsGo = (tx: Tx, subject: Subject, payment: Payment, after:
   subject.type === "reservation"
     ? reservationLetsGo(tx, subject.row, payment, after, now)
     : ticketLetsGo(tx, subject, payment, after, now);
+
+/**
+ * What went back of a payment, or what the bank holds or took, has changed.
+ * For a subject that keeps an amount of its own next to the payment. Called
+ * in the transaction that writes the refund or the dispute down, with the
+ * subject and the payment locked, so the two can never differ. Asks Stripe
+ * nothing. A reservation, a sign-up and an activity have no such amount.
+ */
+export async function subjectMoneyMoved(tx: Tx, payment: Pick<Payment, "id" | "subjectType" | "subjectId">): Promise<void> {
+  void tx;
+  void payment;
+}
 
 export async function queueRefundMail(tx: Tx, subject: Subject, refundId: string): Promise<void> {
   const about = { moment: refundId, refundId };

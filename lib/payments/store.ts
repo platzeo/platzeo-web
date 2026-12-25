@@ -19,7 +19,7 @@ import { EVENTS_CHANNEL, type NotifyPayload } from "@/lib/events/channel";
 import type { Tx } from "@/lib/events";
 import { listenForQueues } from "@/lib/events/wake";
 import type { AcceptedTerms, PaymentSubject } from "./guarantee";
-import { lockSubject, type Subject } from "./subjects";
+import { lockSubject, subjectMoneyMoved, type Subject } from "./subjects";
 
 export type Conn = Database | Tx;
 export type Payment = typeof guestPayments.$inferSelect;
@@ -211,6 +211,7 @@ export async function requestRefund(
     rows.push(row);
   }
   if (left > 0) throw new Error(`payment ${payment.id}: ${left} cents more to give back than were paid`);
+  await subjectMoneyMoved(tx, payment);
   await wakePaymentWork(tx);
   return rows;
 }
