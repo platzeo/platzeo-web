@@ -162,7 +162,7 @@ export async function PATCH(
       const asks = subject && before.status === "pending" && data.status === "confirmed" && (await activityInvitation(tx, subject, data.partySize ?? before.partySize, guest, now));
       if (asks === "no_account") throw new Refused("TICKETS_NEED_ACCOUNT");
       if (data.status !== undefined) updates.waitingFor = null;
-      if (asks) Object.assign(updates, { status: "pending", waitingFor: "payment" });
+      if (asks) Object.assign(updates, { status: "pending", waitingFor: "payment", priceCents: asks.terms.amount });
       const [updated] = await tx
         .update(resourceBookings)
         .set(updates)

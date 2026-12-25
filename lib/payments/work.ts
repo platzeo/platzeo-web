@@ -303,10 +303,12 @@ export function schedulePaymentWork(): void {
   state.running = true;
   setImmediate(async () => {
     try {
+      let full: boolean;
       do {
         state.again = false;
-        await workOnPayments();
-      } while (state.again);
+        // More than one run can take: an event with many guests was called off.
+        full = (await workOnPayments()).refunds >= BATCH;
+      } while (state.again || full);
     } catch (err) {
       console.error("[payments] work could not be done:", loggable(err));
     } finally {

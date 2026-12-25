@@ -10,7 +10,7 @@
 import { recordPayment } from "@/lib/payments/settle";
 import { paymentAfterCancel } from "@/lib/payments/follow";
 import { lockLivePayment, mostToReturn, requestRefund, termsOf, type Payment } from "@/lib/payments/store";
-import type { TicketSubject } from "@/lib/payments/subjects";
+import { lockSubject, type TicketSubject } from "@/lib/payments/subjects";
 import type { EventBy, Tx } from "@/lib/events";
 import { refundDeadline } from "./terms";
 
@@ -60,6 +60,8 @@ export async function ticketSmaller(tx: Tx, subject: TicketSubject, partySize: n
 
 /** Money of a guest is still there for it: it is cancelled, never deleted. */
 export async function holdsMoney(tx: Tx, type: TicketSubject["type"], id: string): Promise<boolean> {
+  // In the order of everybody else, or two of us wait for each other.
+  await lockSubject(tx, type, id);
   const payment = await lockLivePayment(tx, type, id);
   return !!payment && (payment.status === "open" || payment.paid > payment.refunded);
 }
