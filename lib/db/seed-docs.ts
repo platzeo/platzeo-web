@@ -727,7 +727,7 @@ Die Texte der Buchungsseite ändern Sie unter **Buchungsseite → Inhalte & Text
 - **Bestätigungsnachricht** – nach einer bestätigten Buchung
 - **Anfrage-Nachricht** – nach einer Buchung, die auf Ihre Freigabe wartet
 
-Unter *Mehr* stehen die *Formular-Überschrift* über dem Buchungsformular, die *Schritt-Bezeichnungen* für die beiden Schritte und der *Fußzeile* unter dem Formular.
+Unter *Mehr* stehen die *Formular-Überschrift* über dem Buchungsformular, die *Schritt-Bezeichnungen* für die beiden Schritte und die *Fußzeile* unter dem Formular.
 
 Wie die Seite beim Teilen erscheint (Titel, Beschreibung, Vorschaubild), stellen Sie unter **Buchungsseite → Widgets** unter *Soziale Medien & Suche* ein. Die Links zu Ihrem Impressum und Ihrer Datenschutzerklärung in der Fußzeile stehen unter **Buchungsseite → Impressum & Datenschutz**.
 
