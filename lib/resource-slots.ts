@@ -13,7 +13,7 @@
  * time that really passes, so a booking across a clock change keeps the
  * length the guest booked.
  */
-import { addDaysStr, dateStrInTz, minuteOfDayInTz } from "@/lib/dates";
+import { addDaysStr, dateStrInTz, endOnClock, minuteOfDayInTz } from "@/lib/dates";
 
 export const MINUTES_PER_DAY = 24 * 60;
 
@@ -232,6 +232,8 @@ export function bookingTimeProblem(
   durationMinutes: number,
   windows: readonly OpeningWindow[],
   earlierWindows: readonly OpeningWindow[] = [],
+  /** Differs from the sum in the nights the clocks change (`endOnClock`). */
+  endMin: number = startMin + durationMinutes,
 ): BookingTimeProblem | null {
   if (durationMinutes < rules.minDurationMinutes) return "too_short";
   if (durationMinutes > rules.maxDurationMinutes) return "too_long";
@@ -246,7 +248,6 @@ export function bookingTimeProblem(
   if (candidates.length === 0) return "closed";
 
   const interval = Math.max(5, rules.slotIntervalMinutes || 30);
-  const endMin = startMin + durationMinutes;
   let insideAWindow = false;
   for (const w of candidates) {
     if (startMin < w.startMin || endMin > w.endMin) continue;
@@ -272,12 +273,14 @@ export function bookingInstantProblem(
   if (startsAt.getTime() % 60_000 !== 0) return "off_grid";
   const durationMinutes = Math.round((endsAt.getTime() - startsAt.getTime()) / 60_000);
   const [day, dayBefore] = bookingDays(startsAt, tz);
+  const startMin = minuteOfDayInTz(startsAt, tz);
   return bookingTimeProblem(
     rules,
-    minuteOfDayInTz(startsAt, tz),
+    startMin,
     durationMinutes,
     windowsFor(day),
     windowsFor(dayBefore),
+    endOnClock(day, startMin, durationMinutes, tz),
   );
 }
 

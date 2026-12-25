@@ -16,8 +16,8 @@ import {
   bookingLock,
   datesInReach,
   relativeToDate,
+  stayInterval,
   timeToMinutes,
-  type MinuteInterval,
 } from "@/lib/availability";
 import { guests, reservations, restaurants, tables as tablesSchema } from "@/lib/db/schema";
 import { recordReservationCreated, type EventBy, type Tx } from "@/lib/events";
@@ -172,8 +172,7 @@ export async function takeTable(
 ): Promise<string | null> {
   const { date, time, partySize, bufferMinutes } = slot;
   const joined = wantedTables(wish);
-  const start = timeToMinutes(time);
-  const interval: MinuteInterval = { start, end: start + slot.durationMinutes + bufferMinutes };
+  const interval = stayInterval(date, timeToMinutes(time), slot.durationMinutes + bufferMinutes);
 
   const allTables = await tx.select().from(tablesSchema).where(eq(tablesSchema.restaurantId, restaurantId));
   const tableById = new Map(allTables.map((t) => [t.id, t]));
