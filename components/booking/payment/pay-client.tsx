@@ -198,7 +198,7 @@ export function PayClient({
         terms
       ) : (
         <div className="space-y-1 text-sm">
-          {ticket && !named && <p className="font-display text-base font-semibold [overflow-wrap:anywhere]">{ticket.title}</p>}
+          {ticket && (!named || voucher) && <p className="font-display text-base font-semibold [overflow-wrap:anywhere]">{ticket.title}</p>}
           {!voucher && <p className="font-medium">{visit}</p>}
           {view.keptUntil && <p className="text-[var(--color-on-surface-variant)]">{t.keptUntil(formatMoment(new Date(view.keptUntil), lang))}</p>}
           {ticket && (
