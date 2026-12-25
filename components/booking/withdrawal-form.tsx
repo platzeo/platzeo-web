@@ -52,7 +52,13 @@ export function WithdrawalForm({ slug, lang }: { slug: string; lang: PaymentLang
       <div role="status" className="space-y-1">
         <p className="font-semibold">{t.done(lang === "en" ? `${day} at ${timeStrInTz(at)}` : `${day} um ${timeStrInTz(at)} Uhr`)}</p>
         <p>{received.mailed ? t.mailComes : t.noMail}</p>
-        {!received.mailed && <p>{[t.declaration, values.name, values.contract, values.email].join(" ")}</p>}
+        {!received.mailed && (
+          <div className="pt-3 [overflow-wrap:anywhere]">
+            {[t.declaration, values.name, values.contract, values.email].map((line) => (
+              <p key={line}>{line}</p>
+            ))}
+          </div>
+        )}
       </div>
     );
   }
