@@ -23,8 +23,7 @@ export function nextBillingPeriod(period: string): string {
 
 /** First day of the month before `period` (YYYY-MM-01). */
 export function previousBillingPeriod(period: string): string {
-  const [y, m] = period.split("-").map(Number);
-  return new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 10);
+  return `${addDaysStr(period, -1).slice(0, 7)}-01`;
 }
 
 /** The instant the quota of `period` resets: midnight Berlin time on the 1st of the next month. */
