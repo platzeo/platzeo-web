@@ -124,7 +124,6 @@ export function PlanFinder() {
           ) : (
             <Question
               question={QUESTIONS[step]}
-              index={step}
               selected={answers[QUESTIONS[step].id]}
               onAnswer={(id) => answer(QUESTIONS[step], id)}
               headingRef={headingRef}
@@ -158,13 +157,11 @@ export function PlanFinder() {
 
 function Question({
   question,
-  index,
   selected,
   onAnswer,
   headingRef,
 }: {
   question: FinderQuestion;
-  index: number;
   selected: string | undefined;
   onAnswer: (optionId: string) => void;
   headingRef: React.RefObject<HTMLHeadingElement | null>;
