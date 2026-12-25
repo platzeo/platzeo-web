@@ -76,8 +76,11 @@ export function BillingNotice() {
       {notice.link && (
         <>
           {" "}
-          <Link href={BILLING_PATH} className="whitespace-nowrap font-medium text-[var(--color-primary)] hover:underline">
-            Zur Abrechnung
+          <Link
+            href={notice.upgradeTo ? `${BILLING_PATH}?plan=${notice.upgradeTo}` : BILLING_PATH}
+            className="whitespace-nowrap font-medium text-[var(--color-primary)] hover:underline"
+          >
+            {notice.upgradeTo ? "Tarif wechseln" : "Zur Abrechnung"}
           </Link>
         </>
       )}

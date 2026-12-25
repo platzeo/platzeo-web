@@ -75,7 +75,8 @@ function usageSentence(org: PlatformOrganisation, periodLabel: string): string {
   }
   const parts = [`${u.used} von ${u.quota} im ${periodLabel}`];
   if (u.packUsed > 0) parts.push(`${u.packUsed} aus Paketen`);
-  if (u.graceUsed > 0) parts.push(`${u.graceUsed} von ${u.grace} Kulanz`);
+  if (u.phase === "over" && u.monthsOver === 1) parts.push("schon im Vormonat über dem Limit");
+  if (u.phase === "grace") parts.push(`noch ${u.graceLeft} aus Kulanz`);
   if (u.phase === "stopped") parts.push("Online-Buchung für diesen Monat geschlossen");
   return parts.join(", ");
 }

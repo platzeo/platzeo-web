@@ -58,12 +58,13 @@ async function organisation(
   names: string[],
   overrides: Parameters<typeof billingWorld>[0] = {},
   usage?: { used?: number; overage?: number },
+  monthsOver?: number,
 ): Promise<BillingWorld & { orgOwner: TestUser }> {
   // billingWorld needs a restaurant for its owner; an empty organisation is
   // written directly.
   const world: BillingWorld =
     names.length > 0
-      ? await billingWorld(overrides, { restaurants: names.length, usage })
+      ? await billingWorld(overrides, { restaurants: names.length, usage, monthsOver })
       : await emptyOrganisation(overrides);
   for (const [i, name] of names.entries()) {
     const row = world.restaurants[i].restaurant;
@@ -283,8 +284,8 @@ test("no restaurant yet: the page says so and still shows the plan", async ({ pa
   expect(issues.all()).toEqual([]);
 });
 
-test("quota used up, grace, pack credits and a paused organisation in plain words", async ({ page, context, issues }) => {
-  const world = await organisation(["Haus am Fluss", "Haus am Wald"], { plan: "pro" }, { used: 200, overage: 40 });
+test("quota used up, above the limit, pack credits and a paused organisation in plain words", async ({ page, context, issues }) => {
+  const world = await organisation(["Haus am Fluss", "Haus am Wald"], { plan: "pro" }, { used: 200, overage: 40 }, 2);
   const orgId = world.org.id;
   const setOrg = (values: Partial<typeof schema.organisations.$inferInsert>) =>
     db.update(schema.organisations).set(values).where(eq(schema.organisations.id, orgId));
@@ -297,21 +298,20 @@ test("quota used up, grace, pack credits and a paused organisation in plain word
   await openOverview(page);
   await expect(locations(page).nth(0)).toContainText("Buchungsseite geschlossen: Monatskontingent aufgebraucht");
   await expect(locations(page).nth(1)).toContainText("Buchungsseite geschlossen: Monatskontingent aufgebraucht");
-  await expect(plan(page)).toContainText(/200 von 200 Online-Reservierungen im \S+ \d{4} genutzt/);
+  await expect(plan(page)).toContainText(/240 von 200 Online-Reservierungen im \S+ \d{4} genutzt/);
   await expect(plan(page)).toContainText(
-    /Kontingent und Kulanz \(40\) sind aufgebraucht\. Die Online-Buchung ist für alle Standorte bis zum 1\. \S+ geschlossen\./,
+    /Das Kontingent reicht seit mehr als zwei Monaten nicht: Die Online-Buchung ist für alle Standorte bis zum 1\. \S+ geschlossen\./,
   );
   await expectNoHorizontalOverflow(page);
   await test.info().attach("stopped", { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
 
-  // Grace: still open, with the count.
+  // A few are still let through: open, with the count.
   await setUsage({ overage: 4 });
   await openOverview(page);
   await expect(locations(page).nth(0)).toContainText("Buchungsseite geöffnet");
-  await expect(plan(page)).toContainText("4 von 40 Kulanz-Reservierungen sind genutzt.");
-  await expect(plan(page)).toContainText(/Danach schließt die Online-Buchung bis zum 1\. \S+\./);
+  await expect(plan(page)).toContainText(/Noch 36 Online-Reservierungen, dann ist die Online-Buchung für alle Standorte bis zum 1\. \S+ geschlossen\./);
 
-  // Pack credits come before grace.
+  // Pack credits come first.
   await setUsage({ overage: 0, packUsed: 12 });
   await setOrg({ packCredits: 38 });
   await openOverview(page);

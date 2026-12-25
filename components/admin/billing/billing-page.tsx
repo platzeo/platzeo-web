@@ -14,6 +14,7 @@ import {
   isOverview,
   monthlyTotalCents,
   perMonth,
+  quotaUsedUpText,
   stateText,
   trialRunsOn,
   usageText,
@@ -216,7 +217,7 @@ function BillingContent({
   const u = o.usage;
   const reactivate = useBillingAction();
   const portal = useBillingAction();
-  const showGrace = u.metered && (u.phase === "grace" || u.phase === "stopped" || u.graceUsed > 0);
+  const usedUp = quotaUsedUpText(o) !== null;
 
   return (
     <div className="space-y-12">
@@ -322,26 +323,19 @@ function BillingContent({
             <Meter
               value={u.used}
               max={u.quota}
-              tone={u.phase === "stopped" ? "critical" : usage.tone === "warning" && u.phase === "plan" ? "warning" : "neutral"}
+              tone={usage.tone}
               label={`${u.used} von ${u.quota} Online-Reservierungen verbraucht`}
             />
           </div>
         )}
         <Muted className="mt-3">{usage.detail}</Muted>
-        {showGrace && (
-          <div className="mt-4">
-            <p className="text-sm text-[var(--color-on-surface)]">
-              Kulanz: {u.graceUsed} von {u.grace} kostenlosen Reservierungen genutzt
-            </p>
-            <div className="mt-2">
-              <Meter
-                value={u.graceUsed}
-                max={u.grace}
-                tone={u.phase === "stopped" ? "critical" : "warning"}
-                label={`${u.graceUsed} von ${u.grace} Kulanz-Reservierungen genutzt`}
-              />
-            </div>
-          </div>
+        {usedUp && canManage && (
+          <Button
+            className="mt-4"
+            onClick={() => document.getElementById("plans")?.scrollIntoView({ block: "start" })}
+          >
+            Höheren Tarif wählen
+          </Button>
         )}
         {u.metered && (
           <Muted className="mt-4">

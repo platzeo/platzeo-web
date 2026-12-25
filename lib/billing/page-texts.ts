@@ -16,6 +16,7 @@ import {
   VAT_INCLUDED_SHORT,
   formatEur,
   foundingPartnerPriceCents,
+  nextPlanUp,
   type CreditUnit,
   type PlanId,
 } from "./plans";
@@ -23,7 +24,7 @@ import {
 // ── Payloads ─────────────────────────────────────────────────────────
 
 export type BillingStatusName = "trialing" | "active" | "past_due" | "paused" | "cancelled";
-export type QuotaPhaseName = "unmetered" | "plan" | "pack" | "grace" | "stopped";
+export type QuotaPhaseName = "unmetered" | "plan" | "pack" | "over" | "grace" | "stopped";
 
 /** What every member of a restaurant gets from `GET /api/billing/status`. */
 export interface BillingSummaryPayload {
@@ -39,8 +40,11 @@ export interface BillingSummaryPayload {
   usage: {
     metered: boolean;
     phase: QuotaPhaseName;
+    /** With those above the quota, without those from packs. */
     used: number;
     quota: number | null;
+    /** Months in a row above the limit right before this one, at most 2. */
+    monthsOver: number;
     resetAt: string | null;
   };
   loyalty: { access: "full" | "redeem_only" | "frozen" };
@@ -69,7 +73,7 @@ export interface BillingPlanPayload {
 export interface BillingOverviewPayload extends BillingSummaryPayload {
   organisation: { id: string; name: string; billingEmail: string };
   foundingPartner: boolean;
-  plan: BillingPlanPayload & { graceReservations: number };
+  plan: BillingPlanPayload;
   pendingPlan: { id: PlanId; from: string | null } | null;
   subscription: {
     exists: boolean;
@@ -85,8 +89,7 @@ export interface BillingOverviewPayload extends BillingSummaryPayload {
     packCredits: number;
     /** Pack credits used this month. */
     packUsed: number;
-    grace: number;
-    graceUsed: number;
+    /** Left before online booking closes, in the third month in a row. */
     graceLeft: number;
     countedThisMonth: number;
   };
@@ -384,6 +387,32 @@ export function foundingPartnerText(o: BillingOverviewPayload): string | null {
   );
 }
 
+/**
+ * What a used-up quota means now, in one sentence: the notice and the billing
+ * page say the same. Null while plan or packs still cover the next booking.
+ */
+export function quotaUsedUpText(o: BillingOverviewPayload): string | null {
+  const u = o.usage;
+  const reset = formatDate(u.resetAt);
+  switch (u.phase) {
+    case "over": {
+      if (u.monthsOver === 0 || u.used <= (u.quota ?? 0)) {
+        return "Das Monatskontingent ist aufgebraucht, Ihre Gäste können trotzdem weiter online reservieren.";
+      }
+      const next = MONTHS[Number(u.period.split("-")[1]) % 12];
+      return `Das Monatskontingent reicht den zweiten Monat in Folge nicht: Ihre Gäste können weiter online reservieren, aber im ${next} schließt die Online-Reservierung am Limit.`;
+    }
+    case "grace":
+      return `Das Monatskontingent reicht seit mehr als zwei Monaten nicht: Noch ${u.graceLeft} ${
+        u.graceLeft === 1 ? "Online-Reservierung" : "Online-Reservierungen"
+      }, dann ist die Online-Reservierung bis zum ${reset} geschlossen.`;
+    case "stopped":
+      return `Das Monatskontingent reicht seit mehr als zwei Monaten nicht: Die Online-Reservierung ist bis zum ${reset} geschlossen.`;
+    default:
+      return null;
+  }
+}
+
 /** The usage of the month in one sentence. */
 export function usageText(o: BillingOverviewPayload): { headline: string; detail: string; tone: Tone } {
   const u = o.usage;
@@ -408,19 +437,9 @@ export function usageText(o: BillingOverviewPayload): { headline: string; detail
     };
   }
   const headline = `${u.used} von ${u.quota} Online-Reservierungen im ${month}`;
+  const usedUp = quotaUsedUpText(o);
+  if (usedUp) return { headline, detail: usedUp, tone: u.phase === "stopped" ? "critical" : "warning" };
   switch (u.phase) {
-    case "stopped":
-      return {
-        headline,
-        detail: `Kontingent und Kulanz sind aufgebraucht. Bis zum ${reset} sehen Gäste statt des Buchungsformulars Ihre Telefonnummer. Mit einem Reservierungspaket oder einem höheren Tarif ist die Online-Reservierung sofort wieder offen. Ihr Team kann weiter Reservierungen eintragen.`,
-        tone: "critical",
-      };
-    case "grace":
-      return {
-        headline,
-        detail: `Das Kontingent ist aufgebraucht. Die nächsten ${u.graceLeft} Online-Reservierungen sind kostenlos (Kulanz, ${u.graceUsed} von ${u.grace} genutzt). Danach sehen Gäste bis zum ${reset} Ihre Telefonnummer statt des Buchungsformulars.`,
-        tone: "warning",
-      };
     case "pack":
       return {
         headline,
@@ -546,6 +565,7 @@ export interface BillingNotice {
     | "past_due"
     | "quota_stopped"
     | "quota_grace"
+    | "quota_over"
     | "quota_100"
     | "quota_80"
     | "trial_ending";
@@ -553,6 +573,8 @@ export interface BillingNotice {
   tone: Exclude<Tone, "neutral">;
   /** Show the link to the billing page (holders of `billing.read` only). */
   link: boolean;
+  /** The next higher plan, where that is the way out: the link opens it. */
+  upgradeTo?: PlanId;
 }
 
 /**
@@ -624,21 +646,17 @@ export function billingNotice(
     };
   }
   if (u.metered && u.quota != null) {
-    const reset = formatDate(u.resetAt);
-    if (u.phase === "stopped") {
+    const usedUp = quotaUsedUpText(o);
+    if (usedUp) {
+      const stopped = u.phase === "stopped";
+      // Nothing is closed yet, and a reader could not do anything about it.
+      if (!stopped && !o.canManage) return null;
       return {
-        kind: "quota_stopped",
-        text: `Kontingent und Kulanz sind aufgebraucht: Die Online-Reservierung ist bis ${reset} geschlossen.`,
-        tone: "critical",
+        kind: stopped ? "quota_stopped" : u.phase === "grace" ? "quota_grace" : "quota_over",
+        text: usedUp,
+        tone: stopped ? "critical" : "warning",
         link: true,
-      };
-    }
-    if (u.phase === "grace") {
-      return {
-        kind: "quota_grace",
-        text: `Das Monatskontingent ist aufgebraucht. Noch ${o.usage.graceLeft} Online-Reservierungen aus Kulanz, danach ist bis ${reset} geschlossen.`,
-        tone: "warning",
-        link: true,
+        upgradeTo: o.canManage ? nextPlanUp(PLANS[o.plan.id])?.id : undefined,
       };
     }
     if (u.phase === "pack") {

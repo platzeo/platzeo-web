@@ -41,15 +41,14 @@ function overview(overrides: Partial<BillingOverviewPayload> = {}): BillingOverv
       planLeft: 38,
       packCredits: 0,
       packUsed: 0,
-      grace: 10,
-      graceUsed: 0,
+      monthsOver: 0,
       graceLeft: 10,
       countedThisMonth: 12,
     },
     loyalty: { access: "frozen", booked: false, endsAt: null, endedAt: null, priceCents: 500 },
     organisation: { id: "o1", name: "Testwirtschaft GmbH", billingEmail: "rechnung@example.com" },
     foundingPartner: false,
-    plan: { id: "starter", name: "Starter", priceCents: 800, reservationQuota: 50, graceReservations: 10, restaurantLimit: 1 },
+    plan: { id: "starter", name: "Starter", priceCents: 800, reservationQuota: 50, restaurantLimit: 1 },
     pendingPlan: null,
     subscription: {
       exists: true,
@@ -85,7 +84,7 @@ function summary(o: BillingOverviewPayload): BillingSummaryPayload {
     trialEndsAt: o.trialEndsAt,
     pausesAt: o.pausesAt,
     access: o.access,
-    usage: { metered: o.usage.metered, phase: o.usage.phase, used: o.usage.used, quota: o.usage.quota, resetAt: o.usage.resetAt },
+    usage: { metered: o.usage.metered, phase: o.usage.phase, used: o.usage.used, quota: o.usage.quota, monthsOver: o.usage.monthsOver, resetAt: o.usage.resetAt },
     loyalty: { access: o.loyalty.access },
     canManage: false,
   };
@@ -227,23 +226,23 @@ describe("usage of the month", () => {
     expect(usageText(overview({ usage: { used: 40, planLeft: 10 } as BillingOverviewPayload["usage"] })).tone).toBe("warning");
   });
 
-  it("explains pack credits, grace and the stop", () => {
+  it("explains pack credits and what a used-up quota means in the first, second and third month in a row", () => {
     const pack = usageText(overview({ usage: { phase: "pack", used: 50, planLeft: 0, packCredits: 38 } as BillingOverviewPayload["usage"] }));
     expect(pack.detail).toContain("Paket-Guthaben ab (38 übrig)");
 
-    const grace = usageText(
-      overview({ usage: { phase: "grace", used: 50, planLeft: 0, graceUsed: 4, graceLeft: 6 } as BillingOverviewPayload["usage"] }),
-    );
-    expect(grace.detail).toContain("Die nächsten 6 Online-Reservierungen sind kostenlos (Kulanz, 4 von 10 genutzt)");
-    expect(grace.detail).toContain("Telefonnummer statt des Buchungsformulars");
-    expect(grace.tone).toBe("warning");
-
-    const stopped = usageText(
-      overview({ usage: { phase: "stopped", used: 50, planLeft: 0, graceUsed: 10, graceLeft: 0 } as BillingOverviewPayload["usage"] }),
-    );
-    expect(stopped.detail).toContain("Bis zum 01.11.2026 sehen Gäste statt des Buchungsformulars Ihre Telefonnummer");
-    expect(stopped.detail).toContain("Ihr Team kann weiter Reservierungen eintragen");
-    expect(stopped.tone).toBe("critical");
+    const usage = (values: Partial<BillingOverviewPayload["usage"]>) =>
+      usageText(overview({ usage: { planLeft: 0, ...values } as BillingOverviewPayload["usage"] }));
+    const first = usage({ phase: "over", used: 63 });
+    expect(first).toMatchObject({ headline: "63 von 50 Online-Reservierungen im Oktober", tone: "warning" });
+    expect(first.detail).toContain("Ihre Gäste können trotzdem weiter online reservieren");
+    expect(first.detail).not.toContain("schließt");
+    expect(usage({ phase: "over", used: 63, monthsOver: 1 }).detail).toContain("im November schließt die Online-Reservierung am Limit");
+    expect(usage({ phase: "over", used: 63, monthsOver: 1, period: "2026-12-01" }).detail).toContain("im Januar schließt");
+    expect(usage({ phase: "grace", used: 54, monthsOver: 2, graceLeft: 6 }).detail).toContain("Noch 6 Online-Reservierungen, dann");
+    expect(usage({ phase: "stopped", used: 60, monthsOver: 2, graceLeft: 0 })).toMatchObject({
+      detail: expect.stringContaining("Die Online-Reservierung ist bis zum 01.11.2026 geschlossen"),
+      tone: "critical",
+    });
   });
 
   it("shows the plain count where nothing is metered", () => {
@@ -252,7 +251,7 @@ describe("usage of the month", () => {
       detail: "In der Testphase gibt es kein Limit.",
     });
     const max = overview({
-      plan: { id: "kette", name: "Max", priceCents: 5800, reservationQuota: null, graceReservations: 0, restaurantLimit: 3 },
+      plan: { id: "kette", name: "Max", priceCents: 5800, reservationQuota: null, restaurantLimit: 3 },
       usage: { metered: false, phase: "unmetered", quota: null, countedThisMonth: 58 } as BillingOverviewPayload["usage"],
     });
     expect(usageText(max)).toMatchObject({
@@ -297,22 +296,17 @@ describe("the notice in the admin shell", () => {
     expect(billingNotice(trial("2026-10-08T21:59:59.999Z"), { now: NOW })?.text).toContain("endet heute");
   });
 
-  it("warns at 80 %, at 100 %, in grace and when booking has stopped", () => {
+  it("warns at 80 %, at 100 %, above the limit and when booking has closed", () => {
     expect(kind(overview({ usage: { used: 39, planLeft: 11 } as BillingOverviewPayload["usage"] }))).toBeNull();
     expect(kind(overview({ usage: { used: 40, planLeft: 10 } as BillingOverviewPayload["usage"] }))).toBe("quota_80");
     expect(kind(overview({ usage: { phase: "pack", used: 50, planLeft: 0, packCredits: 38 } as BillingOverviewPayload["usage"] }))).toBe("quota_100");
-    const grace = billingNotice(
-      overview({ usage: { phase: "grace", used: 50, planLeft: 0, graceUsed: 4, graceLeft: 6 } as BillingOverviewPayload["usage"] }),
-      { now: NOW },
-    );
-    expect(grace).toMatchObject({ kind: "quota_grace", tone: "warning" });
-    expect(grace?.text).toContain("Noch 6 Online-Reservierungen aus Kulanz");
-    const stopped = billingNotice(
-      overview({ usage: { phase: "stopped", used: 50, planLeft: 0, graceUsed: 10, graceLeft: 0 } as BillingOverviewPayload["usage"] }),
-      { now: NOW },
-    );
-    expect(stopped).toMatchObject({ kind: "quota_stopped", tone: "critical" });
-    expect(stopped?.text).toContain("bis 01.11.2026 geschlossen");
+    const over = overview({ usage: { phase: "over", used: 63, planLeft: 0 } as BillingOverviewPayload["usage"] });
+    expect(billingNotice(over, { now: NOW })).toMatchObject({ kind: "quota_over", tone: "warning", upgradeTo: "pro" });
+    // Accounting reads the page and cannot change the plan.
+    expect(kind({ ...over, canManage: false })).toBeNull();
+    const stopped = overview({ usage: { phase: "stopped", used: 60, planLeft: 0, monthsOver: 2, graceLeft: 0 } as BillingOverviewPayload["usage"] });
+    expect(billingNotice(stopped, { now: NOW })).toMatchObject({ kind: "quota_stopped", tone: "critical", upgradeTo: "pro" });
+    expect(billingNotice({ ...stopped, canManage: false }, { now: NOW })?.upgradeTo).toBeUndefined();
   });
 
   it("shows one line only, the most urgent case first", () => {
@@ -359,7 +353,7 @@ describe("the notice in the admin shell", () => {
 
     // Nothing about quota, trial or payment below that.
     expect(kind(summary(overview({ status: "past_due", pausesAt: "2026-10-17T08:00:00.000Z" })))).toBeNull();
-    expect(kind(summary(overview({ usage: { phase: "grace", used: 50 } as BillingOverviewPayload["usage"] })))).toBeNull();
+    expect(kind(summary(overview({ usage: { phase: "over", used: 63 } as BillingOverviewPayload["usage"] })))).toBeNull();
     expect(kind(summary(trial("2026-10-09T21:59:59.999Z")))).toBeNull();
   });
 });
