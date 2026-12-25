@@ -14,9 +14,9 @@ import { StatusLabel } from "@/components/ui/status-label";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { NumberInput } from "@/components/ui/number-input";
-import { TablePicker } from "@/components/admin/table-picker";
+import { TablePicker, useTableAvailability } from "@/components/admin/table-picker";
 import { EntryWarnings, useEntryWarnings } from "@/components/admin/entry-warnings";
-import type { OnlineLimits } from "@/lib/staff-entry-warnings";
+import { startLimitWarning, type OnlineLimits } from "@/lib/staff-entry-warnings";
 import { useAccess } from "@/components/access-provider";
 import { ApiError, api } from "@/lib/api";
 import { formatCents } from "@/lib/payments/guarantee";
@@ -486,6 +486,24 @@ export function ReservationDetail() {
   }, [reservationId, paymentId, paymentVersion]);
   const shownPayment = payment && payment.id === paymentId ? payment : null;
 
+  // A request is taken above the limit per start time, because somebody
+  // answers it: whoever does reads here that the time is full.
+  const answerable =
+    mode === "view" &&
+    reservation?.status === "pending" &&
+    reservation.waitingFor !== "payment" &&
+    !reservation.offeredUntil &&
+    reservation.date >= todayStr();
+  const arrivals = useTableAvailability({
+    active: answerable,
+    date: reservation?.date ?? "",
+    time: reservation?.time ?? "",
+    partySize: reservation?.partySize ?? 1,
+    excludeReservationId: reservation?.id,
+  });
+  const startIsFull =
+    answerable && !arrivals.loading ? startLimitWarning(arrivals.startLimit, reservation.partySize) : null;
+
   const canStatus = can("reservations.status");
   const canCancel = can("reservations.cancel");
   const canEdit = can("reservations.update");
@@ -888,6 +906,8 @@ export function ReservationDetail() {
                   ...(email ? [{ label: "E-Mail", value: email }] : []),
                 ]}
               />
+
+              {startIsFull && <p className="text-sm text-[var(--color-status-pending)]">{startIsFull}</p>}
 
               {reservation.source !== "walkin" && reservation.date >= today && (
                 <GuestMailFailure

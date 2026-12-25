@@ -11,6 +11,7 @@ import { hasNulByte } from "@/lib/api-errors";
 import { rateLimitDb } from "@/lib/api-rate-limit";
 import {
   BookingConflictError,
+  adjacentDates,
   bookingLock,
   closedDayParams,
   resolveBookableSlot,
@@ -74,7 +75,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const now = new Date();
   const gate = await loadBookingGate(restaurant, now);
   const day = hoursOfDay(await loadOpening(restaurant, date), date);
-  // Day and time as for every booking; whether there is room the restaurant decides.
+  // Day and time as for every booking; whether there is room the restaurant
+  // decides, also past its limit per start time (the drawer says so).
   const slot = resolveBookableSlot(
     { ...restaurant, maxPartySize: partySize },
     day.shifts,
@@ -94,7 +96,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   let result;
   try {
     result = await db.transaction(async (tx) => {
-      await tx.execute(bookingLock(restaurant.id, "group", date));
+      // The locks of every booking: the group takes its seats at this start time too.
+      for (const near of adjacentDates(date)) await tx.execute(bookingLock(restaurant.id, near));
       // Sent twice is asked once.
       const [repeat] = await tx
         .select({ id: reservations.id })
