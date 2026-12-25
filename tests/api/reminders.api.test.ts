@@ -198,4 +198,24 @@ describe("the evening before", () => {
     expect(await subjects(freshRequest.email)).toEqual([]);
     expect(await subjects(justBooked.email)).toEqual([]);
   });
+
+  it("two days before or on the morning of the visit, where the restaurant wants that", async () => {
+    const choose = (reminderSendAt: "two_days" | "morning") =>
+      db.update(schema.restaurants).set({ reminderSendAt }).where(eq(schema.restaurants.id, home.restaurant.id));
+    await choose("two_days");
+    expect(await reminders.runReminderJobs(NOW)).toMatchObject({ reminders: 1, mail: { sent: 1 } });
+    expect(await subjects(otherDay.email)).toEqual(["Erinnerung: Reservierung übermorgen – Gasthaus Probe"]);
+
+    await choose("morning");
+    const day = addDaysStr(TOMORROW, 2);
+    const dinner = await reservation({ name: "abends", time: "19:00", date: day });
+    const breakfast = await reservation({ name: "fruehstueck", time: "09:30", date: day });
+    const at = (date: string, time: string) => reminders.runReminderJobs(zonedDateTime(date, time));
+    await at(addDaysStr(day, -1), "20:00");
+    expect(await subjects(dinner.email)).toEqual([]);
+    // At nine it would be too late for breakfast.
+    expect(await subjects(breakfast.email)).toEqual(["Erinnerung: Reservierung morgen – Gasthaus Probe"]);
+    await at(day, "09:00");
+    expect(await subjects(dinner.email)).toEqual(["Erinnerung: Reservierung heute – Gasthaus Probe"]);
+  });
 });

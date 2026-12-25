@@ -135,7 +135,7 @@ Unter **Einstellungen → Tische & Raumplan** legen Sie Bereiche (z. B. *Innen*,
 
 ## 5. Impressum
 
-Gäste müssen sehen können, wer die Buchungsseite anbietet. Unter **Buchungsseite → Inhalte & Texte** tragen Sie entweder im Feld *Impressum-URL* den Link zu Ihrem eigenen Impressum ein oder füllen die Angaben unter *Impressum von Platzeo* aus. Aus diesen Angaben erstellt platzeo Ihr Impressum unter \`ihr-slug.platzeo.de/impressum\` und verlinkt es auf der Buchungsseite. Für die Angaben sind Sie als Betreiber verantwortlich.
+Gäste müssen sehen können, wer die Buchungsseite anbietet. Unter **Buchungsseite → Inhalte & Texte** tragen Sie entweder im Feld *Impressum-URL* den Link zu Ihrem eigenen Impressum ein oder wählen unter *Impressum von Platzeo* Ihre Rechtsform. Danach fragt platzeo nur, was dafür nötig ist; Adresse, Telefon und E-Mail aus Ihrem Profil stehen schon da. Umgekehrt ergänzt das Impressum, was im Profil noch leer ist. Aus diesen Angaben erstellt platzeo Ihr Impressum unter \`ihr-slug.platzeo.de/impressum\` und verlinkt es auf der Buchungsseite. Für die Angaben sind Sie als Betreiber verantwortlich.
 
 ## 6. Buchungsseite einschalten
 
@@ -182,9 +182,10 @@ Diese Felder unter **Einstellungen → Buchungseinstellungen** steuern, wann und
 - **Spätestens buchbar (Std. vorher)** – Mindestabstand zwischen Buchung und Termin, Standard 2 Stunden
 - **Im Voraus buchbar (Tage)** – so weit im Voraus ist buchbar, Standard 60 Tage
 - **Für heute buchbar bis (Uhrzeit)** – ab dieser Uhrzeit nimmt die Buchungsseite für denselben Tag nichts mehr an
-- **Online ab … Personen** – kleinere Gruppen rufen an, das Feld steht unter *Mehr*
-
+- **Online ab … Personen** – kleinere Gruppen rufen an
 - **Änderbar bis (Std. vorher)** – so lange ändert ein Gast seine Reservierung selbst, Standard 2 Stunden
+
+Die letzten drei stehen unter *Mehr*.
 
 Ihr Team kann über jede dieser Grenzen hinweg Reservierungen eintragen.
 
@@ -368,7 +369,7 @@ Jeder verbundene Assistent steht unter **Einstellungen → Anwendungen**. Mit *T
 
 Jede Reservierung hat einen dieser Status:
 
-1. **Anfrage** – Der Gast hat reserviert, die Reservierung ist aber noch nicht bestätigt: im Anfragemodus, bis das Restaurant entscheidet, oder bei eingeschalteter Bestätigung der E-Mail-Adresse, bis der Gast seine Adresse bestätigt hat.
+1. **Anfrage** – Der Gast hat reserviert, die Reservierung ist aber noch nicht bestätigt: bei Reservierungen auf Anfrage, bis das Restaurant entscheidet, oder bei eingeschalteter Bestätigung der E-Mail-Adresse, bis der Gast seine Adresse bestätigt hat.
 2. **Bestätigt** – Der Platz ist reserviert.
 3. **Am Tisch** – Der Gast sitzt.
 4. **Abgeschlossen** – Der Besuch ist beendet, der Tisch wieder frei.
@@ -381,20 +382,20 @@ Einen Schritt, der versehentlich gesetzt wurde, nehmen Sie in den Details der Re
 
 ## Sofort bestätigen oder auf Anfrage
 
-Unter **Einstellungen → Buchungseinstellungen** wählen Sie den *Bestätigungsmodus*:
+Unter **Einstellungen → Buchungseinstellungen** wählen Sie bei *Bestätigung*:
 
 - **Sofort bestätigen** – Die Reservierung ist sofort bestätigt.
-- **Anfragemodus (manuelle Freigabe)** – Jede Buchung geht als *Anfrage* ein und wartet auf Ihre Entscheidung: *Bestätigen* oder *Ablehnen*. Hat die Anfrage noch keinen Tisch, fragt platzeo beim Bestätigen nach: *Tisch wählen* oder *Ohne Tisch bestätigen*. Ohne Tisch wird für den Gast kein Platz freigehalten.
+- **Auf Anfrage** – Jede Buchung geht als *Anfrage* ein und wartet auf Ihre Entscheidung: *Bestätigen* oder *Ablehnen*. Hat die Anfrage noch keinen Tisch, fragt platzeo beim Bestätigen nach: *Tisch wählen* oder *Ohne Tisch bestätigen*. Ohne Tisch wird für den Gast kein Platz freigehalten.
 
-Mit *Große Gruppen nur auf Anfrage* gilt der Anfragemodus nur oberhalb einer Personenzahl, die Sie festlegen, z. B. für Gruppen ab 7 Personen.
+Mit *Große Gruppen nur auf Anfrage* gilt das nur oberhalb einer Personenzahl, die Sie festlegen, z. B. für Gruppen ab 7 Personen.
 
-Gruppen über der *Max. Personenanzahl (Online)* können mit einer Nachricht anfragen, höchstens so viele Personen, wie Sie Plätze haben. Die Anfrage kommt ohne Tisch. Wenn Sie das nicht möchten, schalten Sie *Anfragen größerer Gruppen* unter **Einstellungen → Buchungseinstellungen** aus.
+Gruppen über der Zahl unter *Online bis … Personen* können mit einer Nachricht anfragen, höchstens so viele Personen, wie Sie Plätze haben. Die Anfrage kommt ohne Tisch. Wenn Sie das nicht möchten, schalten Sie *Anfragen größerer Gruppen* unter **Einstellungen → Buchungseinstellungen** aus.
 
 ## Wenn der Gast ändern möchte
 
-Über den Link in seiner Bestätigung ändert der Gast Tag, Uhrzeit und Personenzahl selbst, bis so viele Stunden vor dem Besuch, wie im Feld *Änderbar bis (Std. vorher)* stehen. Standard sind 2 Stunden. Es gelten dieselben Regeln wie auf der Buchungsseite.
+Über den Link in seiner Bestätigung ändert der Gast Tag, Uhrzeit und Personenzahl selbst. Hat er die E-Mail nicht mehr, bekommt er die Links über *Reservierung ändern oder absagen* auf Ihrer Buchungsseite noch einmal. Ändern kann er, bis so viele Stunden vor dem Besuch, wie im Feld *Änderbar bis (Std. vorher)* stehen. Standard sind 2 Stunden. Es gelten dieselben Regeln wie auf der Buchungsseite.
 
-Ist ein Tisch frei, ist die Änderung sofort eingetragen. Der Gast bekommt eine neue Bestätigung und Sie eine E-Mail. Ist keiner frei oder bestätigen Sie Reservierungen selbst, kann der Gast Sie fragen. In der Liste steht dann *Möchte ändern*, und in den Details wählen Sie *Annehmen* oder *Ablehnen*. Bis dahin behält der Gast seine Reservierung mit ihrem Tisch. Bei Gruppen über der *Max. Personenanzahl (Online)* geht jeder neue Termin diesen Weg.
+Ist ein Tisch frei, ist die Änderung sofort eingetragen. Der Gast bekommt eine neue Bestätigung und Sie eine E-Mail. Ist keiner frei oder bestätigen Sie Reservierungen selbst, kann der Gast Sie fragen. In der Liste steht dann *Möchte ändern*, und in den Details wählen Sie *Annehmen* oder *Ablehnen*. Bis dahin behält der Gast seine Reservierung mit ihrem Tisch. Bei Gruppen über der Zahl unter *Online bis … Personen* geht jeder neue Termin diesen Weg.
 
 ## Warteliste
 
@@ -412,17 +413,17 @@ Ein Eintrag auf der Warteliste zählt nicht zum Kontingent Ihres Tarifs. Ein ang
 
 ## Benachrichtigungen
 
-Gäste erhalten automatisch E-Mails: die Bestätigung (im Anfragemodus zuerst den Eingang der Anfrage), eine Nachricht bei Ablehnung oder Stornierung, eine Nachricht, wenn sich Datum oder Uhrzeit ändert, und etwa 24 Stunden vor dem Besuch eine Erinnerung. Sie können sie um [eigene Texte](/dokumentation/eigene-texte) ergänzen. Die Nachricht über ein neues Datum oder eine neue Uhrzeit können Sie beim Speichern abwählen. Zu einem Walk-in verschickt platzeo keine E-Mails.
+Gäste erhalten automatisch E-Mails: die Bestätigung (auf Anfrage zuerst den Eingang der Anfrage), eine Nachricht bei Ablehnung oder Stornierung, eine Nachricht, wenn sich Datum oder Uhrzeit ändert, und vor dem Besuch eine Erinnerung. Sie können sie um [eigene Texte](/dokumentation/eigene-texte) ergänzen. Die Nachricht über ein neues Datum oder eine neue Uhrzeit können Sie beim Speichern abwählen. Zu einem Walk-in verschickt platzeo keine E-Mails.
 
 Kommt eine E-Mail beim Gast nicht an, zum Beispiel wegen eines Tippfehlers in der Adresse, steht das in den Details der Reservierung. Korrigieren Sie die Adresse im Gästeprofil und klicken Sie auf *Erneut senden*. Ist der Mailserver des Gastes nur kurz nicht erreichbar, versucht platzeo es von selbst weiter.
 
 Die E-Mails zu einer Buchung sind in der Sprache geschrieben, in der der Gast gebucht hat, Deutsch oder Englisch. Das gilt für Reservierungen, Anmeldungen zu Veranstaltungen und Buchungen von Aktivitäten. Trägt Ihr Team die Buchung ein, gilt die Sprache Ihrer Buchungsseite.
 
-Die Erinnerung geht nur an bestätigte Reservierungen. Wer weniger als 36 Stunden vor dem Besuch bucht, bekommt keine: Die Bestätigung ist dann noch frisch.
+Die Erinnerung geht nur an bestätigte Reservierungen. Wann sie kommt, wählen Sie unter **Einstellungen → Nachrichten an Gäste**: einen Tag vorher, zwei Tage vorher oder am Morgen des Besuchs um 9 Uhr. An Besuche vor 11 Uhr erinnert platzeo immer mindestens am Tag davor. Wer erst kurz vor der Erinnerung bucht, bekommt keine: Die Bestätigung ist dann noch frisch.
 
 Ist eine Anfrage am Vortag des Besuchs noch offen, erinnert platzeo Sie per E-Mail noch einmal daran. Der Gast erfährt zur selben Zeit, dass seine Anfrage noch nicht bestätigt ist, und bekommt Ihre Telefonnummer. platzeo bestätigt oder storniert eine Anfrage nie von selbst.
 
-Verlangt Ihre Buchungsseite, dass Gäste ihre E-Mail-Adresse bestätigen, und der Gast tut das nicht rechtzeitig, verfällt die Reservierung. Der Gast erhält darüber eine E-Mail mit dem Weg zu einer neuen Buchung.
+Verlangt Ihre Buchungsseite, dass Gäste ihre E-Mail-Adresse bestätigen (*E-Mail bestätigen lassen* unter **Einstellungen → Buchungseinstellungen**), und der Gast tut das nicht rechtzeitig, verfällt die Reservierung. Der Gast erhält darüber eine E-Mail mit dem Weg zu einer neuen Buchung.
 
 ## Im Admin
 
@@ -517,7 +518,7 @@ Jede Bestätigungsmail enthält einen persönlichen Link, über den der Gast sei
 
 ## Die Erinnerung
 
-Etwa 24 Stunden vor dem Besuch bekommt der Gast eine Erinnerung mit zwei Schaltflächen:
+Einen Tag vor dem Besuch, oder wann Sie es unter **Einstellungen → Nachrichten an Gäste** festlegen, bekommt der Gast eine Erinnerung mit zwei Schaltflächen:
 
 - **Wir kommen** – öffnet eine Seite, auf der er mit einem Tippen zusagt und angeben kann, dass weniger Gäste kommen. In der Liste steht dann *Hat zugesagt*.
 - **Ändern oder absagen** – führt zu seiner Reservierung.
@@ -688,14 +689,17 @@ Die Primärfarbe färbt Schaltflächen, Akzente und Links. Wählen Sie einen Hex
 
 Beide Bilder laden Sie hier hoch. Empfohlen sind 200 × 200 px für das Logo und 1200 × 600 px für das Titelbild. Ein hochgeladenes Bild ist sofort online, auch ohne *Speichern*.
 
-## Farbmodus, Schrift und Form
+## Schriftart
+
+Fünf Schriften stehen zur Auswahl. platzeo liefert sie selbst aus, Ihre Gäste werden dafür mit keinem anderen Anbieter verbunden.
+
+## Unter „Mehr“: Farbmodus und Form
 
 - **Farbmodus** – *Hell*, *Dunkel* oder *Automatisch* nach der Systemeinstellung des Gastes.
-- **Schriftart** – fünf Schriften zur Auswahl. platzeo liefert sie selbst aus, Ihre Gäste werden dafür mit keinem anderen Anbieter verbunden.
 - **Eckenradius** – 0 bis 24 px.
 - **Schaltflächen** – *Ausgefüllt*, *Umrandet* oder *Sanft*.
 
-## Kopfbereich
+## Unter „Mehr“: Kopfbereich
 
 Der Kopfbereich ist der obere Teil Ihrer Seite mit Logo, Titel und Willkommenstext. Vier Stile stehen zur Auswahl:
 
@@ -706,7 +710,7 @@ Der Kopfbereich ist der obere Teil Ihrer Seite mit Logo, Titel und Willkommenste
 
 ## Eigenes CSS
 
-Für Fortgeschrittene gibt es am Ende des Bereichs das Feld *Eigenes CSS*. Der Code gilt für die Buchungsseite, das eingebettete Formular, die Seiten, auf denen Gäste ihre Reservierung ansehen oder ihre E-Mail-Adresse bestätigen, und die Seiten des Treueprogramms. Erlaubt sind CSS-Deklarationen und verschachtelte Regeln; \`@import\` und Adressen anderer Server in \`url(…)\` lehnt platzeo beim Speichern ab.`,
+Für Fortgeschrittene gibt es unter *Mehr* das Feld *Eigenes CSS*. Der Code gilt für die Buchungsseite, das eingebettete Formular, die Seiten, auf denen Gäste ihre Reservierung ansehen oder ihre E-Mail-Adresse bestätigen, und die Seiten des Treueprogramms. Erlaubt sind CSS-Deklarationen und verschachtelte Regeln; \`@import\` und Adressen anderer Server in \`url(…)\` lehnt platzeo beim Speichern ab.`,
       },
       {
         slug: "texte-anpassen",
@@ -717,16 +721,15 @@ Für Fortgeschrittene gibt es am Ende des Bereichs das Feld *Eigenes CSS*. Der C
 
 Die Texte der Buchungsseite ändern Sie unter **Buchungsseite → Inhalte & Texte**:
 
-- **Seitentitel** – Überschrift im Kopf der Seite und Titel im Browser-Tab. Leer steht dort der Name des Restaurants. Haben Sie unter *Soziale Medien & SEO* einen *Titel beim Teilen* eingetragen, steht dieser im Browser-Tab.
+- **Seitentitel** – Überschrift im Kopf der Seite und Titel im Browser-Tab. Leer steht dort der Name des Restaurants. Haben Sie unter *Soziale Medien & Suche* einen *Titel beim Teilen* eingetragen, steht dieser im Browser-Tab.
 - **Willkommenstext** – unter dem Titel im Kopf der Seite
-- **Formular-Überschrift** – über dem Buchungsformular
-- **Schritt-Bezeichnungen** – die Namen der beiden Schritte, z. B. *Datum & Uhrzeit* und *Ihre Daten*
 - **Bestätigungsnachricht** – nach einer bestätigten Buchung
 - **Anfrage-Nachricht** – nach einer Buchung, die auf Ihre Freigabe wartet
-- **Footer-Text** – unter dem Formular
 - **Impressum-URL** und **Datenschutz-URL** – Links im Footer der Buchungsseite und des eingebetteten Formulars
 
-Wie die Seite beim Teilen erscheint (Titel, Beschreibung, Vorschaubild), stellen Sie unter **Buchungsseite → Widgets** im Abschnitt *Soziale Medien & SEO* ein.
+Unter *Mehr* stehen die *Formular-Überschrift* über dem Buchungsformular, die *Schritt-Bezeichnungen* für die beiden Schritte und der *Footer-Text* unter dem Formular.
+
+Wie die Seite beim Teilen erscheint (Titel, Beschreibung, Vorschaubild), stellen Sie unter **Buchungsseite → Widgets** unter *Soziale Medien & Suche* ein.
 
 ## Sprache
 
@@ -745,7 +748,7 @@ Unter **Buchungsseite → Formularfelder** legen Sie fest, welche Felder das Buc
 
 ## Standard-Felder
 
-- **Telefonnummer anzeigen**
+- **Telefonnummer** – *Nicht fragen*, *Freiwillig* oder *Pflichtfeld*. Neue Restaurants beginnen mit *Pflichtfeld*. Es gilt für Reservierungen, die Warteliste und Anfragen von Gruppen, auch über die API.
 - **Notizen anzeigen** – Freitextfeld für Anmerkungen
 - **Anlass anzeigen** – Auswahl mit Ihren eigenen *Anlass-Optionen*, z. B. Geburtstag oder Geschäftsessen
 
@@ -935,7 +938,7 @@ Jede Gutschrift, Einlösung und Korrektur wird gespeichert. Die Summen je Zeitra
           "Android-App installieren und Geräte per QR-Code anmelden.",
         body: `# Team-App installieren
 
-Die Team-App gibt es für Android, für Handys und Tablets. Eine Version für iOS gibt es nicht. Die App ist für den Service gebaut: große Schaltflächen, schnelle Bedienung mit dem Finger.
+Die Team-App gibt es für Android, für Handys und Tablets. Auf einem iPad nutzen Sie platzeo im Browser. Die App ist für den Service gebaut: große Schaltflächen, schnelle Bedienung mit dem Finger.
 
 ## Installation
 
@@ -1015,7 +1018,7 @@ Der Scanner liest den QR-Code einer Treuekarte und zeigt die Karte zum Stempeln 
 
 Ihre gehostete Buchungsseite liegt unter \`https://ihr-slug.platzeo.de\`. Für das Einbinden in Ihre eigene Website gibt es eine Variante zum Einbetten: \`https://ihr-slug.platzeo.de/embed\`.
 
-> Ersetzen Sie \`ihr-slug\` überall durch den Slug Ihres Restaurants. Den fertigen Code mit Ihrem Slug finden Sie im Admin unter **Buchungsseite → Widgets** im Abschnitt *Widgets & Integration*.
+> Ersetzen Sie \`ihr-slug\` überall durch den Slug Ihres Restaurants. Der Code unter **Buchungsseite → Widgets** ist die kürzere Variante mit dem [JavaScript-Widget](/dokumentation/js-widget).
 
 ## Snippet
 
@@ -1251,7 +1254,7 @@ Wenn Sie den iFrame selbst schreiben möchten, ergänzen Sie \`data-platzeo-embe
 
 Wix zeigt fremde Formulare in einem Rahmen mit fester Höhe. Deshalb binden Sie hier die Adresse des Formulars ein und nicht den Code.
 
-1. Öffnen Sie in platzeo **Buchungsseite → Widgets** und kopieren Sie den Direkten Buchungslink, zum Beispiel https://ihr-slug.platzeo.de.
+1. Öffnen Sie in platzeo **Buchungsseite → Widgets** und kopieren Sie den *Link zur Buchungsseite*, zum Beispiel https://ihr-slug.platzeo.de.
 2. Öffnen Sie Ihre Website im Wix Editor und klicken Sie auf *Elemente hinzufügen*, dann *Code einbetten* und *Website einbetten*. Im Editor *Harmony* finden Sie es unter *Hinzufügen*, *Weitere Optionen*, *Einbetten*.
 3. Tragen Sie als Adresse Ihren Buchungslink mit dem Zusatz *embed* ein: https://ihr-slug.platzeo.de/embed
 4. Ziehen Sie den Rahmen auf etwa 1200 Pixel Höhe und mindestens 340 Pixel Breite. Stellen Sie in der mobilen Ansicht 1400 Pixel Höhe ein.
@@ -1273,9 +1276,9 @@ Ein Button *Tisch reservieren*, der auf Ihren Direkten Buchungslink führt, funk
 
 Squarespace führt fremden Code ab dem Tarif *Core* aus. Im Tarif *Basic* nehmen Sie den Button, siehe unten.
 
-1. Öffnen Sie in platzeo **Buchungsseite → Widgets** und klicken Sie unter *JavaScript Widget* auf *Code kopieren*.
+1. Öffnen Sie in platzeo **Buchungsseite → Widgets** und klicken Sie unter *Formular auf Ihrer Website* auf *Code kopieren*.
 
-![Der Code unter „JavaScript Widget“ in platzeo](/photos/help-widget-code.webp)
+![Der Code unter „Formular auf Ihrer Website“ in platzeo](/photos/help-widget-code.webp)
 2. Bearbeiten Sie in Squarespace die Seite und klicken Sie auf *Block hinzufügen*, dann *Code*.
 3. Wählen Sie im Block die Art *HTML*, löschen Sie den Beispieltext und fügen Sie den Code ein.
 4. Speichern Sie die Seite.
@@ -1298,9 +1301,9 @@ Mit dem *Jimdo Creator* zeigen Sie das Formular direkt auf der Seite. Der neuere
 
 ## Jimdo Creator
 
-1. Öffnen Sie in platzeo **Buchungsseite → Widgets** und klicken Sie unter *JavaScript Widget* auf *Code kopieren*.
+1. Öffnen Sie in platzeo **Buchungsseite → Widgets** und klicken Sie unter *Formular auf Ihrer Website* auf *Code kopieren*.
 
-![Der Code unter „JavaScript Widget“ in platzeo](/photos/help-widget-code.webp)
+![Der Code unter „Formular auf Ihrer Website“ in platzeo](/photos/help-widget-code.webp)
 2. Klicken Sie in Jimdo an der gewünschten Stelle auf *Inhalt hinzufügen*, dann *Weitere Inhalte & Add-ons* und *Widget/HTML*.
 3. Fügen Sie den Code ein und speichern Sie.
 
@@ -1320,9 +1323,9 @@ Ein Button *Tisch reservieren*, der auf Ihren Direkten Buchungslink führt, funk
 
 Eigenen Code erlaubt Webflow mit einem bezahlten Site-Plan oder Workspace. Mit dem kostenlosen Plan nehmen Sie den Button, siehe unten.
 
-1. Öffnen Sie in platzeo **Buchungsseite → Widgets** und klicken Sie unter *JavaScript Widget* auf *Code kopieren*.
+1. Öffnen Sie in platzeo **Buchungsseite → Widgets** und klicken Sie unter *Formular auf Ihrer Website* auf *Code kopieren*.
 
-![Der Code unter „JavaScript Widget“ in platzeo](/photos/help-widget-code.webp)
+![Der Code unter „Formular auf Ihrer Website“ in platzeo](/photos/help-widget-code.webp)
 2. Ziehen Sie im Webflow Designer aus *Add elements* das Element *Code Embed* an die gewünschte Stelle.
 3. Fügen Sie den Code ein und klicken Sie auf *Save & Close*. Das Element braucht mindestens 340 Pixel Breite.
 4. Veröffentlichen Sie die Website mit *Publish*.
@@ -1341,9 +1344,9 @@ Ein Button *Tisch reservieren*, der auf Ihren Direkten Buchungslink führt, funk
         summary: "Das Reservierungsformular in einem Shopify-Shop.",
         body: `# Reservierungsformular in Shopify
 
-1. Öffnen Sie in platzeo **Buchungsseite → Widgets** und klicken Sie unter *JavaScript Widget* auf *Code kopieren*.
+1. Öffnen Sie in platzeo **Buchungsseite → Widgets** und klicken Sie unter *Formular auf Ihrer Website* auf *Code kopieren*.
 
-![Der Code unter „JavaScript Widget“ in platzeo](/photos/help-widget-code.webp)
+![Der Code unter „Formular auf Ihrer Website“ in platzeo](/photos/help-widget-code.webp)
 2. Legen Sie in Shopify unter *Onlineshop*, *Seiten* eine Seite *Reservieren* an.
 3. Öffnen Sie *Onlineshop*, *Themes*, *Anpassen*. Wählen Sie oben im Menü *Seiten* und dann *Vorlage erstellen*, damit das Formular nur auf dieser Seite steht.
 4. Klicken Sie im Bereich *Vorlage* auf *Abschnitt hinzufügen* und wählen Sie *Benutzerdefiniertes Liquid*.
@@ -1366,9 +1369,9 @@ Ein Button *Tisch reservieren*, der auf Ihren Direkten Buchungslink führt, funk
 
 Das Modul für eigenen Code gibt es nicht in jedem Tarif. Fehlt es bei Ihnen, nehmen Sie den Button, siehe unten.
 
-1. Öffnen Sie in platzeo **Buchungsseite → Widgets** und klicken Sie unter *JavaScript Widget* auf *Code kopieren*.
+1. Öffnen Sie in platzeo **Buchungsseite → Widgets** und klicken Sie unter *Formular auf Ihrer Website* auf *Code kopieren*.
 
-![Der Code unter „JavaScript Widget“ in platzeo](/photos/help-widget-code.webp)
+![Der Code unter „Formular auf Ihrer Website“ in platzeo](/photos/help-widget-code.webp)
 2. Öffnen Sie in IONOS die Seite im Editor und ziehen Sie unter *Inhalte* das Modul *HTML* an die gewünschte Stelle.
 3. Klicken Sie auf den Platzhalter und fügen Sie den Code in das Feld *Code* ein.
 4. Wählen Sie *Keine Einwilligung erforderlich*. Das Formular setzt keine Cookies. Mit der anderen Einstellung sehen Gäste es erst, wenn sie zugestimmt haben.
