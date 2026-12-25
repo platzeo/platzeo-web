@@ -14,9 +14,7 @@ import {
   Gift,
   BarChart3,
   Settings,
-  ChevronRight,
   Building2,
-  UtensilsCrossed,
   LogOut,
   X,
   Smartphone,
@@ -163,7 +161,7 @@ export function Sidebar() {
         aria-modal={asDialog ? true : undefined}
         aria-label={asDialog ? "Menü" : undefined}
         className={cn(
-          "w-60 flex flex-col bg-[var(--color-inverse-surface)] select-none",
+          "w-60 flex flex-col bg-[var(--color-inverse-surface)] select-none [--focus-ring:white]",
           // Mobile: fixed overlay (full viewport height)
           "fixed inset-y-0 left-0 z-50 transition-[translate] duration-200 ease-out",
           // Desktop: fill parent flex container (respects impersonation bar)
@@ -190,20 +188,16 @@ export function Sidebar() {
         {/* Logo / Restaurant name */}
         <div className="px-5 py-6 border-b border-white/5">
           <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-md gradient-primary flex items-center justify-center flex-shrink-0 overflow-hidden">
-              {sidebarLogo ? (
-                // An upload, brought to size by the server when it was stored.
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={sidebarLogo} alt={restaurant?.name ?? ""} className="w-full h-full object-cover" />
-              ) : (
-                <UtensilsCrossed className="w-4 h-4 text-white" />
-              )}
-            </div>
+            {sidebarLogo && (
+              // An upload, brought to size by the server when it was stored.
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={sidebarLogo} alt="" className="h-8 w-auto max-w-16 object-contain flex-shrink-0" />
+            )}
             <div>
               <p className="font-display text-sm font-semibold text-[var(--color-inverse-on-surface)] leading-tight">
                 {restaurant?.name || overview.restaurant?.name || "Restaurant"}
               </p>
-              <p className="text-[10px] text-[var(--color-inverse-on-surface-muted)] leading-tight mt-0.5">
+              <p className="text-xs text-[var(--color-inverse-on-surface-muted)] leading-tight mt-0.5">
                 {restaurant?.city || ""}
               </p>
             </div>
@@ -226,15 +220,14 @@ export function Sidebar() {
                 href={href}
                 onClick={() => setSidebarOpen(false)}
                 className={cn(
-                  "flex items-center gap-3 px-3 py-2.5 pointer-coarse:min-h-11 rounded-md text-sm transition-all duration-150 group",
+                  "flex items-center gap-3 px-3 py-2.5 pointer-coarse:min-h-11 rounded-md text-sm transition-colors duration-150 group",
                   active
                     ? "bg-white/10 text-[var(--color-inverse-on-surface)]"
                     : "text-[var(--color-inverse-on-surface-muted)] hover:bg-white/5 hover:text-[var(--color-inverse-on-surface)]"
                 )}
               >
-                <Icon className={cn("w-4 h-4 flex-shrink-0 transition-colors", active ? "text-[var(--color-primary-container)]" : "opacity-60 group-hover:opacity-100")} />
+                <Icon className={cn("w-4 h-4 flex-shrink-0 transition-colors", !active && "opacity-60 group-hover:opacity-100")} />
                 <span className="flex-1">{label}</span>
-                {active && <ChevronRight className="w-3 h-3 opacity-40" />}
               </Link>
             );
           })}
@@ -246,7 +239,7 @@ export function Sidebar() {
           <Link
             href={pathname.startsWith("/admin/support") ? "/admin/support" : `/admin/support?from=${encodeURIComponent(pathname)}`}
             onClick={() => setSidebarOpen(false)}
-            className="flex items-center gap-2.5 px-3 py-2 pointer-coarse:min-h-11 rounded-md text-xs text-[var(--color-inverse-on-surface-muted)] hover:bg-white/5 hover:text-[var(--color-inverse-on-surface)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+            className="flex items-center gap-2.5 px-3 py-2 pointer-coarse:min-h-11 rounded-md text-xs text-[var(--color-inverse-on-surface-muted)] hover:bg-white/5 hover:text-[var(--color-inverse-on-surface)] transition-colors"
           >
             <LifeBuoy className="w-3.5 h-3.5 opacity-60" />
             Support
@@ -260,7 +253,7 @@ export function Sidebar() {
             <Link
               href={platformWide ? "/platform/restaurants" : "/platform/overview"}
               onClick={() => setSidebarOpen(false)}
-              className="flex items-center gap-2.5 px-3 py-2 pointer-coarse:min-h-11 rounded-md text-xs text-[var(--color-inverse-on-surface-muted)] hover:bg-white/5 hover:text-[var(--color-inverse-on-surface)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+              className="flex items-center gap-2.5 px-3 py-2 pointer-coarse:min-h-11 rounded-md text-xs text-[var(--color-inverse-on-surface-muted)] hover:bg-white/5 hover:text-[var(--color-inverse-on-surface)] transition-colors"
             >
               <Building2 className="w-3.5 h-3.5 opacity-60" />
               {platformWide ? "Zur Plattform" : "Zur Organisation"}
@@ -294,7 +287,7 @@ export function Sidebar() {
             </div>
             <button
               onClick={() => signOut({ callbackUrl: "/login" })}
-              className="-mr-1.5 -mt-1 flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-md text-[var(--color-inverse-on-surface-muted)] hover:bg-white/5 hover:text-[var(--color-inverse-on-surface)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+              className="-mr-1.5 -mt-1 flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-md text-[var(--color-inverse-on-surface-muted)] hover:bg-white/5 hover:text-[var(--color-inverse-on-surface)] transition-colors cursor-pointer [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
               title="Abmelden"
               aria-label="Abmelden"
             >

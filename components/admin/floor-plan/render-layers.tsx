@@ -626,7 +626,7 @@ function TableToken({
           borderStyle: table.status === "maintenance" && !isSelected && !overtime ? "dashed" : "solid",
           boxShadow: isSelected
             ? "0 0 0 2px var(--color-primary)"
-            : "var(--shadow-ambient)",
+            : undefined,
         }}
       >
         {timer && text.ring && (
@@ -843,7 +843,7 @@ function ActivityToken({
           borderColor: isSelected ? "var(--color-primary)" : colors.border,
           boxShadow: isSelected
             ? "0 0 0 2px var(--color-primary)"
-            : "var(--shadow-ambient)",
+            : undefined,
         }}
       >
         <Gamepad2 style={{ width: iconSize, height: iconSize, color: colors.border }} />

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useAccess } from "@/components/access-provider";
 import { entryForPath, firstAdminPage, mayOpen } from "@/lib/permissions/navigation";
+import { buttonClass } from "@/components/ui/button";
 
 /**
  * Wraps the page area of the admin and platform shells. A page the signed-in
@@ -52,7 +53,7 @@ export function PageGate({
         </p>
         <Link
           href={home}
-          className="mt-8 inline-flex h-10 pointer-coarse:h-11 items-center rounded-md gradient-primary px-4 text-sm font-medium text-white"
+          className={buttonClass("primary", "md", "mt-8")}
         >
           {area === "admin" ? "Zu meinem Bereich" : "Zu den Einstellungen"}
         </Link>

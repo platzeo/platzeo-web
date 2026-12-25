@@ -47,10 +47,6 @@ function Settings() {
     (id): id is Tab => isSettingsTab(id) && mayOpenTab(id),
   );
   const [activeTab, setActiveTab] = useState<Tab>(firstTab ?? "account");
-  // Somebody who may only open "Mein Konto" has no restaurant profile here (V2M-A7).
-  const subtitle = SETTINGS_SECTIONS.filter(({ id }) => mayOpenTab(id)).every(({ id }) => id === "account")
-    ? "Ihr Konto"
-    : "Restaurantprofil & Buchungskonfiguration";
 
   // The pages below this one and the first-steps guide link to a tab with
   // ?tab=<id>. Followed on arrival and whenever such a link is used while the
@@ -103,7 +99,7 @@ function Settings() {
   if (loading) {
     return (
       <div className="flex-1 flex flex-col">
-        <AdminHeader title="Einstellungen" subtitle={subtitle} />
+        <AdminHeader title="Einstellungen" />
         <div className="flex-1 flex items-center justify-center">
           <Loader2 className="w-6 h-6 animate-spin text-[var(--color-outline)]" />
         </div>
@@ -114,7 +110,7 @@ function Settings() {
   if (error && !restaurant) {
     return (
       <div className="flex-1 flex flex-col">
-        <AdminHeader title="Einstellungen" subtitle={subtitle} />
+        <AdminHeader title="Einstellungen" />
         <div className="flex-1 flex items-center justify-center">
           <p className="text-sm text-[var(--color-error)]">{error}</p>
         </div>
@@ -127,7 +123,7 @@ function Settings() {
 
   return (
     <div className="flex-1 flex flex-col">
-      <AdminHeader title="Einstellungen" subtitle={subtitle} />
+      <AdminHeader title="Einstellungen" />
 
       <div className="flex flex-col md:flex-row flex-1 min-h-0">
         <SettingsNav active={activeTab} onSelect={selectTab} />

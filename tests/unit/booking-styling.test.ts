@@ -474,7 +474,7 @@ describe("buildScopedBookingCss", () => {
     expect(BASE_CSS.split("\n")[0]).toBe(FOCUS_RULE);
     expect(BASE_CSS).toContain(".s button.gradient-primary, .s a.gradient-primary { box-shadow: inset 0 0 0 1px var(--color-primary-edge, transparent); }");
     expect(BASE_CSS).toContain(".s .primary-edge { box-shadow: inset 0 0 0 1px var(--color-primary-edge, transparent); }");
-    expect(BASE_CSS).toContain("{ background-image: linear-gradient(var(--color-primary-hover), var(--color-primary-hover)); opacity: 1; } }");
+    expect(BASE_CSS).toContain("{ background: var(--color-primary-hover); opacity: 1; } }");
     expect(BASE_CSS.endsWith(SELECTED_RULE)).toBe(true);
   });
 
@@ -618,7 +618,7 @@ function over(color: string, bg: string): string {
 }
 
 describe("readable colours for every design combination", () => {
-  it("has a fill, a gradient end and a text colour with 4.5:1 for every primary", () => {
+  it("has a fill, a second tone and a text colour with 4.5:1 for every primary", () => {
     for (const primary of PRIMARIES) {
       const { fill, container, on } = primaryFillColors(primary);
       expect(contrastRatio(on, fill), `${primary} fill ${fill}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
@@ -663,7 +663,7 @@ describe("readable colours for every design combination", () => {
             for (const hasHeroImage of [false, true]) {
               combinations++;
               const label = `${primaryColor} ${themeMode} ${buttonStyle} ${heroStyle} ${hasHeroImage ? "photo" : "no photo"}`;
-              // "Nebeneinander" without a photo falls back to the gradient hero.
+              // "Nebeneinander" without a photo falls back to "gradient", the plain colour.
               const effectiveHero = heroStyle === "sidebyside" && !hasHeroImage ? "gradient" : heroStyle;
               const vars = computeBookingVars({ primaryColor, themeMode, hasHeroImage, heroStyle: effectiveHero });
               const inline = vars.inlineVars;
@@ -752,8 +752,7 @@ describe("readable colours for every design combination", () => {
 type ButtonStyle = (typeof BUTTON_STYLES)[number];
 
 interface ControlLook {
-  /** One colour, or both ends of the gradient. */
-  fills: string[];
+  fill: string;
   label: string;
   /** The 1 px line of a button, if it has one. */
   line: string | null;
@@ -769,11 +768,11 @@ function controlLook(
 ): ControlLook {
   const accent = scheme["--color-primary-text"];
   if (buttonStyle === "outlined") {
-    return { fills: [bg], label: accent, line: accent, hoverFills: [mixHex(accent, bg, BUTTON_TINTS.outlinedHover)] };
+    return { fill: bg, label: accent, line: accent, hoverFills: [mixHex(accent, bg, BUTTON_TINTS.outlinedHover)] };
   }
   if (buttonStyle === "soft") {
     return {
-      fills: [mixHex(accent, bg, BUTTON_TINTS.soft)],
+      fill: mixHex(accent, bg, BUTTON_TINTS.soft),
       label: accent,
       line: accent,
       hoverFills: [mixHex(accent, bg, BUTTON_TINTS.softHover)],
@@ -781,14 +780,12 @@ function controlLook(
   }
   const edge = scheme["--color-primary-edge"];
   return {
-    fills: [inline["--color-primary"], inline["--color-primary-container"]],
+    fill: inline["--color-primary"],
     label: inline["--color-on-primary"],
     line: edge === "transparent" ? null : edge,
     hoverFills: [inline["--color-primary-hover"]],
   };
 }
-
-const lowest = (values: number[]) => Math.min(...values);
 
 /** Every combination of brand colour, theme and button style, per scheme. */
 function forEveryDesign(
@@ -799,7 +796,7 @@ function forEveryDesign(
     scheme: Record<string, string>;
     /** Where a selection can sit. */
     surfaces: string[];
-    /** Where a primary button sits: the card of the form or of a dialog. */
+    /** Where a primary button sits: the page or a dialog. */
     buttonSurfaces: string[];
   }) => void,
 ): number {
@@ -820,14 +817,14 @@ function forEveryDesign(
             buttonStyle,
             inline: vars.inlineVars,
             scheme: v,
-            // The card, the calendar, the page (seamless embed) and a panel.
+            // A dialog, the page and the panels.
             surfaces: [
               v["--color-surface-container-lowest"],
               v["--color-surface-container-low"],
               v["--color-surface"],
               v["--color-surface-container"],
             ],
-            buttonSurfaces: [v["--color-surface-container-lowest"]],
+            buttonSurfaces: [v["--color-surface"]],
           });
         }
       }
@@ -853,15 +850,13 @@ describe("selected against unselected, enabled against disabled", () => {
           scheme["--color-surface-container-high"],
         ];
         for (const neighbour of neighbours) {
-          const byFill = lowest(selected.fills.map((fill) => contrastRatio(fill, neighbour)));
+          const byFill = contrastRatio(selected.fill, neighbour);
           const byRing = contrastRatio(ring, neighbour);
           expect(Math.max(byFill, byRing), `${label}: selection on ${bg} next to ${neighbour}`).toBeGreaterThanOrEqual(MIN_SHAPE_CONTRAST);
           // The ring alone is enough, so the rule holds whatever the fill is.
           expect(byRing, `${label}: ring on ${bg} next to ${neighbour}`).toBeGreaterThanOrEqual(MIN_SHAPE_CONTRAST);
         }
-        for (const fill of selected.fills) {
-          expect(contrastRatio(selected.label, fill), `${label}: digits of the selection on ${fill}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
-        }
+        expect(contrastRatio(selected.label, selected.fill), `${label}: digits of the selection on ${selected.fill}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
       }
     });
     // light, dark, and both schemes of auto
@@ -872,9 +867,9 @@ describe("selected against unselected, enabled against disabled", () => {
     forEveryDesign(({ label, buttonStyle, inline, scheme, buttonSurfaces }) => {
       for (const bg of buttonSurfaces) {
         const button = controlLook(buttonStyle, inline, scheme, bg);
-        const enabledLabel = lowest(button.fills.map((fill) => contrastRatio(button.label, fill)));
+        const enabledLabel = contrastRatio(button.label, button.fill);
         const enabledShape = Math.max(
-          lowest(button.fills.map((fill) => contrastRatio(fill, bg))),
+          contrastRatio(button.fill, bg),
           button.line ? contrastRatio(button.line, bg) : 0,
         );
         expect(enabledLabel, `${label}: label on ${bg}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
@@ -882,9 +877,9 @@ describe("selected against unselected, enabled against disabled", () => {
 
         // Disabled: the whole button at 50 % (`disabled:opacity-50`).
         const faded = (colour: string) => mixHex(colour, bg, 0.5);
-        const disabledLabel = lowest(button.fills.map((fill) => contrastRatio(faded(button.label), faded(fill))));
+        const disabledLabel = contrastRatio(faded(button.label), faded(button.fill));
         const disabledShape = Math.max(
-          lowest(button.fills.map((fill) => contrastRatio(faded(fill), bg))),
+          contrastRatio(faded(button.fill), bg),
           button.line ? contrastRatio(faded(button.line), bg) : 0,
         );
         expect(disabledLabel * 1.5, `${label}: disabled label ${disabledLabel.toFixed(2)} against ${enabledLabel.toFixed(2)} on ${bg}`).toBeLessThanOrEqual(enabledLabel);
@@ -910,7 +905,7 @@ describe("selected against unselected, enabled against disabled", () => {
     // The fade is switched off where the hover fill is set.
     for (const buttonStyle of BUTTON_STYLES) {
       const css = buildScopedBookingCss({ scope: "s", buttonStyle });
-      expect(css, buttonStyle).toMatch(/@media \(hover: hover\) \{ \.s button\.gradient-primary:hover:not\(:disabled\), \.s a\.gradient-primary:hover \{ background(?:-image)?: [^;]+; opacity: 1; \} \}/);
+      expect(css, buttonStyle).toMatch(/@media \(hover: hover\) \{ \.s button\.gradient-primary:hover:not\(:disabled\), \.s a\.gradient-primary:hover \{ background: [^;]+; opacity: 1; \} \}/);
     }
   });
 
@@ -966,7 +961,7 @@ describe("selected against unselected, enabled against disabled", () => {
     expect(activities.match(/aria-pressed=/g)?.length).toBe(2);
     expect(activities.match(/\[--selected-ring:1px\] border-\[var\(--color-primary-text\)\] bg-\[var\(--color-primary\)\]/g)?.length).toBe(2);
     // Always-filled parts carry the line of a filled button.
-    for (const file of ["components/booking/booking-form.tsx", "components/booking/activities-section.tsx", "components/booking/events-list.tsx"]) {
+    for (const file of ["components/booking/activities-section.tsx", "components/booking/events-list.tsx"]) {
       const text = read(file);
       const filled = text.match(/(?:gradient-primary|bg-\[var\(--color-primary\)\]) (?:primary-edge|\S+)/g) ?? [];
       const withoutLine = text
@@ -983,14 +978,12 @@ describe("selected against unselected, enabled against disabled", () => {
  * outline grey, 4.03:1 and 4.22:1 on the light theme for every brand colour.
  * ─────────────────────────────────────────────────────────────────────── */
 describe("grey text on the booking page", () => {
-  it("has 4.5:1 for secondary text on every surface, which the outline grey has not", () => {
+  it("has 4.5:1 for secondary text on every surface", () => {
     for (const vars of [LIGHT_SURFACE_VARS, DARK_SURFACE_VARS]) {
       for (const name of ["--color-surface", "--color-surface-container-lowest", "--color-surface-container-low", "--color-surface-container"]) {
         expect(contrastRatio(vars["--color-on-surface-variant"], vars[name]), name).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
       }
     }
-    expect(contrastRatio(LIGHT_SURFACE_VARS["--color-outline"], LIGHT_SURFACE_VARS["--color-surface-container-low"])).toBeLessThan(MIN_TEXT_CONTRAST);
-    expect(contrastRatio(LIGHT_SURFACE_VARS["--color-outline"], LIGHT_SURFACE_VARS["--color-surface"])).toBeLessThan(MIN_TEXT_CONTRAST);
   });
 
   it("uses the outline grey for no text a guest has to read", () => {

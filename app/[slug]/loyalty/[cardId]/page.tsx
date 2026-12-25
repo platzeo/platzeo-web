@@ -142,7 +142,7 @@ export default async function LoyaltyCardPage({ params }: Props) {
           )}
           <p className="text-sm text-[var(--color-on-surface-variant)] mt-2">
             {card.redeemedCount > 0 && t.redeemedTimes(card.redeemedCount)}
-            {card.redeemedCount > 0 && card.expiresAt && usable && " · "}
+            {card.redeemedCount > 0 && card.expiresAt && usable && ", "}
             {card.expiresAt && usable && t.validUntil(formatGuestDay(card.expiresAt, lang, DEFAULT_TIMEZONE))}
           </p>
         </div>

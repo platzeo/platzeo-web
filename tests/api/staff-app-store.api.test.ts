@@ -59,7 +59,7 @@ describe("without a listing (the test server has no STAFF_APP_PLAY_URL)", () => 
     const owner = await createUser({ role: "restaurant_owner", restaurantId: restaurant.id });
     const res = await request("/admin/staff-app", { jar: await login(owner.email, owner.password) });
     expect(res.status).toBe(200);
-    expect(res.body).toContain("Staff App verwalten");
+    expect(res.body).toContain("Ein Gerät arbeitet immer mit der Rolle");
     expect(res.body).not.toContain(LINK_TEXT);
     expect(res.body).not.toContain("play.google.com");
   });

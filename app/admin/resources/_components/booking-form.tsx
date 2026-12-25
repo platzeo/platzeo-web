@@ -305,7 +305,7 @@ export function BookingForm({
           {resource && (
             <p className="text-xs text-[var(--color-on-surface-variant)]">
               Höchstens {resource.maxPartySize} Personen
-              {price > 0 ? ` · Preis ${formatPriceCents(price)}` : ""}
+              {price > 0 ? `, Preis ${formatPriceCents(price)}` : ""}
             </p>
           )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-4">

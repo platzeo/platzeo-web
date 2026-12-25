@@ -257,7 +257,7 @@ export function TablePicker({
         .filter(Boolean);
       if (names.length > 0) return names.join(" + ");
     }
-    if (selectedTable) return selectedTable.area ? `${selectedTable.name} · ${selectedTable.area}` : selectedTable.name;
+    if (selectedTable) return selectedTable.area ? `${selectedTable.name}, ${selectedTable.area}` : selectedTable.name;
     return emptyLabel;
   }
 
@@ -355,7 +355,7 @@ export function TablePicker({
       {/* Dropdown */}
       {open && (
         <div className="relative z-50">
-          <div className="absolute top-0 left-0 right-0 bg-[var(--color-surface-container-lowest)] border border-[var(--color-surface-container-high)] rounded-lg shadow-lg overflow-hidden max-h-72 flex flex-col">
+          <div className="absolute top-0 left-0 right-0 bg-[var(--color-surface-container-lowest)] rounded-lg floating overflow-hidden max-h-72 flex flex-col">
             {/* Search input */}
             <div className="flex items-center gap-2 px-3 py-2 pointer-coarse:py-0 pointer-coarse:min-h-11 border-b border-[var(--color-surface-container)]">
               <Search className="w-3.5 h-3.5 text-[var(--color-outline)] flex-shrink-0" />
@@ -488,7 +488,7 @@ export function TablePicker({
                             </span>
                             {c.areas.length > 0 && (
                               <span className="text-[var(--color-on-surface-variant)]">
-                                {" "} · {c.areas.join(", ")}
+                                , {c.areas.join(", ")}
                               </span>
                             )}
                           </span>
@@ -574,7 +574,7 @@ function TableRow({
         <span className="flex-1 truncate">
           <span className="font-medium">{t.name}</span>
           {t.area && (
-            <span className="text-[var(--color-on-surface-variant)]"> · {t.area}</span>
+            <span className="text-[var(--color-on-surface-variant)]">, {t.area}</span>
           )}
         </span>
 

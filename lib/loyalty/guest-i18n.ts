@@ -163,7 +163,6 @@ export interface LoyaltyGuestStrings {
     pageNotFoundTitle: string;
     pageNotFoundBody: string;
     loginTitle: string;
-    loginSubtitle: string;
     next: string;
     emailPlaceholder: string;
     linkTitle: string;
@@ -183,7 +182,6 @@ export interface LoyaltyGuestStrings {
     mailSentValidity: string;
     noAccountYet: string;
     signupTitle: string;
-    signupSubtitle: string;
     passwordOptional: string;
     passwordPlaceholder: string;
     passwordHint: string;
@@ -203,7 +201,6 @@ export interface LoyaltyGuestStrings {
     passwordDropped: string;
     passwordDroppedLink: string;
     settingsTitle: string;
-    settingsSubtitle: string;
     personalData: string;
     emailFixed: string;
     language: string;
@@ -379,7 +376,6 @@ const DE: LoyaltyGuestStrings = {
     pageNotFoundBody:
       "Unter dieser Adresse ist in Ihrem Konto nichts zu finden. Eine Karte, die hier fehlt, wurde gelöscht oder gehört zu einem anderen Konto.",
     loginTitle: "Anmelden",
-    loginSubtitle: "Alle Ihre Treuekarten an einem Ort",
     next: "Weiter",
     emailPlaceholder: "name@beispiel.de",
     linkTitle: "Anmeldelink per E-Mail",
@@ -401,7 +397,6 @@ const DE: LoyaltyGuestStrings = {
     mailSentValidity: "Der Link ist 15 Minuten gültig.",
     noAccountYet: "Noch kein Konto?",
     signupTitle: "Konto erstellen",
-    signupSubtitle: "Alle Ihre Treuekarten an einem Ort",
     passwordOptional: "Passwort (optional)",
     passwordPlaceholder: "Mindestens 8 Zeichen",
     passwordHint: "Ohne Passwort melden Sie sich jederzeit mit einem Link per E-Mail an.",
@@ -423,7 +418,6 @@ const DE: LoyaltyGuestStrings = {
       "Ihre E-Mail-Adresse ist bestätigt. Aus Sicherheitsgründen gilt das Passwort, das bei der Registrierung gewählt wurde, nicht mehr. Bitte legen Sie ein neues fest; bis dahin melden Sie sich mit einem Link per E-Mail an.",
     passwordDroppedLink: "Neues Passwort festlegen",
     settingsTitle: "Einstellungen",
-    settingsSubtitle: "Ihre Kontodaten.",
     personalData: "Persönliche Daten",
     emailFixed: "Die E-Mail-Adresse lässt sich nicht ändern.",
     language: "Sprache",
@@ -591,7 +585,6 @@ const EN: LoyaltyGuestStrings = {
     pageNotFoundBody:
       "There is nothing at this address in your account. A card that is missing here was deleted or belongs to another account.",
     loginTitle: "Sign in",
-    loginSubtitle: "All your loyalty cards in one place",
     next: "Continue",
     emailPlaceholder: "name@example.com",
     linkTitle: "Sign-in link by e-mail",
@@ -612,7 +605,6 @@ const EN: LoyaltyGuestStrings = {
     mailSentValidity: "The link is valid for 15 minutes.",
     noAccountYet: "No account yet?",
     signupTitle: "Create an account",
-    signupSubtitle: "All your loyalty cards in one place",
     passwordOptional: "Password (optional)",
     passwordPlaceholder: "At least 8 characters",
     passwordHint: "Without a password you can always sign in with a link by e-mail.",
@@ -634,7 +626,6 @@ const EN: LoyaltyGuestStrings = {
       "Your e-mail address is confirmed. For security reasons, the password chosen when the account was created no longer works. Please set a new one; until then, sign in with a link by e-mail.",
     passwordDroppedLink: "Set a new password",
     settingsTitle: "Settings",
-    settingsSubtitle: "Your account details.",
     personalData: "Personal details",
     emailFixed: "The e-mail address cannot be changed.",
     language: "Language",

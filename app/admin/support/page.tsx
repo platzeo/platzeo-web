@@ -52,7 +52,6 @@ function SupportList() {
     <>
       <AdminHeader
         title="Support"
-        subtitle="Ihre Anfragen an das Platzeo-Team"
         action={
           tickets && tickets.length > 0 ? (
             <Link href={newHref}>
@@ -122,7 +121,7 @@ function TicketList({ title, tickets, empty }: { title: string | null; tickets: 
                     {t.title}
                   </span>
                   <span className="block text-xs text-[var(--color-outline)] mt-0.5">
-                    Nr. {t.number} · zuletzt {formatWhen(t.updatedAt)}
+                    Nr. {t.number}, zuletzt {formatWhen(t.updatedAt)}
                   </span>
                 </span>
                 {t.status !== "closed" && (

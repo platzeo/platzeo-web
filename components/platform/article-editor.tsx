@@ -271,7 +271,6 @@ export function ArticleEditor({
         <div className={showPreview ? "grid lg:grid-cols-2 gap-6" : "max-w-4xl"}>
           <section
             className="bg-[var(--color-surface-container-lowest)] rounded-lg p-5 sm:p-6 space-y-5"
-            style={{ boxShadow: "var(--shadow-ambient)" }}
           >
             <div className="grid md:grid-cols-2 gap-4">
               <Input
@@ -354,7 +353,6 @@ export function ArticleEditor({
           {showPreview && (
             <section
               className="bg-[var(--color-surface-container-lowest)] rounded-lg p-5 sm:p-8 space-y-5 overflow-hidden"
-              style={{ boxShadow: "var(--shadow-ambient)" }}
             >
               <div>
                 <p className="text-xs text-[var(--color-on-surface-variant)] mb-2">Vorschau</p>

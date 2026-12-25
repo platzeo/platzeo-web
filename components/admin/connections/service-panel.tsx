@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AccessRequestError, accessRequest, useAccessAction } from "@/components/admin/access/request";
-import { CopyButton, FOCUS, Field, InlineError, InlinePanel, Muted, TextAction } from "@/components/admin/access/ui";
+import { CopyButton, Field, InlineError, InlinePanel, Muted, TextAction } from "@/components/admin/access/ui";
 import { SERVICE_LABELS, isNewsletterKind, trackingSettings, type NewsletterKind, type ServiceKind, type TrackingKind } from "@/lib/integrations/services";
 
 export type Service = {
@@ -119,7 +119,7 @@ export function ServicePanel({ kind, service, privacyText, onChanged }: {
             <div className="flex flex-wrap gap-2">
               <Button
                 variant="destructive"
-                className={FOCUS}
+               
                 disabled={action.pending}
                 onClick={async () => {
                   if ((await action.run(() => accessRequest(path(kind), { method: "DELETE" }))) !== undefined) await onChanged();
@@ -127,7 +127,7 @@ export function ServicePanel({ kind, service, privacyText, onChanged }: {
               >
                 Verbindung trennen
               </Button>
-              <Button variant="ghost" className={FOCUS} disabled={action.pending} onClick={() => setEnding(false)}>
+              <Button variant="ghost" disabled={action.pending} onClick={() => setEnding(false)}>
                 Abbrechen
               </Button>
             </div>
@@ -180,7 +180,7 @@ function TrackingForm({ kind, service, onDone }: { kind: TrackingKind; service: 
       />
       <Muted className="mt-3 max-w-2xl">Gäste werden auf der Buchungsseite zuerst gefragt. Gemessen wird nur, wer zustimmt.</Muted>
       <InlineError message={action.error} className="mt-3" />
-      <Button type="submit" className={`mt-4 ${FOCUS}`} disabled={action.pending}>
+      <Button type="submit" className={`mt-4 `} disabled={action.pending}>
         {service ? "Speichern" : "Verbinden"}
       </Button>
     </form>
@@ -252,10 +252,10 @@ function NewsletterForm({ kind, service, onDone }: { kind: NewsletterKind; servi
         )}
         <InlineError message={action.error ?? errors[fields[0].name] ?? null} className="mt-3" />
         <div className="mt-4 flex flex-wrap gap-2">
-          <Button type="submit" className={FOCUS} disabled={action.pending}>
+          <Button type="submit" disabled={action.pending}>
             {choices.problem ? "Erneut prüfen" : service ? "Speichern" : "Verbinden"}
           </Button>
-          <Button type="button" variant="ghost" className={FOCUS} disabled={action.pending} onClick={() => setChoices(null)}>
+          <Button type="button" variant="ghost" disabled={action.pending} onClick={() => setChoices(null)}>
             Zurück
           </Button>
         </div>
@@ -304,11 +304,11 @@ function NewsletterForm({ kind, service, onDone }: { kind: NewsletterKind; servi
       />
       <InlineError message={action.error} className="mt-3" />
       <div className="mt-4 flex flex-wrap gap-2">
-        <Button type="submit" className={FOCUS} disabled={action.pending}>
+        <Button type="submit" disabled={action.pending}>
           Weiter
         </Button>
         {service && (
-          <Button type="button" variant="ghost" className={FOCUS} disabled={action.pending} onClick={() => setEntering(false)}>
+          <Button type="button" variant="ghost" disabled={action.pending} onClick={() => setEntering(false)}>
             Abbrechen
           </Button>
         )}

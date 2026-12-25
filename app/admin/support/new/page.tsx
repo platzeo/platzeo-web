@@ -27,7 +27,7 @@ export default async function NewSupportRequestPage() {
   const articles = await helpArticles();
   return (
     <>
-      <AdminHeader title="Neue Anfrage" subtitle="Wir antworten hier und per E-Mail" />
+      <AdminHeader title="Neue Anfrage" />
       <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8 overflow-y-auto max-w-3xl w-full">
         <Suspense>
           <NewRequest articles={articles} />

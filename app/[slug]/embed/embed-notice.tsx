@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useSyncExternalStore, type CSSProperties } from "react";
-import { CalendarX2 } from "lucide-react";
 import { EmbedBridge } from "./embed-bridge";
 import { parseEmbedOptions, resolveEmbedLook } from "./options";
 import { DARK_SURFACE_VARS } from "@/lib/booking-styling";
@@ -63,19 +62,9 @@ export function EmbedNotice() {
     >
       {css && <style>{css}</style>}
       <div className="@container">
-        <div className={opts.seamless ? "max-w-xl mx-auto py-4" : "max-w-xl mx-auto px-2 @sm:px-4 @md:px-6 py-10"}>
-          <div
-            className={`flex flex-col items-center text-center${
-              opts.seamless ? "" : " bg-[var(--color-surface-container-lowest)] rounded-xl p-3 @sm:p-5 @md:p-8"
-            }`}
-            style={opts.seamless ? undefined : { boxShadow: "var(--shadow-ambient)" }}
-          >
-            <div className="w-16 h-16 rounded-full bg-[var(--color-surface-container-high)] flex items-center justify-center mb-4">
-              <CalendarX2 className="w-8 h-8 text-[var(--color-on-surface-variant)]" aria-hidden="true" />
-            </div>
-            <h2 className="font-display text-lg font-semibold text-[var(--color-on-surface)] mb-2">{heading}</h2>
-            <p className="text-sm text-[var(--color-on-surface-variant)] max-w-sm">{BODY[lang]}</p>
-          </div>
+        <div className={opts.seamless ? "max-w-xl mx-auto py-4" : "max-w-xl mx-auto px-2 @sm:px-4 @md:px-6 py-8"}>
+          <h2 className="font-display text-xl font-semibold text-[var(--color-on-surface)] mb-3">{heading}</h2>
+          <p className="text-sm text-[var(--color-on-surface-variant)]">{BODY[lang]}</p>
         </div>
       </div>
       <EmbedBridge hasForm={false} lang={lang} title={heading} backdropGuess={look.guess} />

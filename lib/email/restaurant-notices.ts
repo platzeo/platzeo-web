@@ -237,7 +237,7 @@ export function reservationNotice(data: ReservationNotice): NoticeMail {
     subject,
     html: wrap(
       `
-    ${headline(c.title, data.kind === "cancelled" ? TEXT_PRIMARY : BRAND_GREEN)}
+    ${headline(c.title)}
     ${paragraph("Guten Tag,")}
     ${paragraph(c.intro)}
     ${block(rows)}
@@ -362,7 +362,7 @@ export function eventSignupNotice(data: EventSignupNotice): NoticeMail {
     subject,
     html: wrap(
       `
-    ${headline(created ? "Neue Anmeldung" : "Ein Gast hat seine Anmeldung storniert", created ? BRAND_GREEN : TEXT_PRIMARY)}
+    ${headline(created ? "Neue Anmeldung" : "Ein Gast hat seine Anmeldung storniert")}
     ${paragraph("Guten Tag,")}
     ${paragraph(
       created
@@ -437,7 +437,7 @@ export function activityBookingNotice(data: ActivityBookingNotice): NoticeMail {
     subject,
     html: wrap(
       `
-    ${headline(c.title, data.kind === "cancelled" ? TEXT_PRIMARY : BRAND_GREEN)}
+    ${headline(c.title)}
     ${paragraph("Guten Tag,")}
     ${paragraph(c.intro)}
     ${block(rows)}
@@ -484,7 +484,7 @@ export function dailySummary(data: DailySummary): NoticeMail {
       if (r.pending) facts.push("Anfrage, noch nicht best&auml;tigt");
       const notes = r.notes?.trim();
       return `<tr><td style="padding:12px 0;${i > 0 ? `border-top:1px solid ${BORDER_COLOR};` : ""}">
-  <p style="margin:0;font-size:15px;color:${TEXT_PRIMARY};line-height:1.5;"><strong>${h(r.time)} Uhr</strong> &middot; ${facts.join(" &middot; ")}</p>
+  <p style="margin:0;font-size:15px;color:${TEXT_PRIMARY};line-height:1.5;"><strong>${h(r.time)} Uhr</strong>, ${facts.join(", ")}</p>
   ${notes ? `<p style="margin:4px 0 0;font-size:14px;color:${TEXT_SECONDARY};line-height:1.5;white-space:pre-line;">${h(notes)}</p>` : ""}
 </td></tr>`;
     })

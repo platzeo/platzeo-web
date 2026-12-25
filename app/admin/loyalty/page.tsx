@@ -188,7 +188,7 @@ export default function LoyaltyPage() {
             ))}
         </div>
 
-        <div className="flex border-b border-[var(--color-surface-container)]" role="tablist" aria-label="Treueprogramm">
+        <div className="flex sm:-ml-5 border-b border-[var(--color-surface-container)]" role="tablist" aria-label="Treueprogramm">
           {TABS.map((t) => (
             <button
               key={t.id}

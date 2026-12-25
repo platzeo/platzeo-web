@@ -128,8 +128,8 @@ function Billing() {
         <h1 className="font-display text-lg sm:text-xl font-semibold text-[var(--color-on-surface)]">Billing</h1>
         <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">
           {data
-            ? `Abonnements der Organisationen · Stand ${fmtDateTime(data.generatedAt)}`
-            : "Abonnements der Organisationen"}
+            ? `Stand ${fmtDateTime(data.generatedAt)}`
+            : null}
         </p>
       </header>
 

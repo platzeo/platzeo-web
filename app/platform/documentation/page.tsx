@@ -259,7 +259,6 @@ export default function PlatformDocumentationPage() {
             <section
               key={cat.id}
               className="bg-[var(--color-surface-container-lowest)] rounded-lg overflow-hidden"
-              style={{ boxShadow: "var(--shadow-ambient)" }}
             >
               <div className="px-4 sm:px-6 py-3 border-b border-[var(--color-surface-container)] flex items-center gap-3">
                 <button
@@ -340,7 +339,7 @@ export default function PlatformDocumentationPage() {
                         <div className="flex-1 min-w-0">
                           <Link
                             href={`/platform/documentation/${a.id}`}
-                            className="text-sm text-[var(--color-on-surface)] hover:text-[var(--color-primary)] truncate block"
+                            className="text-sm text-[var(--color-on-surface)] hover:text-[var(--color-primary)] truncate block pointer-coarse:py-3"
                           >
                             {a.title}
                             {!a.published && (
@@ -449,7 +448,6 @@ function CategoryForm({
           ? "space-y-4"
           : "bg-[var(--color-surface-container-lowest)] rounded-lg p-4 sm:p-6 space-y-4"
       }
-      style={initial ? undefined : { boxShadow: "var(--shadow-ambient)" }}
     >
       <h3 className="font-display text-sm font-semibold text-[var(--color-on-surface)]">
         {initial ? "Kategorie bearbeiten" : "Neue Kategorie"}

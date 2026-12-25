@@ -48,7 +48,7 @@ export function AdminNotice() {
         aria-live={isError ? "assertive" : "polite"}
         className={cn(
           "pointer-events-auto flex items-center gap-2 max-w-xl w-full sm:w-auto rounded-lg pl-4 pr-1 py-1 text-sm",
-          "shadow-[0px_12px_32px_rgba(25,28,30,0.24)]",
+          "shadow-[var(--shadow-float)]",
           isError
             ? "bg-[var(--color-error-container)] text-[var(--color-on-error-container)]"
             : "bg-[var(--color-inverse-surface)] text-[var(--color-inverse-on-surface,#fff)]",

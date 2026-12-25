@@ -16,7 +16,7 @@
   --color-on-primary-container: #ffffff;
 
   /* ── Surface Scale (lightest → darkest) ── */
-  --color-surface: #f7f9fb;
+  --color-surface: #ffffff;
   --color-surface-dim: #e0e6ea;
   --color-surface-bright: #ffffff;
   --color-surface-container-lowest: #ffffff;
@@ -36,7 +36,7 @@
   --color-inverse-on-surface-muted: #8c9196;
 
   /* ── Outline ── */
-  --color-outline: #6f797f;
+  --color-outline: #646e75;
   --color-outline-variant: #bec8cf;
 
   /* ── Tertiary (cool accent) ── */
@@ -54,12 +54,12 @@
   --color-status-confirmed:  #14422b;
   --color-status-pending:    #7c5800;
   --color-status-seated:     #1a5c96;
-  --color-status-cancelled:  #6f797f;
+  --color-status-cancelled:  #646e75;
   --color-status-no-show:    #ba1a1a;
   --color-status-completed:  #3f484f;
 
-  /* ── Shadow ── */
-  --shadow-ambient: 0px 12px 32px rgba(25, 28, 30, 0.06);
+  /* ── Shadow: only what floats above the page, see `floating` below ── */
+  --shadow-float: 0 4px 12px rgba(25, 28, 30, 0.12);
 }
 
 /* ── Base ── */
@@ -99,21 +99,40 @@ body {
   font-family: var(--font-display, ui-sans-serif);
 }
 
-/* ── Ghost border (outline-variant @ 15% opacity) ── */
-.ghost-border {
-  border: 1px solid color-mix(in srgb, var(--color-outline-variant) 15%, transparent);
+/* ── Menus, dialogs and lists that open over the page: a thin line and a
+   small shadow. Nothing else has a shadow. ── */
+@utility floating {
+  border: 1px solid var(--color-surface-container-high);
+  box-shadow: var(--shadow-float);
 }
 
-/* ── Glass overlay (for modals / popovers) ── */
-.glass {
-  background: color-mix(in srgb, var(--color-surface-container-highest) 70%, transparent);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
-}
-
-/* ── Gradient CTA ── */
+/* ── Primary fill ──
+   Flat. The class is older than the look: restaurants name it in their own
+   CSS and the button styles of the booking page build on it
+   (lib/booking-styling.ts), so it keeps its name. */
 .gradient-primary {
-  background: linear-gradient(135deg, var(--color-primary), var(--color-primary-container));
+  background: var(--color-primary);
+}
+@media (hover: hover) {
+  :is(a, button).gradient-primary:hover:not(:disabled) {
+    background: var(--color-primary-hover);
+  }
+}
+
+/* ── Focus ──
+   One ring for everything the keyboard reaches. In the base layer, so a
+   control with a sign of its own can switch it off. Fields show the focus
+   with their line (`input-underline`). */
+@layer base {
+  :where(a, button, summary, select, textarea, input, [tabindex]):focus-visible {
+    outline: 2px solid var(--focus-ring, var(--color-primary-text, var(--color-primary)));
+    outline-offset: 2px;
+  }
+}
+/* A search box is the frame around its input. */
+:has(> input.outline-none:focus-visible) {
+  outline: 2px solid var(--focus-ring, var(--color-primary));
+  outline-offset: -1px;
 }
 
 /* ── Input bottom-border style ── */

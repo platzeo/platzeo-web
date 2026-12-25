@@ -8,11 +8,7 @@ import { useAdminStore } from "@/lib/store";
 import { useAccess } from "@/components/access-provider";
 import { adminErrorMessage } from "@/lib/admin-errors";
 
-interface TagManagementProps {
-  variant?: "card" | "flush";
-}
-
-export function TagManagement({ variant = "card" }: TagManagementProps) {
+export function TagManagement() {
   const { tags, tables, createTag, updateTag, deleteTag } = useAdminStore();
   // Tags belong to table management; without it the list is for reading.
   const canManage = useAccess().can("tables.manage");
@@ -75,21 +71,13 @@ export function TagManagement({ variant = "card" }: TagManagementProps) {
     return tables.filter((t) => t.tags.includes(tagId)).length;
   }
 
-  const container =
-    variant === "card"
-      ? "bg-[var(--color-surface-container-lowest)] rounded-lg border border-[var(--color-surface-container)]"
-      : "";
-
   return (
-    <div className={container}>
-      <div className="flex items-center justify-between px-4 pt-4 pb-2">
+    <div>
+      <div className="flex items-center justify-between pb-2">
         <div>
           <h3 className="font-display text-sm font-semibold text-[var(--color-on-surface)]">
             Tags
           </h3>
-          <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">
-            {tags.length} {tags.length === 1 ? "Tag" : "Tags"}
-          </p>
         </div>
         {canManage && (
           <button
@@ -103,7 +91,7 @@ export function TagManagement({ variant = "card" }: TagManagementProps) {
       </div>
 
       {creating && (
-        <div className="px-4 py-3 border-t border-[var(--color-surface-container)] bg-[var(--color-surface-container-low)]/40">
+        <div className="py-3 border-t border-[var(--color-surface-container)] bg-[var(--color-surface-container-low)]/40">
           <TagInlineForm
             value={formName}
             onChange={setFormName}
@@ -118,7 +106,7 @@ export function TagManagement({ variant = "card" }: TagManagementProps) {
 
       <ul className="flex flex-col divide-y divide-[var(--color-surface-container)] border-t border-[var(--color-surface-container)]">
         {tags.length === 0 && !creating && (
-          <li className="px-4 py-6 flex flex-col items-center gap-2 text-center">
+          <li className="py-6 flex flex-col items-center gap-2 text-center">
             <TagIcon className="w-6 h-6 text-[var(--color-outline-variant)]" />
             <p className="text-xs text-[var(--color-on-surface-variant)]">
               Noch keine Tags angelegt
@@ -139,7 +127,7 @@ export function TagManagement({ variant = "card" }: TagManagementProps) {
           return (
             <li
               key={tag.id}
-              className="px-4 py-2.5 flex items-center gap-2 group hover:bg-[var(--color-surface-container-low)]/50 transition-colors"
+              className="-mx-3 px-3 py-2.5 rounded-md flex items-center gap-2 group hover:bg-[var(--color-surface-container-low)]/50 transition-colors"
             >
               {isEditing ? (
                 <div className="flex-1">

@@ -169,7 +169,7 @@ export function BillingPage() {
 
   return (
     <div className="flex-1 flex flex-col">
-      <AdminHeader title="Abrechnung" subtitle={overview?.organisation.name || "Tarif, Verbrauch und Rechnungen"} />
+      <AdminHeader title="Abrechnung" subtitle={overview?.organisation.name} />
       <main className="flex-1 px-4 sm:px-8 py-6 sm:py-10">
         <div className="max-w-3xl">
           {loadError && !overview && (

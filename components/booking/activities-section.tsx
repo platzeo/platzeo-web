@@ -109,7 +109,7 @@ const STRINGS = {
       "Keine freien Zeiten – bitte anderes Datum oder kürzere Dauer wählen.",
     next: "Weiter",
     summary: (date: string, time: string, persons: number, duration: string) =>
-      `${date}, ${time} Uhr · ${persons} ${persons === 1 ? "Person" : "Personen"} · ${duration}`,
+      `${date}, ${time} Uhr, ${persons} ${persons === 1 ? "Person" : "Personen"}, ${duration}`,
     firstName: "Vorname",
     lastName: "Nachname",
     email: "E-Mail",
@@ -150,7 +150,7 @@ const STRINGS = {
       "No free times – please choose another date or a shorter duration.",
     next: "Next",
     summary: (date: string, time: string, persons: number, duration: string) =>
-      `${date}, ${time} · ${persons} ${persons === 1 ? "guest" : "guests"} · ${duration}`,
+      `${date}, ${time}, ${persons} ${persons === 1 ? "guest" : "guests"}, ${duration}`,
     firstName: "First name",
     lastName: "Last name",
     email: "Email",
@@ -478,7 +478,7 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, rest
           dialog stays outside: containment would pin its fixed layer here. */}
       <div className="@container">
       <div className={seamless ? "" : "px-2 @sm:px-4 @md:px-6"}>
-      <h2 className="font-display text-lg font-semibold text-[var(--color-on-surface)] mb-4">
+      <h2 className="font-display text-xl font-semibold text-[var(--color-on-surface)] mb-4">
         {resolvedHeading}
       </h2>
       {!(embedded && open && selected) && (
@@ -494,7 +494,7 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, rest
                   {groupName}
                 </h3>
               )}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-6">
                 {list.map((r) => {
                   const priceLbl = priceLabelFor(
                     r.priceMode,
@@ -513,12 +513,11 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, rest
                       type="button"
                       data-activity-id={r.id}
                       onClick={() => chooseResource(r)}
-                      className="text-left bg-[var(--color-surface-container-lowest)] rounded-xl overflow-hidden flex flex-col hover:shadow-lg transition-shadow"
-                      style={{ boxShadow: "var(--shadow-ambient)" }}
+                      className="group text-left flex flex-col cursor-pointer"
                     >
                       {image ? (
                         <div
-                          className="h-24 bg-cover bg-center"
+                          className="h-24 rounded-md bg-cover bg-center"
                           style={{ backgroundImage: `url(${image})` }}
                         />
                       ) : (
@@ -527,26 +526,24 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, rest
                         // cut by the edge, and its category's icon small.
                         <div
                           aria-hidden="true"
-                          className="h-24 relative overflow-hidden"
+                          className="h-24 rounded-md relative overflow-hidden"
                           style={{
                             backgroundColor: "var(--color-primary)",
-                            backgroundImage:
-                              "radial-gradient(120% 140% at 0% 0%, var(--color-primary) 35%, var(--color-primary-container) 100%)",
                             color: "var(--color-on-primary)",
                           }}
                         >
-                          <span className="absolute -right-2 -bottom-10 font-display text-[9rem] font-extrabold leading-none tracking-tight select-none" style={{ color: "var(--color-primary)" }}>
+                          <span className="absolute -right-2 -bottom-10 font-display text-[9rem] font-extrabold leading-none tracking-tight select-none" style={{ color: "var(--color-primary-container)" }}>
                             {initialOf(r.name)}
                           </span>
                           <Placeholder className="absolute left-4 bottom-3.5 w-6 h-6 opacity-90" />
                         </div>
                       )}
-                      <div className="p-4 flex-1 flex flex-col min-w-0">
-                        <p className="font-semibold text-[var(--color-on-surface)] [overflow-wrap:anywhere]">
+                      <div className="pt-3 flex-1 flex flex-col min-w-0">
+                        <p className="font-semibold text-[var(--color-on-surface)] group-hover:underline [overflow-wrap:anywhere]">
                           {r.name}
                         </p>
                         <p className="text-sm text-[var(--color-on-surface-variant)] mt-0.5">
-                          {t.upTo(r.maxPartySize)} · {length}
+                          {t.upTo(r.maxPartySize)}, {length}
                         </p>
                         {priceLbl && (
                           <p className="text-sm font-medium text-[var(--color-on-surface)] mt-1">

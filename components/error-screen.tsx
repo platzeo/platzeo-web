@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import Link from "next/link";
 import { primaryButtonClass, textLinkClass } from "@/components/marketing/button-classes";
 import { referenceOf, reportBrowserError } from "@/lib/error-report/client";
+import { buttonClass } from "@/components/ui/button";
 
 export type ErrorPageProps = { error: Error & { digest?: string }; retry: () => void };
 
@@ -61,7 +62,7 @@ export function ErrorScreen({
             <button
               type="button"
               onClick={() => retry()}
-              className="inline-flex h-10 pointer-coarse:h-11 items-center rounded-md gradient-primary px-4 text-sm font-medium text-white"
+              className={buttonClass()}
             >
               {t.retry}
             </button>

@@ -58,7 +58,7 @@ function rewardSummary(r: Reward, unitPlural: string, now: number): string {
   else if (r.validFrom && new Date(r.validFrom).getTime() > now) parts.push(`gilt ab ${dayLabel(r.validFrom)}`);
   else if (r.validUntil && new Date(r.validUntil).getTime() < now) parts.push(`abgelaufen am ${dayLabel(r.validUntil)}`);
   else if (r.validUntil) parts.push(`gilt bis ${dayLabel(r.validUntil)}`);
-  return parts.join(" · ");
+  return parts.join(", ");
 }
 
 /** Further rewards next to the main one: tiers, things to buy with points, coupons. */
@@ -271,7 +271,7 @@ function RewardEditor({
   }
 
   return (
-    <div className="space-y-3 pl-4" style={{ borderLeft: "4px solid var(--color-primary)" }} data-testid="reward-editor">
+    <div className="space-y-3" data-testid="reward-editor">
       <div className="grid sm:grid-cols-2 gap-3">
         <Field label="Titel" error={errors.title}>
           <input value={r.title} onChange={(e) => set("title", e.target.value)} maxLength={200} placeholder="z. B. Großer Kaffee gratis" className={controlCls} />

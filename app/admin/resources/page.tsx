@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Clock, Gamepad2, Loader2, Pencil, Plus, Tag, Trash2 } from "lucide-react";
+import { Clock, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { AdminHeader } from "@/components/admin/header";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
@@ -160,7 +160,7 @@ export default function ResourcesPage() {
     { id: "resources", label: "Aktivitäten" },
     { id: "categories", label: "Kategorien" },
     ...(canReadBookings
-      ? [{ id: "bookings" as Tab, label: openRequests > 0 ? `Buchungen · ${openRequests} offen` : "Buchungen" }]
+      ? [{ id: "bookings" as Tab, label: openRequests > 0 ? `Buchungen (${openRequests} offen)` : "Buchungen" }]
       : []),
   ];
   const inCategory = (id: string) => resources.filter((r) => r.categoryId === id).length;
@@ -170,7 +170,6 @@ export default function ResourcesPage() {
     <div className="flex-1 flex flex-col overflow-hidden">
       <AdminHeader
         title="Aktivitäten"
-        subtitle="Billard, Dart und anderes, das Gäste stundenweise buchen"
         action={
           !canManage ? null : tab === "resources" ? (
             <Button
@@ -197,7 +196,7 @@ export default function ResourcesPage() {
           ) : null
         }
       />
-      <div className="px-2 sm:px-8 pt-2 border-b border-[var(--color-surface-container)]">
+      <div className="px-1 sm:px-4 border-b border-[var(--color-surface-container)]">
         <div role="tablist" aria-label="Bereiche" className="flex items-center gap-1 overflow-x-auto">
           {tabs.map((t) => (
             <button
@@ -235,7 +234,7 @@ export default function ResourcesPage() {
             {error && (
               <div
                 role="alert"
-                className="rounded-lg bg-[var(--color-error-container)] text-[var(--color-on-error-container)] p-4 text-sm mb-4 flex flex-wrap items-center justify-between gap-3 max-w-5xl mx-auto"
+                className="rounded-lg bg-[var(--color-error-container)] text-[var(--color-on-error-container)] p-4 text-sm mb-4 flex flex-wrap items-center justify-between gap-3 max-w-5xl"
               >
                 <span>{error}</span>
                 <Button size="sm" variant="secondary" className={TOUCH} onClick={() => void reload()}>
@@ -246,7 +245,6 @@ export default function ResourcesPage() {
             {!loaded ? null : tab === "resources" ? (
               resources.length === 0 ? (
                 <EmptyState
-                  icon={<Gamepad2 className="w-7 h-7 text-[var(--color-on-surface-variant)]" />}
                   title="Noch keine Aktivitäten"
                   hint={
                     canManage
@@ -263,22 +261,21 @@ export default function ResourcesPage() {
                   }
                 />
               ) : (
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 max-w-5xl mx-auto">
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-10 max-w-5xl">
                   {resources.map((r) => {
                     const cat = categories.find((c) => c.id === r.categoryId);
                     const priceLbl = priceLabelFor(r.priceMode, r.priceCents);
                     return (
                       <article
                         key={r.id}
-                        className="bg-[var(--color-surface-container-lowest)] rounded-xl p-5 flex flex-col"
-                        style={{ boxShadow: "var(--shadow-ambient)" }}
+                        className="flex flex-col"
                       >
                         <div className="mb-2 min-w-0">
                           <h3 className="font-display text-base font-semibold text-[var(--color-on-surface)] [overflow-wrap:anywhere]">
                             {r.name}
                           </h3>
                           <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">
-                            {cat ? cat.name : "Ohne Kategorie"} · {r.quantity > 1 ? `${r.quantity}× · ` : ""}
+                            {cat ? cat.name : "Ohne Kategorie"}, {r.quantity > 1 ? `${r.quantity}×, ` : ""}
                             höchstens {r.maxPartySize} Personen
                           </p>
                         </div>
@@ -301,26 +298,23 @@ export default function ResourcesPage() {
                           </span>
                           {(r.comingBookings ?? 0) > 0 && (
                             <span className="text-[var(--color-on-surface-variant)]">
-                              · {plural(r.comingBookings ?? 0, "kommende Buchung", "kommende Buchungen")}
+                              {plural(r.comingBookings ?? 0, "kommende Buchung", "kommende Buchungen")}
                             </span>
                           )}
                         </p>
-                        <p className="flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-[var(--color-on-surface-variant)] mb-3">
+                        <p className="flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-[var(--color-on-surface-variant)] mb-3">
                           <span className="inline-flex items-center gap-1">
                             <Clock className="w-3 h-3" aria-hidden="true" />
                             {r.minDurationMinutes === r.maxDurationMinutes
                               ? `${r.minDurationMinutes} Min.`
                               : `${r.minDurationMinutes} bis ${r.maxDurationMinutes} Min.`}
                           </span>
-                          <span aria-hidden="true">·</span>
                           <span>Beginn alle {r.slotIntervalMinutes} Min.</span>
                           {priceLbl && (
                             <>
-                              <span aria-hidden="true">·</span>
-                              <span className="font-medium text-[var(--color-on-surface)]">{priceLbl}</span>
+                                  <span className="font-medium text-[var(--color-on-surface)]">{priceLbl}</span>
                             </>
                           )}
-                          <span aria-hidden="true">·</span>
                           <span>{r.confirmationMode === "request" ? "Auf Anfrage" : "Sofort bestätigt"}</span>
                         </p>
                         {r.description && (
@@ -352,7 +346,6 @@ export default function ResourcesPage() {
             ) : tab === "categories" ? (
               categories.length === 0 ? (
                 <EmptyState
-                  icon={<Tag className="w-7 h-7 text-[var(--color-on-surface-variant)]" />}
                   title="Noch keine Kategorien"
                   hint="Kategorien fassen Aktivitäten auf der Buchungsseite zusammen, zum Beispiel Billard oder Dart."
                   action={
@@ -365,15 +358,14 @@ export default function ResourcesPage() {
                   }
                 />
               ) : (
-                <ul className="space-y-2 max-w-2xl mx-auto">
+                <ul className="max-w-2xl divide-y divide-[var(--color-surface-container)]">
                   {categories.map((c) => {
                     const Icon = categoryIcon(c.icon);
                     const count = inCategory(c.id);
                     return (
                       <li
                         key={c.id}
-                        className="bg-[var(--color-surface-container-lowest)] rounded-lg p-4 flex items-center justify-between gap-3"
-                        style={{ boxShadow: "var(--shadow-ambient)" }}
+                        className="py-3 flex items-center justify-between gap-3"
                       >
                         <div className="flex items-center gap-3 min-w-0">
                           <Icon
@@ -384,8 +376,8 @@ export default function ResourcesPage() {
                             <p className="font-medium text-[var(--color-on-surface)] [overflow-wrap:anywhere]">{c.name}</p>
                             <p className="text-xs text-[var(--color-on-surface-variant)] [overflow-wrap:anywhere]">
                               {plural(count, "Aktivität", "Aktivitäten")}
-                              {c.isActive ? "" : " · Inaktiv, nicht auf der Buchungsseite"}
-                              {c.description ? ` · ${c.description}` : ""}
+                              {c.isActive ? "" : ", Inaktiv, nicht auf der Buchungsseite"}
+                              {c.description ? `, ${c.description}` : ""}
                             </p>
                           </div>
                         </div>
@@ -558,24 +550,16 @@ export default function ResourcesPage() {
 }
 
 function EmptyState({
-  icon,
   title,
   hint,
   action,
 }: {
-  icon: React.ReactNode;
   title: string;
   hint: string;
   action?: React.ReactNode;
 }) {
   return (
-    <div
-      className="rounded-xl bg-[var(--color-surface-container-lowest)] p-8 sm:p-12 text-center max-w-xl mx-auto"
-      style={{ boxShadow: "var(--shadow-ambient)" }}
-    >
-      <div className="w-14 h-14 rounded-full bg-[var(--color-surface-container-high)] flex items-center justify-center mx-auto mb-4">
-        {icon}
-      </div>
+    <div className="max-w-xl">
       <h2 className="font-display text-lg font-semibold text-[var(--color-on-surface)] mb-2">{title}</h2>
       <p className="text-sm text-[var(--color-on-surface-variant)] mb-6">{hint}</p>
       {action}

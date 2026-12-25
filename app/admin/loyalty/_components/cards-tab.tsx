@@ -266,14 +266,14 @@ export function CardsTab({
         <p className="text-sm text-[var(--color-on-surface-variant)] py-4">Keine Karte passt zu Suche und Status.</p>
       ) : (
         <ul
-          className="bg-[var(--color-surface-container-lowest)] rounded-xl overflow-hidden"
+          className="-mx-4 divide-y divide-[var(--color-surface-container)]"
           data-testid="loyalty-card-list"
           aria-busy={loading || undefined}
         >
-          {cards.map((c, i) => {
+          {cards.map((c) => {
             const progress = cardProgress(c, program);
             return (
-              <li key={c.id} className={i % 2 === 1 ? "bg-[var(--color-surface-container-low)]/60" : undefined}>
+              <li key={c.id}>
                 <button
                   type="button"
                   onClick={() => setOpen({ id: c.id, title: `${c.firstName} ${c.lastName}` })}

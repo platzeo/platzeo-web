@@ -148,8 +148,7 @@ export function IssueTab({
           tabIndex={-1}
           role="status"
           data-testid="loyalty-issued"
-          className="bg-[var(--color-surface-container-low)] px-4 py-3 rounded-r-md outline-none space-y-2"
-          style={{ borderLeft: "4px solid var(--color-primary)" }}
+          className="outline-none space-y-2"
         >
           <p className="font-medium break-words [overflow-wrap:anywhere]">
             {issued.created

@@ -40,7 +40,6 @@ const TEXT_PRIMARY = "#1a1a1a";
 const TEXT_SECONDARY = "#4a4a4a";
 const TEXT_MUTED = "#6b6b6b";
 const BORDER_COLOR = "#e5e7eb";
-const SURFACE = "#f7f7f5";
 
 // Short aliases for readability in templates.
 const h = escapeHtml;
@@ -418,7 +417,7 @@ function header(): string {
   // images. Rendered at twice the size it is shown at. While images are
   // blocked the alt text stands in, set like the word mark.
   const logoUrl = `${baseUrl()}/logos/platzeo-header.png`;
-  return `<tr><td class="pz-pad" style="padding:28px 40px;background-color:#ffffff;border-bottom:1px solid ${BORDER_COLOR};">
+  return `<tr><td class="pz-pad" style="padding:0 24px 28px;">
   <a href="${u(baseUrl())}" style="text-decoration:none;display:inline-block;">
     <img src="${u(logoUrl)}" alt="platzeo" width="131" height="34" style="display:block;border:0;outline:none;width:131px;height:34px;font-size:22px;font-weight:600;color:${BRAND_GREEN};" />
   </a>
@@ -451,26 +450,17 @@ function footer(context: MailContext, lang: EmailLang, note?: string): string {
     <img src="${u(`${baseUrl()}/logos/badge/powered-by-compact-color.png`)}" alt="Powered by platzeo" width="102" height="31" style="display:block;border:0;outline:none;width:102px;height:31px;font-size:12px;color:${TEXT_MUTED};" />
   </a>`;
 
-  return `<tr><td class="pz-pad" style="padding:24px 40px;background-color:${SURFACE};border-top:1px solid ${BORDER_COLOR};">
+  return `<tr><td class="pz-pad" style="padding:40px 24px 0;">
   ${badge}
   <p style="margin:0 0 12px;font-size:12px;color:${TEXT_MUTED};line-height:1.6;">
     ${contextNote}
   </p>
-  <table width="100%" cellpadding="0" cellspacing="0" role="presentation">
-    <tr>
-      <td style="padding-top:8px;border-top:1px solid ${BORDER_COLOR};">
-        <p style="margin:0 0 6px;font-size:12px;color:${TEXT_SECONDARY};line-height:1.6;">
-          <strong style="color:${TEXT_PRIMARY};">platzeo.de</strong> &ndash; ${c.footerService}
-        </p>
-        <p style="margin:0 0 6px;font-size:12px;color:${TEXT_MUTED};line-height:1.6;">
-          Rath &amp; Blume GbR &middot; Weing&auml;rten 22 &middot; 31134 Hildesheim &middot; ${c.footerCountry}<br>
-          ${c.footerBranch}: Am Dornbusch 23 &middot; 23730 Altenkrempe<br>
-          ${c.footerPhone}:
-          <a href="tel:+4951219570705" style="color:${TEXT_MUTED};text-decoration:none;">+49 5121 9570705</a>
-        </p>
-      </td>
-    </tr>
-  </table>
+  <p style="margin:0;font-size:12px;color:${TEXT_MUTED};line-height:1.6;">
+    <strong>platzeo.de</strong>, ${c.footerService}<br>
+    Weing&auml;rten 22, 31134 Hildesheim, ${c.footerCountry}<br>
+    ${c.footerBranch}: Am Dornbusch 23, 23730 Altenkrempe<br>
+    ${c.footerPhone}: <a href="tel:+4951219570705" style="color:${TEXT_MUTED};text-decoration:none;">+49 5121 9570705</a>
+  </p>
 </td></tr>`;
 }
 
@@ -490,18 +480,18 @@ function layout(
 <meta name="supported-color-schemes" content="light">
 <style>
   @media only screen and (max-width: 620px) {
-    .pz-outer { padding: 0 !important; }
-    .pz-pad { padding-left: 20px !important; padding-right: 20px !important; }
+    .pz-outer { padding: 24px 0 !important; }
+    .pz-pad { padding-left: 16px !important; padding-right: 16px !important; }
   }
 </style>
 </head>
-<body style="margin:0;padding:0;background-color:#eceae4;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
-<table class="pz-outer" width="100%" cellpadding="0" cellspacing="0" role="presentation" style="background-color:#eceae4;padding:32px 0;">
+<body style="margin:0;padding:0;background-color:#ffffff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+<table class="pz-outer" width="100%" cellpadding="0" cellspacing="0" role="presentation" style="background-color:#ffffff;padding:32px 0;">
 <tr><td align="center">
-<!--[if mso]><table width="600" cellpadding="0" cellspacing="0" role="presentation"><tr><td><![endif]-->
-<table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="width:100%;max-width:600px;background-color:#ffffff;border-radius:10px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,0.04);">
+<!--[if mso]><table width="576" cellpadding="0" cellspacing="0" role="presentation"><tr><td><![endif]-->
+<table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="width:100%;max-width:576px;">
 ${header()}
-<tr><td class="pz-pad" style="padding:36px 40px;background-color:#ffffff;overflow-wrap:anywhere;">
+<tr><td class="pz-pad" style="padding:0 24px;overflow-wrap:anywhere;">
   ${body}
 </td></tr>
 ${footer(context, lang, footerNote)}
@@ -522,13 +512,11 @@ function detailRow(label: string, value: string, last = false): string {
 
 /**
  * The details of a mail (restaurant, date, persons …): label and value
- * stacked, set off from the text by a line above and below. Not a box: a
- * grey bordered panel inside the white mail body was a box in a box, and
- * its side padding cost the values 48 px of a 360 px screen.
+ * stacked, set off from the text by space.
  */
 function detailTable(rows: string): string {
-  return `<table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="margin:20px 0;">
-<tr><td style="padding:20px 0;border-top:1px solid ${BORDER_COLOR};border-bottom:1px solid ${BORDER_COLOR};overflow-wrap:anywhere;">
+  return `<table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="margin:28px 0;">
+<tr><td style="overflow-wrap:anywhere;">
   ${rows}
 </td></tr>
 </table>`;
@@ -571,8 +559,8 @@ function detailsBlock(data: ReservationEmailData): string {
 
 function primaryButton(href: string, label: string): string {
   return `<table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="margin:28px 0 8px;">
-<tr><td align="center">
-  <a href="${u(href)}" style="display:inline-block;padding:14px 36px;background-color:${BRAND_GREEN};color:#ffffff;text-decoration:none;border-radius:6px;font-size:15px;font-weight:600;letter-spacing:0.2px;">
+<tr><td align="center" bgcolor="${BRAND_GREEN}" style="background-color:${BRAND_GREEN};border-radius:6px;">
+  <a href="${u(href)}" style="display:block;padding:14px 20px;color:#ffffff;text-decoration:none;font-size:16px;font-weight:600;line-height:20px;">
     ${h(label)}
   </a>
 </td></tr>
@@ -582,8 +570,8 @@ function primaryButton(href: string, label: string): string {
 /** The other answer next to a primary button: same size, only outlined. */
 function secondaryButton(href: string, label: string): string {
   return `<table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="margin:12px 0 8px;">
-<tr><td align="center">
-  <a href="${u(href)}" style="display:inline-block;padding:13px 35px;border:1px solid ${BRAND_GREEN};color:${BRAND_GREEN};text-decoration:none;border-radius:6px;font-size:15px;font-weight:600;letter-spacing:0.2px;">
+<tr><td align="center" style="border:1px solid ${BRAND_GREEN};border-radius:6px;">
+  <a href="${u(href)}" style="display:block;padding:13px 20px;color:${BRAND_GREEN};text-decoration:none;font-size:16px;font-weight:600;line-height:20px;">
     ${h(label)}
   </a>
 </td></tr>
@@ -594,7 +582,7 @@ function manageBlock(manageUrl: string | undefined, lang: EmailLang): string {
   if (!manageUrl) return "";
   const c = copy(lang);
   return `${primaryButton(manageUrl, c.manageButton)}
-<p style="margin:0;font-size:13px;color:${TEXT_MUTED};line-height:1.5;text-align:center;">
+<p style="margin:0;font-size:13px;color:${TEXT_MUTED};line-height:1.5;">
   ${c.manageHint}
 </p>`;
 }
@@ -604,7 +592,7 @@ function calendarBlock(links: ReservationEmailData["calendarLinks"], lang: Email
   if (!links) return "";
   const link = (href: string, label: string) =>
     `<a href="${u(href)}" style="color:${BRAND_GREEN};font-weight:600;white-space:nowrap;">${label}</a>`;
-  return `<p style="margin:20px 0 0;font-size:14px;color:${TEXT_SECONDARY};line-height:1.6;text-align:center;">
+  return `<p style="margin:20px 0 0;font-size:14px;color:${TEXT_SECONDARY};line-height:1.6;">
   ${copy(lang).calendar}: ${[link(links.google, "Google"), link(links.outlook, "Outlook"), link(links.file, "Apple")].join(", ")}
 </p>`;
 }
@@ -675,8 +663,8 @@ function kicker(text: string, color: string = TEXT_MUTED): string {
   return "";
 }
 
-function headline(text: string, color: string = BRAND_GREEN): string {
-  return `<h1 style="margin:0 0 16px;font-size:24px;font-weight:600;color:${color};line-height:1.3;">${text}</h1>`;
+function headline(text: string): string {
+  return `<h1 style="margin:0 0 16px;font-size:24px;font-weight:600;color:${TEXT_PRIMARY};line-height:1.3;">${text}</h1>`;
 }
 
 function paragraph(html: string): string {
@@ -738,7 +726,7 @@ export function bookingCancelledHtml(data: ReservationEmailData): string {
   const c = copy(data.lang);
   return layout(`
     ${kicker(c.cancelled.kicker, "#c0392b")}
-    ${headline(c.cancelled.title, TEXT_PRIMARY)}
+    ${headline(c.cancelled.title)}
     ${paragraph(c.greeting(data.guestName))}
     ${paragraph(c.cancelled.intro(data.restaurantName))}
     ${ownText(data, "above")}
@@ -755,7 +743,7 @@ export function bookingDeclinedHtml(data: ReservationEmailData): string {
   const c = copy(data.lang);
   return layout(`
     ${kicker(c.declined.kicker, "#c0392b")}
-    ${headline(c.declined.title, TEXT_PRIMARY)}
+    ${headline(c.declined.title)}
     ${paragraph(c.greeting(data.guestName))}
     ${paragraph(c.declined.intro(data.restaurantName))}
     ${detailsBlock(data)}
@@ -791,7 +779,7 @@ export function bookingUnansweredHtml(data: ReservationEmailData): string {
   const c = copy(data.lang);
   return layout(`
     ${kicker(c.unanswered.kicker, "#b8860b")}
-    ${headline(c.unanswered.title(data.today), TEXT_PRIMARY)}
+    ${headline(c.unanswered.title(data.today))}
     ${paragraph(c.greeting(data.guestName))}
     ${paragraph(c.unanswered.intro(data.restaurantName, data.today))}
     ${detailsBlock(data)}
@@ -808,7 +796,7 @@ export function bookingExpiredHtml(data: ReservationEmailData & { bookingUrl?: s
   const c = copy(data.lang);
   return layout(`
     ${kicker(c.expired.kicker, "#c0392b")}
-    ${headline(c.expired.title, TEXT_PRIMARY)}
+    ${headline(c.expired.title)}
     ${paragraph(c.greeting(data.guestName))}
     ${paragraph(c.expired.intro(data.restaurantName))}
     ${detailsBlock(data)}
@@ -838,7 +826,7 @@ export function bookingReminderHtml(data: ReservationEmailData): string {
 export function changeDeclinedHtml(data: ReservationEmailData): string {
   const c = copy(data.lang);
   return layout(`
-    ${headline(c.changeDeclined.title, TEXT_PRIMARY)}
+    ${headline(c.changeDeclined.title)}
     ${paragraph(c.greeting(data.guestName))}
     ${paragraph(c.changeDeclined.intro(data.restaurantName))}
     ${detailsBlock(data)}
@@ -1153,7 +1141,7 @@ export function guestLoyaltyCardIssuedHtml(data: {
     </td></tr>
     </table>
     ${primaryButton(data.cardUrl, t.mailOpenCard)}
-    <p style="margin:0;font-size:13px;color:${TEXT_MUTED};line-height:1.5;text-align:center;">${h(t.mailOpenCardHint)}</p>
+    <p style="margin:0;font-size:13px;color:${TEXT_MUTED};line-height:1.5;">${h(t.mailOpenCardHint)}</p>
     ${
       walletButtons.length
         ? `<table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="margin:20px 0 0;">
@@ -1206,7 +1194,7 @@ export function eventSignupConfirmedHtml(data: {
   ];
   const manage = data.manageUrl
     ? `${primaryButton(data.manageUrl, c.event.button)}
-<p style="margin:0;font-size:13px;color:${TEXT_MUTED};line-height:1.5;text-align:center;">
+<p style="margin:0;font-size:13px;color:${TEXT_MUTED};line-height:1.5;">
   ${c.event.manageHint}
 </p>`
     : "";
@@ -1243,7 +1231,7 @@ export function eventSignupCancelledHtml(data: GuestMailLang & {
     c.event.contact,
   );
   return layout(`
-    ${headline(c.event.cancelledTitle, TEXT_PRIMARY)}
+    ${headline(c.event.cancelledTitle)}
     ${paragraph(c.greeting(data.guestName))}
     ${paragraph(c.event.cancelledIntro(data.eventTitle, data.restaurantName))}
     ${detailTable(`${detailRow(c.labels.event, h(data.eventTitle))}
@@ -1272,7 +1260,7 @@ export function resourceBookingCancelledHtml(data: GuestMailLang & {
     c.resource.contact,
   );
   return layout(`
-    ${headline(c.resource.cancelledTitle, TEXT_PRIMARY)}
+    ${headline(c.resource.cancelledTitle)}
     ${paragraph(c.greeting(data.guestName))}
     ${paragraph(c.resource.cancelledIntro(data.resourceName, data.restaurantName))}
     ${detailTable(`${detailRow(c.labels.activity, h(data.resourceName))}
@@ -1315,7 +1303,7 @@ export function resourceBookingConfirmedHtml(data: {
       ${detailRow(c.labels.persons, h(data.partySize), !priceRow)}
       ${priceRow}`)}
     ${primaryButton(data.manageUrl, c.resource.button)}
-    <p style="margin:0;font-size:13px;color:${TEXT_MUTED};line-height:1.5;text-align:center;">
+    <p style="margin:0;font-size:13px;color:${TEXT_MUTED};line-height:1.5;">
       ${c.resource.manageHint}
     </p>
     ${phoneLine}
@@ -1339,5 +1327,4 @@ export {
   TEXT_SECONDARY,
   TEXT_MUTED,
   BORDER_COLOR,
-  SURFACE,
 };

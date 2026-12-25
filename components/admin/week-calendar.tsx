@@ -234,7 +234,6 @@ export function WeekCalendar({ date, onDateChange, onDayClick }: WeekCalendarPro
       <div
         ref={attachScroller}
         className="flex-1 min-h-0 overflow-auto rounded-lg bg-[var(--color-surface-container-lowest)]"
-        style={{ boxShadow: "var(--shadow-ambient)" }}
       >
         {loading ? (
           <div className="flex items-center justify-center h-64">

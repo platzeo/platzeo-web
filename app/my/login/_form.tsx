@@ -150,7 +150,6 @@ export function LoginForm({ lang }: { lang: GuestLang }) {
         </p>
       )}
       <h1 className="text-2xl font-display font-semibold">{t.loginTitle}</h1>
-      <p className="text-sm text-[var(--color-on-surface-variant)] mt-1 mb-8">{t.loginSubtitle}</p>
 
       {step === "email" && (
         <form onSubmit={handleEmailSubmit} className="space-y-5" noValidate>

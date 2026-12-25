@@ -123,7 +123,7 @@ export function notConfirmedHtml(data: NotConfirmedMail): string {
   );
   return layout(
     `
-    ${headline(k.title, TEXT_PRIMARY)}
+    ${headline(k.title)}
     ${paragraph(c.greeting(data.guestName))}
     ${paragraph(k.intro(data.restaurantName, title))}
     ${detailTable(

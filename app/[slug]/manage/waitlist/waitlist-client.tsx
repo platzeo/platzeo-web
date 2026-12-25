@@ -105,7 +105,7 @@ export function WaitlistClient({
     : { over: t.overTitle, waiting: t.waitingTitle, offered: t.offeredTitle, booked: t.bookedTitle }[view.state];
 
   return (
-    <div className="max-w-xl mx-auto px-6 py-8 space-y-6">
+    <div className="max-w-xl mx-auto px-4 sm:px-6 py-8 space-y-6">
       <h2 className="font-display text-xl font-semibold text-[var(--color-on-surface)]">{title}</h2>
       {over ? (
         <p className="text-sm text-[var(--color-on-surface-variant)]">{left ? t.leftText : t.overText}</p>

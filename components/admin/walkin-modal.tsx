@@ -226,9 +226,9 @@ export function WalkInModal() {
                   setGroupText("");
                 }}
                 className={cn(
-                  "h-14 rounded-lg font-display text-xl font-semibold transition-all",
+                  "h-14 rounded-lg font-display text-xl font-semibold transition-colors",
                   partySize === n
-                    ? "bg-[var(--color-primary)] text-white shadow-md scale-[1.02]"
+                    ? "bg-[var(--color-primary)] text-white"
                     : "bg-[var(--color-surface-container)] text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-high)]",
                 )}
               >
@@ -306,7 +306,7 @@ export function WalkInModal() {
                 hint={
                   presetFits
                     ? presetTable.hasWarning
-                      ? `Ausgewählter Tisch · Folge-Res. ${presetTable.warningTime}`
+                      ? `Ausgewählter Tisch, Folge-Res. ${presetTable.warningTime}`
                       : "Ausgewählter Tisch"
                     : `Nicht für ${displayedPartySize} ${displayedPartySize === 1 ? "Person" : "Personen"} vorgesehen`
                 }

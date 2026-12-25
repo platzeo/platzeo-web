@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect } from "react";
 import Link from "next/link";
-import { Armchair, ChevronDown, Globe, LayoutGrid, Link2, Map, Plus, Settings } from "lucide-react";
+import { ChevronDown, Globe, LayoutGrid, Link2, Map, Plus, Settings } from "lucide-react";
 import { AdminHeader, QuickAddButton, QuickWalkInButton } from "@/components/admin/header";
 import { Button } from "@/components/ui/button";
 import { useAccess } from "@/components/access-provider";
@@ -52,7 +52,7 @@ type ViewMode = "list" | "floorplan";
 const COMPACT_TILES = {
   main: "[@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:gap-3 [@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:py-3",
   row: "[@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:gap-2",
-  tile: "[@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:py-1.5 [@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:gap-2",
+  tile: "[@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:gap-2",
   figures: "[@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:flex [@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:items-baseline [@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:gap-1.5",
   count: "[@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:text-base",
   label: "[@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:mt-0",
@@ -135,8 +135,7 @@ function StatusDropdown({
         <div
           role="menu"
           aria-label={`Status von ${tableName}`}
-          className="absolute left-0 right-0 top-full mt-1 z-20 bg-[var(--color-surface-container-lowest)] rounded-lg py-1 min-w-[140px]"
-          style={{ boxShadow: "var(--shadow-ambient), 0 4px 16px rgba(0,0,0,0.12)" }}
+          className="absolute left-0 right-0 top-full mt-1 z-20 bg-[var(--color-surface-container-lowest)] rounded-lg py-1 min-w-[140px] floating"
         >
           {ALL_STATUSES.map((s) => {
             const sCfg = tableStatusConfig[s];
@@ -291,7 +290,7 @@ export default function TablesPage() {
                   className={cn(
                     "flex items-center gap-1.5 px-3 h-8 max-md:h-10 pointer-coarse:h-11 rounded-md text-sm font-medium transition-colors",
                     viewMode === "list"
-                      ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)] shadow-sm"
+                      ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)]"
                       : "text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]"
                   )}
                 >
@@ -305,7 +304,7 @@ export default function TablesPage() {
                   className={cn(
                     "flex items-center gap-1.5 px-3 h-8 max-md:h-10 pointer-coarse:h-11 rounded-md text-sm font-medium transition-colors",
                     viewMode === "floorplan"
-                      ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)] shadow-sm"
+                      ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)]"
                       : "text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]"
                   )}
                 >
@@ -360,10 +359,9 @@ export default function TablesPage() {
               <div
                 key={s}
                 className={cn(
-                  "bg-[var(--color-surface-container-lowest)] rounded-lg px-4 py-3 flex items-center gap-3",
+                  "flex items-center gap-3",
                   viewMode === "floorplan" && COMPACT_TILES.tile,
                 )}
-                style={{ boxShadow: "var(--shadow-ambient)" }}
               >
                 <span className={cn("w-2.5 h-2.5 rounded-full flex-shrink-0", cfg.dot)} />
                 <div className={cn("min-w-0", viewMode === "floorplan" && COMPACT_TILES.figures)}>
@@ -380,7 +378,7 @@ export default function TablesPage() {
                     {activities > 0 && (
                       <span data-testid={`tile-activities-${s}`}>
                         {" "}
-                        · {activities} {activities === 1 ? "Aktivität" : "Aktivitäten"}
+                        und {activities} {activities === 1 ? "Aktivität" : "Aktivitäten"}
                       </span>
                     )}
                   </p>
@@ -484,21 +482,10 @@ export default function TablesPage() {
                         setInfoTable(table);
                       }
                     }}
-                    className="rounded-lg p-3 relative cursor-pointer transition-shadow hover:shadow-md border text-left flex flex-col gap-2 min-w-0"
-                    style={{
-                      backgroundColor: statusTint(table.status),
-                      borderColor: STATUS_COLOR_VARS[table.status],
-                      boxShadow: "var(--shadow-ambient)",
-                    }}
+                    className="rounded-md p-4 relative cursor-pointer text-left flex flex-col gap-2 min-w-0"
+                    style={{ backgroundColor: statusTint(table.status) }}
                   >
                     <div className="flex items-start gap-2 min-w-0">
-                      <div className="w-8 h-8 rounded-md bg-[var(--color-surface-container-low)] flex items-center justify-center shrink-0">
-                        {table.shape === "round" ? (
-                          <div className="w-4 h-4 rounded-full border-2 border-[var(--color-on-surface-variant)] opacity-50" />
-                        ) : (
-                          <Armchair className="w-4 h-4 text-[var(--color-on-surface-variant)]" />
-                        )}
-                      </div>
                       <div className="flex-1 min-w-0">
                         <p className="font-display text-sm font-semibold text-[var(--color-on-surface)] leading-tight truncate">
                           {table.name}
@@ -511,17 +498,17 @@ export default function TablesPage() {
                         {table.isOnlineBookable && (
                           <span
                             title="Online buchbar"
-                            className="w-5 h-5 rounded-sm bg-[var(--color-primary)]/10 text-[var(--color-primary)] flex items-center justify-center"
+                            className="text-[var(--color-on-surface-variant)]"
                           >
-                            <Globe className="w-3 h-3" />
+                            <Globe className="w-4 h-4" />
                           </span>
                         )}
                         {(table.isCombinable || hasCombinable) && (
                           <span
                             title={combinableNames ? `Kombinierbar mit ${combinableNames}` : "Kombinierbar"}
-                            className="w-5 h-5 rounded-sm bg-[var(--color-primary)]/10 text-[var(--color-primary)] flex items-center justify-center"
+                            className="text-[var(--color-on-surface-variant)]"
                           >
-                            <Link2 className="w-3 h-3" />
+                            <Link2 className="w-4 h-4" />
                           </span>
                         )}
                       </div>
@@ -549,7 +536,7 @@ export default function TablesPage() {
                       </p>
                     )}
 
-                    <div className="pt-2 border-t border-[var(--color-surface-container)]">
+                    <div className="mt-auto pt-1">
                       <StatusDropdown
                         tableId={table.id}
                         tableName={table.name}
@@ -575,7 +562,7 @@ export default function TablesPage() {
                 <button
                   type="button"
                   onClick={() => openTableForm()}
-                  className="rounded-lg p-3 border-2 border-dashed border-[var(--color-outline-variant)] flex flex-col items-center justify-center gap-1.5 text-[var(--color-on-surface-variant)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] transition-colors min-h-[104px]"
+                  className="rounded-md p-4 border border-dashed border-[var(--color-outline-variant)] flex flex-col items-center justify-center gap-1.5 text-[var(--color-on-surface-variant)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] transition-colors min-h-[104px]"
                 >
                   <Plus className="w-5 h-5" />
                   <span className="text-sm font-medium">Neuer Tisch</span>

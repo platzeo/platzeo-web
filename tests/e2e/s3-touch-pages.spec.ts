@@ -110,7 +110,10 @@ test("the admin pages' own controls are finger-sized on touch and nothing sticks
       // The page's own tabs (a tab list or the section list), not a
       // header button of the same name such as "Benachrichtigungen".
       const own = page.locator("nav, [role=tablist]");
-      await own.getByRole("tab", { name: tab, exact: true }).or(own.getByRole("button", { name: tab, exact: true })).first().click();
+      // On a phone the section list is one field.
+      const field = page.locator("select[aria-label^='Bereich der']");
+      if (await field.isVisible()) await field.selectOption({ label: tab });
+      else await own.getByRole("tab", { name: tab, exact: true }).or(own.getByRole("button", { name: tab, exact: true })).first().click();
       for (const small of await tooSmall(page)) problems.push(`${path} [${tab}]: ${small}`);
     }
   }

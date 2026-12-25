@@ -283,7 +283,7 @@ export function BookingsTab({
   const qCanMail = qComing && qb?.guestHasEmail === true;
 
   return (
-    <div hidden={!active} className="max-w-4xl mx-auto">
+    <div hidden={!active} className="max-w-4xl">
       <div className="flex flex-wrap items-end gap-x-3 gap-y-3 mb-4">
         <div className="w-[calc(50%-0.375rem)] sm:w-36">
           <Select
@@ -338,7 +338,7 @@ export function BookingsTab({
         {loading ? "Buchungen werden geladen …" : error ? "" : plural(total, "Buchung", "Buchungen")}
         {openRequests > 0 && status !== "pending" && (
           <>
-            {" · "}
+            {", "}
             <button
               type="button"
               className="inline-flex items-center min-h-11 pointer-fine:min-h-0 font-medium text-[var(--color-status-pending)] underline underline-offset-2"
@@ -404,19 +404,18 @@ export function BookingsTab({
             className="mb-3"
           />
         )}
-        <ul className={cn("space-y-2", loading && "opacity-60")}>
+        <ul className={cn("divide-y divide-[var(--color-surface-container)]", loading && "opacity-60")}>
           {bookings.map((b) => (
             <li
               key={b.id}
-              className="bg-[var(--color-surface-container-lowest)] rounded-lg p-4"
-              style={{ boxShadow: "var(--shadow-ambient)" }}
+              className="py-4"
             >
               <div className="flex items-start justify-between gap-x-3 gap-y-2 flex-wrap">
                 <div className="min-w-0 flex-1 basis-56 [overflow-wrap:anywhere]">
                   <p className="font-medium text-[var(--color-on-surface)]">
                     {guestName(b.guest)}
                     <span className="text-[var(--color-on-surface-variant)] font-normal text-sm">
-                      {" · "}
+                      {", "}
                       {b.resource?.name ?? "Aktivität"}
                     </span>
                   </p>
@@ -433,7 +432,7 @@ export function BookingsTab({
                   </p>
                   {(b.guest?.email || b.guest?.phone) && (
                     <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">
-                      {[b.guest.email, b.guest.phone].filter(Boolean).join(" · ")}
+                      {[b.guest.email, b.guest.phone].filter(Boolean).join(", ")}
                     </p>
                   )}
                   {b.notes && <p className="text-xs text-[var(--color-on-surface-variant)] mt-1 italic">{b.notes}</p>}

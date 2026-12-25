@@ -7,8 +7,6 @@ import { Button } from "@/components/ui/button";
 import { NotificationPanel } from "@/components/admin/notification-panel";
 import { useAdminStore } from "@/lib/store";
 import { useAccess } from "@/components/access-provider";
-import { formatDate } from "@/lib/utils";
-import { todayAsLocalDate } from "@/lib/dates";
 
 /** One entry of the overflow menu of the header on a phone. */
 export interface HeaderMenuItem {
@@ -25,6 +23,7 @@ export interface HeaderMenuItem {
 
 interface AdminHeaderProps {
   title: string;
+  /** A fact about what is shown (a day, a number), never what the page is for. */
   subtitle?: string;
   /** Always beside the title; on a phone keep it to two buttons. */
   action?: React.ReactNode;
@@ -78,8 +77,7 @@ function HeaderMenu({ items }: { items: HeaderMenuItem[] }) {
         <div
           id={menuId}
           role="menu"
-          className="absolute right-0 top-full z-30 mt-1 min-w-52 rounded-md bg-[var(--color-surface-container-lowest)] py-1"
-          style={{ boxShadow: "0px 12px 32px rgba(25, 28, 30, 0.12)" }}
+          className="absolute right-0 top-full z-30 mt-1 min-w-52 rounded-md bg-[var(--color-surface-container-lowest)] py-1 floating"
         >
           {items.map((item) => {
             const Icon = item.checked ? Check : item.icon;
@@ -118,9 +116,6 @@ function HeaderMenu({ items }: { items: HeaderMenuItem[] }) {
 }
 
 export function AdminHeader({ title, subtitle, action, more }: AdminHeaderProps) {
-  // The restaurant's day, whatever zone the browser (or the server that
-  // renders this first) is in.
-  const today = todayAsLocalDate();
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   // Every open request from today on, whatever day a page is looking at.
   const { openRequests, openRequestsError, setSidebarOpen } = useAdminStore();
@@ -135,7 +130,7 @@ export function AdminHeader({ title, subtitle, action, more }: AdminHeaderProps)
           contents wrap, so nothing is pushed out of the viewport. On a phone
           the header stays at the top while the page scrolls: the menu
           button keeps its own row and never lies over the page (PF-03). */}
-      <header className="max-md:sticky max-md:top-0 max-md:z-20 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 sm:px-8 py-3 sm:py-5 bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)]">
+      <header className="max-md:sticky max-md:top-0 max-md:z-20 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 sm:px-8 py-2 sm:min-h-[4.5rem] bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)]">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-[1_1_9rem]">
           <button
             type="button"
@@ -149,13 +144,7 @@ export function AdminHeader({ title, subtitle, action, more }: AdminHeaderProps)
             <h1 className="font-display text-lg sm:text-xl font-semibold text-[var(--color-on-surface)] leading-tight truncate">
               {title}
             </h1>
-            {subtitle ? (
-              <p className="text-sm text-[var(--color-on-surface-variant)] mt-0.5">{subtitle}</p>
-            ) : (
-              <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5 hidden sm:block">
-                {formatDate(today)}
-              </p>
-            )}
+            {subtitle && <p className="truncate text-sm text-[var(--color-on-surface-variant)] mt-0.5">{subtitle}</p>}
           </div>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-3 min-w-0 max-w-full ml-auto [&>div]:flex-wrap [&>div]:justify-end [&>div]:min-w-0">

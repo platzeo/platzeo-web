@@ -1,6 +1,5 @@
 import Link from "next/link";
-import { FOCUS, InlinePanel } from "@/components/admin/access/ui";
-import { cn } from "@/lib/utils";
+import { InlinePanel } from "@/components/admin/access/ui";
 
 /** The help articles, one per system (lib/db/seed-docs.ts). */
 const SYSTEMS = [
@@ -23,7 +22,7 @@ export function WebsitesPanel() {
             <Link
               href={`/dokumentation/website-${slug}`}
               target="_blank"
-              className={cn("inline-flex min-h-9 items-center rounded-[4px] text-sm font-medium text-[var(--color-primary)] hover:underline pointer-coarse:min-h-11 pointer-coarse:text-base", FOCUS)}
+              className="inline-flex min-h-9 items-center rounded-[4px] text-sm font-medium text-[var(--color-primary)] hover:underline pointer-coarse:min-h-11 pointer-coarse:text-base"
             >
               {name}
             </Link>
