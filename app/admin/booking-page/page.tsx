@@ -358,12 +358,11 @@ function BookingPageEditor() {
     setTimeout(() => setCopied(null), 2000);
   }
 
-  const subtitle = "Gestalten Sie Ihre Online-Buchungsseite";
 
   if (loading) {
     return (
       <div className="flex-1 flex flex-col">
-        <AdminHeader title="Buchungsseite" subtitle={subtitle} />
+        <AdminHeader title="Buchungsseite" />
         <div className="flex-1 flex items-center justify-center">
           <Loader2 className="w-6 h-6 animate-spin text-[var(--color-outline)]" />
         </div>
@@ -374,7 +373,7 @@ function BookingPageEditor() {
   if (error && !restaurant) {
     return (
       <div className="flex-1 flex flex-col">
-        <AdminHeader title="Buchungsseite" subtitle={subtitle} />
+        <AdminHeader title="Buchungsseite" />
         <div className="flex-1 flex items-center justify-center">
           <p className="text-sm text-[var(--color-error)]" role="alert">{error}</p>
         </div>
@@ -519,7 +518,7 @@ function BookingPageEditor() {
 
   return (
     <div className="flex-1 flex flex-col">
-      <AdminHeader title="Buchungsseite" subtitle={subtitle} />
+      <AdminHeader title="Buchungsseite" />
 
       <div className="flex flex-col xl:flex-row flex-1 min-h-0">
         {/* Tab navigation. A column beside the editor only from `xl` up:
@@ -607,7 +606,7 @@ function BookingPageEditor() {
           )}
 
           {!isActive && (
-            <div className="max-w-lg mb-8 pl-4 border-l-4 border-[var(--color-error)]">
+            <div className="max-w-lg mb-8">
               <h3 className="font-display text-base font-semibold text-[var(--color-on-surface)] mb-1">
                 Die Online-Buchung ist ausgeschaltet
               </h3>
@@ -697,7 +696,7 @@ function BookingPageEditor() {
                   value={r.heroStyle ?? "gradient"}
                   onChange={e => setField("heroStyle", e.target.value)}
                   options={[
-                    { value: "gradient",   label: "Gradient-Übergang" },
+                    { value: "gradient",   label: "Farbe" },
                     { value: "fullwidth",  label: "Vollbreite" },
                     { value: "compact",    label: "Kompakt" },
                     { value: "sidebyside", label: "Nebeneinander" },
@@ -705,7 +704,7 @@ function BookingPageEditor() {
                 />
                 {sidebysideWithoutImage && (
                   <p className="text-xs text-[var(--color-on-surface-variant)] -mt-3">
-                    „Nebeneinander“ benötigt ein Hero-Bild – fällt sonst auf Gradient zurück.
+                    „Nebeneinander“ braucht ein Bild. Ohne Bild erscheint „Farbe“.
                   </p>
                 )}
 
@@ -1640,7 +1639,7 @@ function SegmentedControl<T extends string>({
             className={cn(
               "inline-flex items-center gap-1 h-10 pointer-coarse:h-11 lg:pointer-fine:h-7 px-3 lg:pointer-fine:px-2 rounded text-xs font-medium transition-colors cursor-pointer",
               active
-                ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)] shadow-sm"
+                ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)]"
                 : "text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]"
             )}
           >

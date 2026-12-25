@@ -15,11 +15,11 @@ export function StaffAppStoreProvider({ url, children }: { url: string | null; c
 }
 
 /** One sentence with the link to the listing, or nothing while there is none. */
-export function StaffAppStoreNote({ className }: { className?: string }) {
+export function StaffAppStoreNote() {
   const url = useContext(PlayUrlContext);
   if (!url) return null;
   return (
-    <p className={className}>
+    <p>
       Die App gibt es für Handys und Tablets mit Android. Installieren Sie sie auf dem Gerät aus Google Play:{" "}
       <a href={url} target="_blank" rel="noopener noreferrer" className="font-medium text-[var(--color-primary)] underline underline-offset-2">
         {PLAY_LINK_TEXT}

@@ -193,12 +193,7 @@ export function StatusText({ status, className }: { status: CardStatus; classNam
 /** A line that says why the page is read-only, with the way out where there is one. */
 export function Note({ children, tone = "info" }: { children: React.ReactNode; tone?: "info" | "warning" }) {
   return (
-    <div
-      className="bg-[var(--color-surface-container-low)] px-4 py-3 text-sm leading-snug text-[var(--color-on-surface)] rounded-r-md"
-      style={{
-        borderLeft: `4px solid ${tone === "warning" ? "var(--color-status-pending)" : "var(--color-outline)"}`,
-      }}
-    >
+    <div className={cn("text-sm leading-snug", tone === "warning" ? "text-[var(--color-status-pending)]" : "text-[var(--color-on-surface)]")}>
       {children}
     </div>
   );

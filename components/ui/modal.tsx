@@ -48,7 +48,7 @@ export function Modal({ open, onClose, title, children, className, dirty, footer
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4">
       {/* Backdrop */}
       <div
-        className="absolute inset-0 bg-black/40 backdrop-blur-[2px]"
+        className="absolute inset-0 bg-black/40"
         onClick={requestClose}
       />
       {/* Panel: the header and the footer stay, the content between them scrolls */}
@@ -60,8 +60,7 @@ export function Modal({ open, onClose, title, children, className, dirty, footer
         tabIndex={-1}
         className={cn(
           "relative bg-[var(--color-surface-container-lowest)] w-full flex flex-col outline-none",
-          "max-h-[94dvh] sm:max-h-[90vh] rounded-xl",
-          "shadow-[0px_24px_64px_rgba(25,28,30,0.18)]",
+          "max-h-[94dvh] sm:max-h-[90vh] rounded-xl floating",
           className ?? "max-w-lg"
         )}
       >

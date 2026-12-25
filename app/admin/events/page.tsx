@@ -2,7 +2,6 @@
 
 import { useEffect, useState, useCallback, useRef } from "react";
 import {
-  PartyPopper,
   Plus,
   Pencil,
   Trash2,
@@ -69,13 +68,7 @@ function EventImage({ url, restaurantId }: { url: string | null; restaurantId: s
     };
   }, [usable, url]);
 
-  if (!url) {
-    return (
-      <div className="h-32 gradient-primary flex items-center justify-center">
-        <PartyPopper className="w-10 h-10 text-white/60" />
-      </div>
-    );
-  }
+  if (!url) return null;
   if (!usable || failedUrl === url) {
     return (
       <div className="h-32 bg-[var(--color-surface-container-high)] flex flex-col items-center justify-center gap-1 text-[var(--color-on-surface-variant)]">
@@ -237,11 +230,10 @@ export default function EventsPage() {
     return (
       <article
         key={ev.id}
-        className="bg-[var(--color-surface-container-lowest)] rounded-xl overflow-hidden flex flex-col min-w-0"
-        style={{ boxShadow: "var(--shadow-ambient)" }}
+        className="flex flex-col min-w-0"
       >
         <EventImage url={ev.imageUrl} restaurantId={overview.restaurant?.id ?? ""} />
-        <div className="p-5 flex flex-col flex-1 min-w-0">
+        <div className="pt-4 flex flex-col flex-1 min-w-0">
           <h3 className="font-display text-base font-semibold text-[var(--color-on-surface)] [overflow-wrap:anywhere] hyphens-auto">
             {ev.title}
           </h3>
@@ -344,7 +336,6 @@ export default function EventsPage() {
     <div className="flex-1 flex flex-col overflow-hidden">
       <AdminHeader
         title="Veranstaltungen"
-        subtitle="Konzerte, Themenabende, Privatfeiern – mit Anmeldung oder gesperrten Tischen"
         action={
           canManage ? (
             <Button
@@ -371,7 +362,7 @@ export default function EventsPage() {
             {error && (
               <div
                 role="alert"
-                className="rounded-lg bg-[var(--color-error-container)] text-[var(--color-on-error-container)] p-4 text-sm mb-4 max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-3"
+                className="rounded-lg bg-[var(--color-error-container)] text-[var(--color-on-error-container)] p-4 text-sm mb-4 max-w-5xl flex flex-wrap items-center justify-between gap-3"
               >
                 <span>{error}</span>
                 <Button size="sm" variant="secondary" className="pointer-coarse:h-11" onClick={() => load()}>
@@ -380,19 +371,13 @@ export default function EventsPage() {
               </div>
             )}
             {refreshing && (
-              <div className="flex items-center gap-2 text-xs text-[var(--color-on-surface-variant)] mb-3 max-w-5xl mx-auto">
+              <div className="flex items-center gap-2 text-xs text-[var(--color-on-surface-variant)] mb-3 max-w-5xl">
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
                 Wird aktualisiert…
               </div>
             )}
             {!loaded ? null : events.length === 0 ? (
-              <div
-                className="rounded-xl bg-[var(--color-surface-container-lowest)] p-8 sm:p-12 text-center max-w-xl mx-auto"
-                style={{ boxShadow: "var(--shadow-ambient)" }}
-              >
-                <div className="w-14 h-14 rounded-full bg-[var(--color-surface-container-high)] flex items-center justify-center mx-auto mb-4">
-                  <PartyPopper className="w-7 h-7 text-[var(--color-on-surface-variant)]" />
-                </div>
+              <div className="max-w-xl">
                 <h2 className="font-display text-lg font-semibold text-[var(--color-on-surface)] mb-2">
                   Noch keine Veranstaltungen
                 </h2>
@@ -414,9 +399,9 @@ export default function EventsPage() {
                 )}
               </div>
             ) : (
-              <div className="max-w-5xl mx-auto">
+              <div className="max-w-5xl">
                 {upcoming.length > 0 ? (
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-10">
                     {upcoming.map((ev) => renderCard(ev, false))}
                   </div>
                 ) : (
@@ -432,7 +417,7 @@ export default function EventsPage() {
                     >
                       Vergangene Veranstaltungen
                     </h2>
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-10">
                       {past.map((ev) => renderCard(ev, true))}
                     </div>
                   </section>

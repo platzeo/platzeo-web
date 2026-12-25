@@ -905,8 +905,7 @@ export default function UsersPage() {
               />
               {pendingEmail && (
                 <div
-                  className="pl-4 leading-relaxed text-[var(--color-on-surface-variant)]"
-                  style={{ borderLeft: "4px solid var(--color-status-pending)" }}
+                  className="leading-relaxed text-[var(--color-on-surface-variant)]"
                   data-testid="pending-email"
                 >
                   <p className="font-semibold text-[var(--color-on-surface)]">Neue Adresse wartet auf Bestätigung</p>
@@ -1051,7 +1050,7 @@ export default function UsersPage() {
                         </button>
                       )}
                       {removing === m.restaurantId && (
-                        <div className="sm:col-span-3 space-y-2 pl-4" style={{ borderLeft: "4px solid var(--color-error)" }}>
+                        <div className="sm:col-span-3 space-y-2">
                           <p className="leading-relaxed text-[var(--color-on-surface)]">
                             {personLabel(selected)} verliert den Zugang zu {m.restaurantName}. Angemeldete Geräte
                             der Staff App und verbundene Anwendungen dieser Person werden für dieses Restaurant

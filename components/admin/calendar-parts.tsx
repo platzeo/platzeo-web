@@ -336,7 +336,7 @@ export function Segmented<T extends string>({
               "min-h-8 [@media(pointer:coarse)]:min-h-11 px-3 rounded-md text-sm font-medium whitespace-nowrap transition-colors",
               stretch && "flex-1 sm:flex-none max-sm:px-1",
               selected
-                ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)] shadow-sm"
+                ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)]"
                 : "text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]",
             )}
           >
@@ -688,7 +688,7 @@ export function DayColumn({
               onClick={() => onOpen(r.id)}
               title={describe}
               aria-label={describe}
-              className="block w-full h-full rounded-md overflow-hidden text-left transition-shadow hover:shadow-md cursor-pointer"
+              className="block w-full h-full rounded-md overflow-hidden text-left hover:brightness-95 cursor-pointer"
               style={{
                 borderLeft: `3px solid ${statusColor[r.status]}`,
                 backgroundColor: statusBg[r.status],

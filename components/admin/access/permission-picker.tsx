@@ -12,7 +12,7 @@ import {
   togglePermission,
 } from "@/lib/permissions/describe";
 import { cn } from "@/lib/utils";
-import { FOCUS, TextAction } from "./ui";
+import { TextAction } from "./ui";
 
 type Note = { group: string; text: string };
 
@@ -162,10 +162,7 @@ export function PermissionPicker({
                       checked={selected.has(row.key)}
                       disabled={disabled}
                       onChange={(e) => toggle(group.key, row.key, e.target.checked)}
-                      className={cn(
-                        "mt-0.5 h-[18px] w-[18px] flex-shrink-0 cursor-pointer rounded-[3px] accent-[var(--color-primary)] disabled:cursor-default",
-                        FOCUS,
-                      )}
+                      className="mt-0.5 h-[18px] w-[18px] flex-shrink-0 cursor-pointer rounded-[3px] accent-[var(--color-primary)] disabled:cursor-default"
                     />
                     <label
                       htmlFor={id}

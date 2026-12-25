@@ -128,7 +128,7 @@ export function ChangeForm({
 
   return (
     <div className="space-y-6">
-      <h2 className="font-display text-lg font-semibold text-[var(--color-on-surface)]">{g.change}</h2>
+      <h2 className="font-display text-xl font-semibold text-[var(--color-on-surface)]">{g.change}</h2>
       <p className="text-sm text-[var(--color-on-surface-variant)]">
         {g.soFar(`${g.day(current.date)}, ${g.uhr(current.time)}, ${g.persons(current.partySize)}`)}
       </p>

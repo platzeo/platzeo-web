@@ -62,13 +62,10 @@ export default async function MyDashboard({
               <li key={card.id}>
                 <Link
                   href={`/my/cards/${card.id}`}
-                  className={`block rounded-2xl p-5 transition-transform duration-150 hover:-translate-y-0.5 ${
+                  className={`block rounded-2xl p-5 ${
                     status === "active" ? "" : "opacity-70"
                   }`}
-                  style={{
-                    background: `linear-gradient(135deg, ${color.fill}, ${color.container})`,
-                    color: color.on,
-                  }}
+                  style={{ backgroundColor: color.fill, color: color.on }}
                 >
                   <div className="flex items-center gap-2 mb-4 text-sm font-medium">
                     {logo && (

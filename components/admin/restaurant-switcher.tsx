@@ -13,7 +13,6 @@ import { cn } from "@/lib/utils";
 /** From this many restaurants on, the list gets a search field. */
 const SEARCH_FROM = 7;
 
-const RING = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70";
 
 /**
  * Switches the active restaurant (decision R3). Rendered in the admin
@@ -63,7 +62,6 @@ export function RestaurantSwitcher() {
       href={ADD_RESTAURANT_PATH}
       className={cn(
         "flex items-center gap-2 rounded-md px-3 py-2 pointer-coarse:min-h-11 text-xs text-[var(--color-inverse-on-surface-muted)] hover:bg-white/5 hover:text-[var(--color-inverse-on-surface)] transition-colors",
-        RING,
       )}
     >
       <Plus className="w-3.5 h-3.5 opacity-70" aria-hidden />
@@ -156,7 +154,6 @@ export function RestaurantSwitcher() {
         onClick={() => (open ? close() : setOpen(true))}
         className={cn(
           "w-full flex items-center justify-between gap-2 rounded-md bg-white/10 px-3 h-9 pointer-coarse:h-11 text-sm text-[var(--color-inverse-on-surface)] hover:bg-white/15 cursor-pointer",
-          RING,
         )}
       >
         <span>Restaurant wechseln</span>
@@ -188,7 +185,6 @@ export function RestaurantSwitcher() {
               aria-label="Restaurant suchen"
               className={cn(
                 "mb-2 w-full h-9 rounded-md bg-white/10 px-3 text-sm text-[var(--color-inverse-on-surface)] placeholder:text-[var(--color-inverse-on-surface-muted)] outline-none",
-                RING,
               )}
             />
           )}
@@ -207,7 +203,6 @@ export function RestaurantSwitcher() {
                       "w-full flex items-start gap-2 rounded-md px-3 py-2 text-left cursor-pointer transition-colors disabled:cursor-default",
                       current ? "bg-white/10" : "hover:bg-white/5",
                       busy !== null && busy !== r.id && "opacity-50",
-                      RING,
                     )}
                   >
                     <span className="min-w-0 flex-1">

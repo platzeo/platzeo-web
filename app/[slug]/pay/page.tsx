@@ -78,7 +78,7 @@ export default async function PayPage({ params, searchParams }: Props) {
         logoAlt={r.name ?? title}
         heroImageUrl={r.heroImageUrl ?? null}
       />
-      <main className="mx-auto w-full max-w-md px-4 py-8">
+      <main className="mx-auto w-full max-w-xl px-4 sm:px-6 py-8">
         <PayClient slug={slug} token={typeof query.token === "string" ? query.token : null} lang={lang} />
       </main>
       <footer className="flex justify-center px-4 pb-8 text-[var(--color-on-surface-variant)]">

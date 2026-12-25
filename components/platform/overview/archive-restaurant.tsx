@@ -151,8 +151,7 @@ export function ArchiveNotice({ outcome, onDismiss }: { outcome: ArchiveOutcome;
       role="status"
       tabIndex={-1}
       data-testid="archive-notice"
-      className="mb-8 max-w-prose scroll-mt-24 pl-4 text-sm leading-relaxed text-[var(--color-on-surface)] outline-none"
-      style={{ borderLeft: `4px solid var(${unreachedTotal > 0 ? "--color-status-pending" : "--color-primary"})` }}
+      className="mb-8 max-w-prose scroll-mt-24 text-sm leading-relaxed text-[var(--color-on-surface)] outline-none"
     >
       <p>{outcome.text}</p>
       {unreachedTotal > 0 && (
@@ -317,8 +316,7 @@ export function ArchiveAction({
     <div
       role="group"
       aria-label={`${restaurant.name} archivieren`}
-      className="mt-4 w-full max-w-xl pl-4"
-      style={{ borderLeft: "4px solid var(--color-status-pending)" }}
+      className="mt-4 w-full max-w-xl"
     >
       <p className="text-sm font-semibold text-[var(--color-on-surface)]">{restaurant.name} archivieren?</p>
       <div className="mt-1.5 space-y-1.5 text-sm leading-relaxed text-[var(--color-on-surface-variant)]">

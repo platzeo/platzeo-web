@@ -70,7 +70,7 @@ export function LabelEditor({
   return (
     <div
       ref={rootRef}
-      className="absolute z-40 rounded-md bg-[var(--color-surface-container-lowest)] border border-[var(--color-outline-variant)] shadow-lg p-1.5"
+      className="absolute z-40 rounded-md bg-[var(--color-surface-container-lowest)] p-1.5 floating"
       style={{ left: x, top: y, width }}
       onPointerDown={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}

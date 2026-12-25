@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
 import type { AccessOverview } from "@/lib/permissions/overview";
+import { buttonClass } from "@/components/ui/button";
 
 const SUPPORT_MAIL = "support@platzeo.de";
 
@@ -146,7 +147,7 @@ export function NoRestaurant({ overview }: { overview: AccessOverview }) {
           <div className="mt-10 flex flex-wrap items-center gap-x-6 gap-y-3 text-sm">
             <Link
               href="/platform/overview"
-              className="inline-flex h-10 pointer-coarse:h-11 items-center rounded-md gradient-primary px-4 font-medium text-white"
+              className={buttonClass()}
             >
               Zur Übersicht der Organisation
             </Link>
@@ -207,8 +208,7 @@ export function NoRestaurant({ overview }: { overview: AccessOverview }) {
         {locked && overview.restaurant?.lockReason && (
           <p
             data-testid="lock-reason"
-            className="mt-4 pl-4 text-sm leading-relaxed text-[var(--color-on-surface)] break-words"
-            style={{ borderLeft: "4px solid var(--color-error)" }}
+            className="mt-4 text-sm leading-relaxed text-[var(--color-on-surface)] break-words"
           >
             <span className="block text-xs text-[var(--color-on-surface-variant)]">Grund der Sperre</span>
             {overview.restaurant.lockReason}
@@ -255,7 +255,7 @@ export function NoRestaurant({ overview }: { overview: AccessOverview }) {
           {hasPlatformArea && (
             <Link
               href="/platform/restaurants"
-              className="inline-flex h-10 pointer-coarse:h-11 items-center rounded-md gradient-primary px-4 font-medium text-white"
+              className={buttonClass()}
             >
               Zur Restaurant-Übersicht
             </Link>

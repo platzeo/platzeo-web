@@ -70,7 +70,6 @@ export function ArchivedBanner() {
       role="status"
       data-testid="archived-banner"
       className="flex-shrink-0 bg-[var(--color-surface-container-low)] px-4 py-3 text-sm leading-relaxed text-[var(--color-on-surface)] sm:px-8"
-      style={{ borderLeft: "4px solid var(--color-status-pending)" }}
     >
       <p>
         <span className="font-semibold">{restaurant.name} ist archiviert.</span>{" "}

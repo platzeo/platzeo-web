@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useId, useRef, useCallback } from "react";
-import { Check, Loader2, Mail } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -28,6 +28,7 @@ import { REVIEW_NOTICE } from "@/lib/reviews/rules";
 import { historyDepth, useHistoryDepth } from "@/components/booking/history-depth";
 import { PrivacyNote } from "@/components/booking/privacy-note";
 import { CalendarLinks } from "@/components/booking/calendar-links";
+import { DetailRow } from "@/components/booking/detail-row";
 import { GroupRequestForm } from "@/components/booking/group-request-form";
 import { guestTexts } from "@/components/booking/guest-texts";
 import {
@@ -1001,7 +1002,7 @@ export function BookingForm({
   const isRequest = !!booking.time && slots.some((s) => s.time === booking.time && s.requestMode);
 
   const headingLine = heading ? (
-    <h2 className="font-display text-lg font-semibold text-[var(--color-on-surface)] mb-6">{heading}</h2>
+    <h2 className="font-display text-xl font-semibold text-[var(--color-on-surface)] mb-4">{heading}</h2>
   ) : null;
 
   if (done) {
@@ -1043,16 +1044,11 @@ export function BookingForm({
       : null;
 
     return (
-      <>
-      {headingLine}
-      <div className="flex flex-col items-center justify-center py-16 gap-4 text-center">
-        <div className="w-16 h-16 rounded-full gradient-primary primary-edge flex items-center justify-center mb-2">
-          {verificationRequired || repeated ? <Mail className="w-8 h-8 text-[var(--color-on-primary)]" /> : <Check className="w-8 h-8 text-[var(--color-on-primary)]" />}
-        </div>
-        <h2 className="font-display text-2xl font-semibold text-[var(--color-on-surface)]">
+      <div className="space-y-6" role="status">
+        <h2 className="font-display text-xl font-semibold text-[var(--color-on-surface)]">
           {title}
         </h2>
-        <p className="text-[var(--color-on-surface-variant)] text-sm max-w-xs">
+        <p className="text-[var(--color-on-surface-variant)] text-sm">
           {customBody
             ? customBody
             : titleKey === "verify"
@@ -1064,24 +1060,17 @@ export function BookingForm({
         {/* A restaurant's own text replaces ours; the guest should still
             learn that a mail is on its way, and to which address. */}
         {customBody && !repeated && booking.email && (
-          <p className="text-[var(--color-on-surface-variant)] text-xs max-w-xs [overflow-wrap:anywhere]">
+          <p className="text-[var(--color-on-surface-variant)] text-sm [overflow-wrap:anywhere]">
             {t.mailSentTo(booking.email)}
           </p>
         )}
-        <div className="mt-4 bg-[var(--color-surface-container-low)] rounded-lg px-6 py-4 text-sm space-y-2 w-full max-w-xs">
-          <div className="flex justify-between">
-            <span className="text-[var(--color-on-surface-variant)]">{t.summaryDate}</span>
-            <span className="font-medium text-[var(--color-on-surface)]">{formatBookingDate(booking.date, lang)}</span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-[var(--color-on-surface-variant)]">{t.summaryTime}</span>
-            <span className="font-medium text-[var(--color-on-surface)]">{booking.time}{t.timesUhr ? ` ${t.timesUhr}` : ""}</span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-[var(--color-on-surface-variant)]">{t.summaryPersons}</span>
-            <span className="font-medium text-[var(--color-on-surface)]">{booking.partySize}</span>
-          </div>
-        </div>
+        <SummaryRows
+          rows={[
+            { label: t.summaryDate, value: formatBookingDate(booking.date, lang) },
+            { label: t.summaryTime, value: t.timesUhr ? `${booking.time} ${t.timesUhr}` : booking.time },
+            { label: t.summaryPersons, value: String(booking.partySize) },
+          ]}
+        />
         {visit && (
           <CalendarLinks
             links={calendarLinks(visit)}
@@ -1089,11 +1078,14 @@ export function BookingForm({
             lang={lang}
           />
         )}
-        <Button variant="tertiary" onClick={() => { setDone(false); setRepeated(false); setStep("datetime"); setBooking(b => ({ ...b, date: "", time: "" })); }}>
+        <button
+          type="button"
+          onClick={() => { setDone(false); setRepeated(false); setStep("datetime"); setBooking(b => ({ ...b, date: "", time: "" })); }}
+          className="inline-flex items-center pointer-coarse:min-h-11 text-sm font-medium text-[var(--color-primary-text)] hover:underline"
+        >
           {t.anotherBooking}
-        </Button>
+        </button>
       </div>
-      </>
     );
   }
 
@@ -1226,10 +1218,7 @@ export function BookingForm({
             </p>
             <div
               aria-busy={availabilityLoading}
-              className={cn(
-                "bg-[var(--color-surface-container-low)] rounded-lg p-1 @sm:p-2 @md:p-4 transition-opacity",
-                availabilityLoading && "opacity-60",
-              )}
+              className={cn("transition-opacity", availabilityLoading && "opacity-60")}
             >
               <MonthCalendar
                 year={calMonth.year}
@@ -1245,13 +1234,13 @@ export function BookingForm({
                 lang={lang}
               />
               {availableDays.size === 0 && !availabilityLoading && (
-                <p className="text-sm text-[var(--color-on-surface-variant)] text-center mt-4" role="status">
+                <p className="text-sm text-[var(--color-on-surface-variant)] mt-4" role="status">
                   {t.noAvailabilityMonth(booking.partySize)}
                 </p>
               )}
               {/* Why these days cannot be chosen. */}
               {closedHolidays.length > 0 && !availabilityLoading && (
-                <p className="text-xs text-[var(--color-on-surface-variant)] text-center mt-3">
+                <p className="text-xs text-[var(--color-on-surface-variant)] mt-3">
                   {t.closedHolidays(closedHolidays.map((d) => [d.date, holidayName(d.holiday, lang)] as const))}
                 </p>
               )}
@@ -1282,14 +1271,9 @@ export function BookingForm({
                   </div>
                 </div>
               ) : slots.length === 0 ? (
-                <div className="bg-[var(--color-surface-container-low)] rounded-lg p-6 text-center">
-                  <p className="text-sm text-[var(--color-on-surface-variant)]">
-                    {t.noTimes}
-                  </p>
-                  <p className="text-xs text-[var(--color-on-surface-variant)] mt-1">
-                    {t.pickAnother}
-                  </p>
-                </div>
+                <p className="text-sm text-[var(--color-on-surface-variant)]">
+                  {t.noTimes} {t.pickAnother}
+                </p>
               ) : (
                 <>
                   <p id={`${uid}-time-label`} className="text-sm font-medium text-[var(--color-on-surface-variant)] mb-3">
@@ -1356,14 +1340,14 @@ export function BookingForm({
           }}
         >
           {/* Booking summary */}
-          <div className="flex items-center justify-between px-4 py-3 bg-[var(--color-surface-container-low)] rounded-lg text-sm">
-            <span className="text-[var(--color-on-surface)]">
-              {formatBookingDate(booking.date, lang)} · {booking.time}{t.timesUhr ? ` ${t.timesUhr}` : ""} · {booking.partySize} {booking.partySize === 1 ? t.person : t.persons}
+          <div className="flex items-start justify-between gap-4 text-sm">
+            <span className="font-medium text-[var(--color-on-surface)]">
+              {formatBookingDate(booking.date, lang)}, {booking.time}{t.timesUhr ? ` ${t.timesUhr}` : ""}, {booking.partySize} {booking.partySize === 1 ? t.person : t.persons}
             </span>
             <button
               type="button"
               onClick={() => setStep("datetime")}
-              className="text-xs text-[var(--color-primary-text)] hover:underline ml-3 flex-shrink-0 pointer-coarse:min-h-11 pointer-coarse:-my-2"
+              className="font-medium text-[var(--color-primary-text)] hover:underline flex-shrink-0 pointer-coarse:min-h-11 pointer-coarse:-my-3"
             >
               {t.change}
             </button>
@@ -1503,7 +1487,7 @@ export function BookingForm({
               <button
                 type="button"
                 onClick={() => setShowNotes(true)}
-                className="text-xs text-[var(--color-primary-text)] hover:underline text-left pointer-coarse:min-h-11"
+                className="text-sm font-medium text-[var(--color-primary-text)] hover:underline text-left pointer-coarse:min-h-11"
               >
                 {t.notesAdd}
               </button>
@@ -1605,8 +1589,8 @@ export function BookingForm({
       {/* Step 3: Confirm */}
       {step === "confirm" && (
         <div className="space-y-6">
-          <div className="bg-[var(--color-surface-container-low)] rounded-lg p-5 space-y-3">
-            {[
+          <SummaryRows
+            rows={[
               { label: t.summaryDate, value: formatBookingDate(booking.date, lang) },
               { label: t.summaryTime, value: t.timesUhr ? `${booking.time} ${t.timesUhr}` : booking.time },
               { label: t.summaryPersons, value: `${booking.partySize} ${booking.partySize === 1 ? t.person : t.persons}` },
@@ -1618,18 +1602,8 @@ export function BookingForm({
                 .map((f) => ({ label: f.label, value: (customFieldValues[f.id] ?? "").trim() }))
                 .filter((row) => row.value),
               ...(booking.notes ? [{ label: t.summaryNotes, value: booking.notes }] : []),
-            ].map(({ label, value }, i) => (
-              // Both sides may wrap, also inside a word: a long field label or
-              // an address without spaces used to push the row out of the box.
-              // The label does not shrink below its own width (up to 45%):
-              // next to a long address "E-Mail" broke into single letters
-              // (S2FP-1). Only a label wider than that wraps.
-              <div key={`${i}-${label}`} className="flex justify-between gap-4 text-sm">
-                <span className="text-[var(--color-on-surface-variant)] shrink-0 max-w-[45%] [overflow-wrap:anywhere]">{label}</span>
-                <span className="text-[var(--color-on-surface)] font-medium text-right min-w-0 [overflow-wrap:anywhere]">{value}</span>
-              </div>
-            ))}
-          </div>
+            ]}
+          />
 
           {isRequest && !payment.guarantee && (
             <p className="text-sm text-[var(--color-on-surface-variant)]">{t.requestNotice}</p>
@@ -1698,11 +1672,22 @@ export function BookingForm({
       )}
 
       {footerText && (
-        <p className="text-xs text-[var(--color-on-surface-variant)] text-center mt-6">
+        <p className="text-xs text-[var(--color-on-surface-variant)] mt-6">
           {footerText}
         </p>
       )}
     </div>
+  );
+}
+
+/** What was chosen and typed, one line each: the same rows as on the manage page. */
+function SummaryRows({ rows }: { rows: { label: string; value: string }[] }) {
+  return (
+    <dl className="space-y-3">
+      {rows.map(({ label, value }, i) => (
+        <DetailRow key={`${i}-${label}`} label={label} value={value} />
+      ))}
+    </dl>
   );
 }
 

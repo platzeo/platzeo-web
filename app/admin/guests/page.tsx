@@ -634,7 +634,6 @@ export default function GuestsPage() {
         <div className="flex items-center gap-3 flex-wrap">
           <label
             className="flex items-center gap-2 bg-[var(--color-surface-container-lowest)] rounded-md px-3 h-[46px] pointer-fine:h-9 border border-[var(--color-surface-container-high)] w-full @xl:w-auto @xl:max-w-sm @xl:flex-1"
-            style={{ boxShadow: "var(--shadow-ambient)" }}
           >
             <Search className="w-4 h-4 text-[var(--color-outline)] flex-shrink-0" aria-hidden />
             <span className="sr-only">Gäste suchen</span>
@@ -663,7 +662,7 @@ export default function GuestsPage() {
                 className={cn(
                   "h-11 pointer-fine:h-8 px-3 rounded text-sm pointer-fine:text-xs font-medium whitespace-nowrap transition-colors cursor-pointer",
                   filter === key
-                    ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)] shadow-sm"
+                    ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)]"
                     : "text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]",
                 )}
               >
@@ -725,8 +724,7 @@ export default function GuestsPage() {
         ) : (
           <>
             <div
-              className="bg-[var(--color-surface-container-lowest)] rounded-lg overflow-hidden"
-              style={{ boxShadow: "var(--shadow-ambient)" }}
+              className="-mx-4 sm:-mx-6"
             >
               {/* Header: only where the table has room */}
               <div className={cn("hidden px-6 border-b border-[var(--color-surface-container)]", GRID)}>
@@ -1312,7 +1310,7 @@ export default function GuestsPage() {
                       <div
                         role="alertdialog"
                         aria-label={`${fullName(detail)} löschen`}
-                        className="-mt-1 border-l-4 border-[var(--color-error)] pl-4 space-y-3"
+                        className="-mt-1 space-y-3"
                       >
                         <p className="text-sm font-semibold text-[var(--color-on-surface)] break-words">
                           {fullName(detail)} wirklich löschen?

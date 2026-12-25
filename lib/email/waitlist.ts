@@ -130,7 +130,7 @@ export async function waitlistMail(data: WaitlistMail): Promise<MailMessage> {
           : [data.withdrawn ? c.ended.withdrawn(data.restaurantName) : c.ended.expired, c.ended.next];
   const html = layout(
     `
-    ${headline(own.title, data.kind === "ended" || data.kind === "closed" ? TEXT_PRIMARY : undefined)}
+    ${headline(own.title)}
     ${paragraph(c.greeting(data.guestName))}
     ${texts.map(paragraph).join("\n    ")}
     ${detailTable(

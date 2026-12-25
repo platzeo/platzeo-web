@@ -44,7 +44,7 @@ export function ImpersonationBar({
   }, [over, expiresAt]);
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-4 py-2 bg-[var(--color-primary)] text-white text-sm">
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-4 py-2 bg-[var(--color-primary)] text-white text-sm [--focus-ring:white]">
       <div className="flex min-w-0 items-start gap-2">
         <Shield className="mt-0.5 h-3.5 w-3.5 flex-shrink-0" aria-hidden />
         <p className="min-w-0 break-words leading-snug">
@@ -64,7 +64,7 @@ export function ImpersonationBar({
       </div>
       <button
         onClick={handleBack}
-        className="flex flex-shrink-0 items-center gap-1.5 px-3 py-1 rounded-md bg-white/15 hover:bg-white/25 transition-colors text-xs font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:px-4 [@media(pointer:coarse)]:text-sm"
+        className="flex flex-shrink-0 items-center gap-1.5 px-3 py-1 rounded-md bg-white/15 hover:bg-white/25 transition-colors text-xs font-medium cursor-pointer [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:px-4 [@media(pointer:coarse)]:text-sm"
       >
         <ArrowLeft className="w-3 h-3" aria-hidden />
         Zurück zur Plattform

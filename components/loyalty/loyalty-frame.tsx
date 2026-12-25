@@ -95,15 +95,7 @@ export async function LoyaltyFrame({
         className={`relative flex flex-col justify-end overflow-hidden ${
           heroImageUrl ? "min-h-[300px] sm:min-h-[360px] lg:min-h-[440px]" : "min-h-[220px] lg:min-h-[300px]"
         }`}
-        style={
-          heroImageUrl
-            ? { backgroundColor: "var(--color-primary)" }
-            : {
-                backgroundColor: "var(--color-primary)",
-                backgroundImage:
-                  "radial-gradient(120% 140% at 0% 0%, var(--color-primary) 35%, var(--color-primary-container) 100%)",
-              }
-        }
+        style={{ backgroundColor: "var(--color-primary)" }}
       >
         {heroImageUrl ? (
           <>
@@ -112,37 +104,27 @@ export async function LoyaltyFrame({
               className="absolute inset-0 bg-cover bg-center"
               style={{ backgroundImage: `url(${heroImageUrl})` }}
             />
-            {/* 30 % over the whole picture, and 45 % more behind the text
-                below: together 61 %, so white text keeps 4.5:1 on a white
-                photo (HERO_IMAGE_OVERLAY is 60 %). */}
-            <div aria-hidden="true" className="absolute inset-0 bg-black/30" />
+            {/* HERO_IMAGE_OVERLAY: white text keeps 4.5:1 on a white photo. */}
+            <div aria-hidden="true" className="absolute inset-0 bg-black/60" />
           </>
         ) : (
           <span
             aria-hidden="true"
             className="absolute -right-6 -bottom-24 lg:-bottom-36 font-display text-[18rem] lg:text-[26rem] font-extrabold leading-none tracking-tight select-none"
-            // The primary colour on the lighter end of the field: text that
-            // crosses the letter keeps the contrast it has on the colour.
-            style={{ color: "var(--color-primary)" }}
+            // The second tone of the colour: text that crosses the letter is
+            // readable on it too (primaryFillColors).
+            style={{ color: "var(--color-primary-container)" }}
           >
             {initialOf(title)}
           </span>
         )}
-        <div
-          className="marketing-gutter relative pt-16 pb-8 lg:pb-14"
-          style={
-            heroImageUrl
-              ? { backgroundImage: "linear-gradient(180deg, rgba(0,0,0,0) 0, rgba(0,0,0,0.45) 3.5rem)" }
-              : undefined
-          }
-        >
+        <div className="marketing-gutter relative pt-16 pb-8 lg:pb-14">
           {logo && (
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={logo}
               alt=""
-              className="mb-5 w-12 h-12 lg:w-14 lg:h-14 rounded-md object-cover"
-              style={{ backgroundColor: "var(--hero-glass-bg)" }}
+              className="mb-5 h-12 lg:h-14 w-auto max-w-48 object-contain"
             />
           )}
           <h1

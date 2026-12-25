@@ -4,8 +4,7 @@ import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { accessRequest, useAccessAction } from "@/components/admin/access/request";
-import { CopyButton, FOCUS, InlineError, InlinePanel, Muted, TextAction, relativeDay } from "@/components/admin/access/ui";
-import { cn } from "@/lib/utils";
+import { CopyButton, InlineError, InlinePanel, Muted, TextAction, relativeDay } from "@/components/admin/access/ui";
 import { RadioRow } from "./controls";
 
 type Feed = { url: string | null; showNames: boolean; createdAt: string; lastReadAt: string | null };
@@ -64,7 +63,7 @@ export function CalendarPanel({ onChanged }: { onChanged: () => Promise<void> })
       </fieldset>
 
       {!feed && (
-        <Button className={cn("mt-4", FOCUS)} disabled={action.pending} onClick={() => void run({ method: "PUT", json: { showNames } })}>
+        <Button className="mt-4" disabled={action.pending} onClick={() => void run({ method: "PUT", json: { showNames } })}>
           Adresse erstellen
         </Button>
       )}
@@ -81,10 +80,7 @@ export function CalendarPanel({ onChanged }: { onChanged: () => Promise<void> })
             <CopyButton value={feed.url} label="Adresse kopieren" />
             <a
               href={feed.url.replace(/^https?:/, "webcal:")}
-              className={cn(
-                "inline-flex h-8 items-center rounded-[6px] text-sm font-medium text-[var(--color-primary)] pointer-coarse:min-h-11 pointer-coarse:text-base",
-                FOCUS,
-              )}
+              className="inline-flex h-8 items-center rounded-[6px] text-sm font-medium text-[var(--color-primary)] pointer-coarse:min-h-11 pointer-coarse:text-base"
             >
               Im Kalender öffnen
             </a>
@@ -104,13 +100,13 @@ export function CalendarPanel({ onChanged }: { onChanged: () => Promise<void> })
               <div className="mt-3 flex flex-wrap gap-2">
                 <Button
                   variant="destructive"
-                  className={FOCUS}
+                 
                   disabled={action.pending}
                   onClick={() => void run({ method: confirming === "renew" ? "POST" : "DELETE" })}
                 >
                   {confirming === "renew" ? "Neue Adresse erstellen" : "Abo beenden"}
                 </Button>
-                <Button variant="ghost" className={FOCUS} disabled={action.pending} onClick={() => setConfirming(null)}>
+                <Button variant="ghost" disabled={action.pending} onClick={() => setConfirming(null)}>
                   Abbrechen
                 </Button>
               </div>

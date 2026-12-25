@@ -12,6 +12,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CalendarLinks } from "@/components/booking/calendar-links";
+import { DetailRow } from "@/components/booking/detail-row";
 import { guestTexts } from "@/components/booking/guest-texts";
 import { PartySizePicker } from "@/components/booking/pickers";
 import { calendarLinks } from "@/lib/calendar-file";
@@ -341,15 +342,6 @@ function useBookingPageHref(slug: string, linkLang: BookingLang | null): string 
   return linkLang ? `${path}?lang=${linkLang}` : path;
 }
 
-function DetailRow({ label, value }: { label: string; value: React.ReactNode }) {
-  return (
-    <div className="flex justify-between gap-4 text-sm">
-      <dt className="flex-shrink-0 max-w-[45%] text-[var(--color-on-surface-variant)] [overflow-wrap:anywhere]">{label}</dt>
-      <dd className="min-w-0 text-right font-medium text-[var(--color-on-surface)] whitespace-pre-line [overflow-wrap:anywhere]">{value}</dd>
-    </div>
-  );
-}
-
 export function ManageClient({ slug, kind, token, lang, linkLang, askComing, restaurant }: ManageClientProps) {
   const t = getBookingStrings(lang);
   const s = STRINGS[lang];
@@ -466,7 +458,7 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
 
   if (loading) {
     return (
-      <div className="max-w-xl mx-auto px-6 py-16 flex items-center justify-center gap-3 text-[var(--color-on-surface-variant)]">
+      <div className="max-w-xl mx-auto px-4 sm:px-6 py-16 flex items-center justify-center gap-3 text-[var(--color-on-surface-variant)]">
         <Loader2 className="w-5 h-5 animate-spin" />
         <span className="text-sm">{s.loading}</span>
       </div>
@@ -475,7 +467,7 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
 
   if (error && !data) {
     return (
-      <div className="max-w-xl mx-auto px-6 py-10">
+      <div className="max-w-xl mx-auto px-4 sm:px-6 py-10">
         <h2 className="font-display text-xl font-semibold text-[var(--color-on-surface)] mb-2">{s.invalidTitle}</h2>
         <p className="text-sm text-[var(--color-on-surface-variant)]">{error}</p>
         {/* A dead link is not a dead end: the booking page is one tap away. */}
@@ -507,7 +499,7 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
 
   if (changing && canChange) {
     return (
-      <div className="max-w-xl mx-auto px-6 py-8">
+      <div className="max-w-xl mx-auto px-4 sm:px-6 py-8">
         <ChangeForm
           slug={slug}
           token={token}
@@ -555,7 +547,7 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
       : null;
 
   return (
-    <div className="max-w-xl mx-auto px-6 py-8 space-y-8">
+    <div className="max-w-xl mx-auto px-4 sm:px-6 py-8 space-y-8">
       {notice && (
         <p role="status" className="text-sm font-medium text-[var(--color-on-surface)]">{notice}</p>
       )}
@@ -598,7 +590,7 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
 
       <section>
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 mb-5">
-          <h2 className="font-display text-lg font-semibold text-[var(--color-on-surface)]">
+          <h2 className="font-display text-xl font-semibold text-[var(--color-on-surface)]">
             {s.details[kind]}
           </h2>
           {/* Plain text with a dot in the status colour, no pill (G-33). */}

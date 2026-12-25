@@ -171,9 +171,6 @@ export default function NewRestaurantPage() {
   if (submitted) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center gap-6 px-8">
-        <div className="w-16 h-16 rounded-full gradient-primary flex items-center justify-center">
-          <Check className="w-8 h-8 text-white" />
-        </div>
         <div className="text-center space-y-2">
           <h2 className="font-display text-2xl font-bold text-[var(--color-on-surface)]">
             Restaurant erstellt!
@@ -256,7 +253,7 @@ export default function NewRestaurantPage() {
                 >
                   <div className={cn(
                     "w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0 text-xs font-bold",
-                    isActive && "gradient-primary text-white",
+                    isActive && "bg-[var(--color-primary)] text-white",
                     !isActive && isDone && "bg-[var(--color-primary)]/10 text-[var(--color-primary)]",
                     !isActive && !isDone && "bg-[var(--color-surface-container-high)] text-[var(--color-outline)]"
                   )}>

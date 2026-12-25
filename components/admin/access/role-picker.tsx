@@ -3,7 +3,6 @@
 import { useId } from "react";
 import type { Permission } from "@/lib/permissions/catalogue";
 import { cn } from "@/lib/utils";
-import { FOCUS } from "./ui";
 
 export type BuiltInRoleOption = {
   key: string;
@@ -92,10 +91,7 @@ export function RolePicker({
                 disabled={off}
                 onChange={() => onChange(option.value)}
                 aria-describedby={`${id}-text`}
-                className={cn(
-                  "mt-0.5 h-[18px] w-[18px] flex-shrink-0 cursor-pointer accent-[var(--color-primary)] disabled:cursor-default",
-                  FOCUS,
-                )}
+                className="mt-0.5 h-[18px] w-[18px] flex-shrink-0 cursor-pointer accent-[var(--color-primary)] disabled:cursor-default"
               />
               <div className="min-w-0">
                 <label

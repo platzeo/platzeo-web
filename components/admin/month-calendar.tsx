@@ -186,7 +186,6 @@ export function MonthCalendar({
           names: it shows how many there are and opens the day on a tap. */}
       <div
         className="flex-1 min-h-0 overflow-auto rounded-lg bg-[var(--color-surface-container-lowest)] @container"
-        style={{ boxShadow: "var(--shadow-ambient)" }}
       >
         {loading ? (
           <div className="flex items-center justify-center h-64">

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
-import { Check, KeyRound, Loader2, Shield, User, X } from "lucide-react";
+import { Check, Loader2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
@@ -234,19 +234,13 @@ export function AccountSettings() {
   }
 
   return (
-    <div className="space-y-6 max-w-2xl">
+    <div className="space-y-12 max-w-2xl">
       {/* ── Profil ── */}
-      <section
-        className="bg-[var(--color-surface-container-lowest)] rounded-lg overflow-hidden"
-        style={{ boxShadow: "var(--shadow-ambient)" }}
-      >
-        <div className="px-6 py-4 border-b border-[var(--color-surface-container)] flex items-center gap-2">
-          <User className="w-4 h-4 text-[var(--color-on-surface-variant)]" />
-          <h2 className="font-display text-base font-semibold text-[var(--color-on-surface)]">
+      <section>
+        <h2 className="font-display text-base font-semibold text-[var(--color-on-surface)]">
             Mein Profil
           </h2>
-        </div>
-        <div className="px-6 py-6 space-y-5">
+        <div className="mt-5 space-y-5">
           <div className="grid grid-cols-2 gap-4">
             <Input
               label="Vorname"
@@ -288,8 +282,7 @@ export function AccountSettings() {
           )}
           {pendingEmail && (
             <div
-              className="pl-4 text-sm leading-relaxed text-[var(--color-on-surface-variant)]"
-              style={{ borderLeft: "4px solid var(--color-status-pending)" }}
+              className="text-sm leading-relaxed text-[var(--color-on-surface-variant)]"
               data-testid="pending-email"
               role="status"
             >
@@ -342,7 +335,6 @@ export function AccountSettings() {
 
           <div className="flex flex-wrap items-start justify-between gap-3 pt-2 border-t border-[var(--color-surface-container-low)]">
             <div className="flex min-w-0 items-start gap-1.5">
-              <Shield className="mt-0.5 w-3.5 h-3.5 flex-shrink-0 text-[var(--color-on-surface-variant)]" />
               {access ? (
                 <AccountRole overview={access.overview} />
               ) : (
@@ -383,18 +375,12 @@ export function AccountSettings() {
       </section>
 
       {/* ── Passwort ── */}
-      <section
-        className="bg-[var(--color-surface-container-lowest)] rounded-lg overflow-hidden"
-        style={{ boxShadow: "var(--shadow-ambient)" }}
-      >
-        <div className="px-6 py-4 border-b border-[var(--color-surface-container)] flex items-center gap-2">
-          <KeyRound className="w-4 h-4 text-[var(--color-on-surface-variant)]" />
-          <h2 className="font-display text-base font-semibold text-[var(--color-on-surface)]">
+      <section>
+        <h2 className="font-display text-base font-semibold text-[var(--color-on-surface)]">
             Passwort ändern
           </h2>
-        </div>
         <form
-          className="px-6 py-6 space-y-5"
+          className="mt-5 space-y-5"
           onSubmit={(e) => { e.preventDefault(); handlePasswordChange(); }}
         >
           <Input

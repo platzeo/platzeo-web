@@ -271,7 +271,7 @@ function RewardEditor({
   }
 
   return (
-    <div className="space-y-3 pl-4" style={{ borderLeft: "4px solid var(--color-primary)" }} data-testid="reward-editor">
+    <div className="space-y-3" data-testid="reward-editor">
       <div className="grid sm:grid-cols-2 gap-3">
         <Field label="Titel" error={errors.title}>
           <input value={r.title} onChange={(e) => set("title", e.target.value)} maxLength={200} placeholder="z. B. Großer Kaffee gratis" className={controlCls} />

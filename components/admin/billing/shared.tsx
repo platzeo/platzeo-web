@@ -109,12 +109,12 @@ export function Section({
 }
 
 const TONE_COLOR: Record<Tone, string> = {
-  neutral: "var(--color-primary)",
-  warning: "var(--color-status-pending)",
-  critical: "var(--color-error)",
+  neutral: "text-[var(--color-on-surface)]",
+  warning: "text-[var(--color-status-pending)]",
+  critical: "text-[var(--color-error)]",
 };
 
-/** A statement with the 4px accent line of the design system. */
+/** How the subscription stands; the colour of the headline says how urgent it is. */
 export function Statement({
   tone = "neutral",
   headline,
@@ -125,8 +125,8 @@ export function Statement({
   children?: React.ReactNode;
 }) {
   return (
-    <div className="pl-4" style={{ borderLeft: `4px solid ${TONE_COLOR[tone]}` }}>
-      <p className="text-sm font-semibold text-[var(--color-on-surface)]">{headline}</p>
+    <div>
+      <p className={cn("text-sm font-semibold", TONE_COLOR[tone])}>{headline}</p>
       {children && (
         <div className="mt-1 text-sm leading-relaxed text-[var(--color-on-surface-variant)]">
           {children}

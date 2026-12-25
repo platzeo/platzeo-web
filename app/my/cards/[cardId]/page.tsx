@@ -71,7 +71,7 @@ export default async function MyCardDetail({ params }: Props) {
 
       <div
         className="rounded-2xl p-6 mb-6"
-        style={{ background: `linear-gradient(135deg, ${color.fill}, ${color.container})`, color: color.on }}
+        style={{ backgroundColor: color.fill, color: color.on }}
       >
         <div className="flex items-center gap-2">
           {logo && (

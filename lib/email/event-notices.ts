@@ -17,7 +17,6 @@ import {
   layout,
   paragraph,
   restaurantContactLine,
-  BORDER_COLOR,
   TEXT_MUTED,
   TEXT_PRIMARY,
   type EmailLang,
@@ -97,7 +96,7 @@ function details(rows: [string, string][]): string {
   <p style="margin:0 0 ${i === rows.length - 1 ? 0 : 16}px;font-size:16px;font-weight:600;color:${TEXT_PRIMARY};">${value}</p>`,
     )
     .join("\n  ");
-  return `<div style="margin:20px 0;padding:20px 0;border-top:1px solid ${BORDER_COLOR};border-bottom:1px solid ${BORDER_COLOR};">
+  return `<div style="margin:28px 0;">
   ${body}
 </div>`;
 }
@@ -119,7 +118,7 @@ function noticeHtml(kind: "signupCancelled" | "eventCancelled", params: EventNot
   );
   return layout(
     `
-    ${headline(c[kind].title, TEXT_PRIMARY)}
+    ${headline(c[kind].title)}
     ${paragraph(c.greeting(params.guestName))}
     ${paragraph(c[kind].intro(params.eventTitle, params.restaurantName))}
     ${details([

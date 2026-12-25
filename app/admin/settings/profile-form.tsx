@@ -207,7 +207,7 @@ export function ProfileForm({
               Ihre Buchungsseite: <span className="text-[var(--color-on-surface)]">{host(values.slug.trim().toLowerCase() || restaurant.slug)}</span>
             </p>
             {slugChanged ? (
-              <p className="text-xs text-[var(--color-on-surface)] mt-2 pl-3 border-l-4 border-[var(--color-status-pending)]">
+              <p className="text-xs text-[var(--color-on-surface)] mt-2">
                 Sie ändern die Adresse Ihrer Buchungsseite. Links, QR-Codes und eingebettete Formulare mit {host(restaurant.slug)} leiten
                 danach noch {REDIRECT_MONTHS} Monate auf die neue Adresse weiter.
               </p>

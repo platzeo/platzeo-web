@@ -52,7 +52,6 @@ function SupportList() {
     <>
       <AdminHeader
         title="Support"
-        subtitle="Ihre Anfragen an das Platzeo-Team"
         action={
           tickets && tickets.length > 0 ? (
             <Link href={newHref}>

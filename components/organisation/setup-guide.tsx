@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Check, ChevronDown, Circle, CircleDot, Loader2 } from "lucide-react";
+import { buttonClass } from "@/components/ui/button";
 import { useAccess } from "@/components/access-provider";
 import { missingLegalLinks } from "@/lib/organisation/legal-links";
 import { onSetupChanged } from "@/lib/organisation/setup-events";
@@ -24,8 +25,7 @@ const TOUCH_TARGET =
 const LINK = "font-medium text-[var(--color-primary)] hover:underline";
 
 // The action of the step to do next: a small filled button.
-const PRIMARY_ACTION =
-  "gradient-primary inline-flex h-9 items-center justify-center gap-1.5 rounded-[6px] px-3.5 text-sm font-medium text-[var(--color-on-primary)] hover:opacity-90 active:opacity-80 disabled:opacity-60 cursor-pointer max-sm:h-11 pointer-coarse:h-11";
+const PRIMARY_ACTION = buttonClass("primary", "md", "max-sm:h-11");
 
 /** The guide's steps: the four of setup.ts, plus the address of a signup. */
 type GuideStepId = SetupStep | "email";

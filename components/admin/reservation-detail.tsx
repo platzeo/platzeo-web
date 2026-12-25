@@ -10,7 +10,7 @@ import {
   type ReservationChanges,
   type ReservationUpdateResult,
 } from "@/lib/store";
-import { StatusRibbon } from "@/components/ui/status-ribbon";
+import { StatusLabel } from "@/components/ui/status-label";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { NumberInput } from "@/components/ui/number-input";
@@ -741,7 +741,7 @@ export function ReservationDetail() {
         <div className="space-y-6">
           {/* Status + source */}
           <div className="flex items-center gap-3 flex-wrap">
-            <StatusRibbon status={reservation.status} label={specialStatusLabel(reservation)} />
+            <StatusLabel status={reservation.status} label={specialStatusLabel(reservation)} />
             <span className="text-sm text-[var(--color-on-surface-variant)]">
               über {SOURCE_LABELS[reservation.source] ?? reservation.source}
             </span>

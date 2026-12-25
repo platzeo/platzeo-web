@@ -6,10 +6,9 @@ import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SettingsShell } from "@/components/admin/settings-nav";
 import { useAccess } from "@/components/access-provider";
-import { cn } from "@/lib/utils";
 import { AssistantInstructions } from "@/components/organisation/assistant-connect";
 import { accessRequest, useAccessAction } from "./request";
-import { BackToConnections, FOCUS, InlineError, InlinePanel, Muted, SectionTitle, Statement, TextAction, formatDay, relativeDay } from "./ui";
+import { BackToConnections, InlineError, InlinePanel, Muted, SectionTitle, Statement, TextAction, formatDay, relativeDay } from "./ui";
 
 type ConnectedApplication = {
   id: string;
@@ -65,7 +64,7 @@ export function ConnectedAppsPage() {
   const applications = listing?.applications ?? [];
 
   return (
-    <SettingsShell active="connections" subtitle="Websites und Anwendungen mit Zugriff">
+    <SettingsShell active="connections">
       <div className="max-w-4xl">
         <BackToConnections />
         <div className="min-w-0 max-w-xl">
@@ -78,7 +77,7 @@ export function ConnectedAppsPage() {
             unter{" "}
             <Link
               href="/admin/settings/api-keys"
-              className={cn("rounded-[2px] text-[var(--color-primary)] underline underline-offset-2", FOCUS)}
+              className="rounded-[2px] text-[var(--color-primary)] underline underline-offset-2"
             >
               API-Schlüssel
             </Link>
@@ -95,7 +94,7 @@ export function ConnectedAppsPage() {
         {loadError && !listing && (
           <div className="mt-8">
             <InlineError message={loadError} />
-            <Button variant="secondary" className={cn("mt-4", FOCUS)} onClick={() => void load()}>
+            <Button variant="secondary" className="mt-4" onClick={() => void load()}>
               Erneut versuchen
             </Button>
           </div>
@@ -202,7 +201,7 @@ function ApplicationRow({
             <Button
               variant="destructive"
               disabled={action.pending}
-              className={FOCUS}
+             
               onClick={async () => {
                 const ok = await action.run(() =>
                   accessRequest(`/api/admin/connected-apps/${app.id}`, { method: "DELETE" }),
@@ -218,7 +217,7 @@ function ApplicationRow({
             <Button
               variant="ghost"
               disabled={action.pending}
-              className={FOCUS}
+             
               onClick={() => {
                 setConfirming(false);
                 window.setTimeout(() => disconnectButton.current?.focus(), 0);

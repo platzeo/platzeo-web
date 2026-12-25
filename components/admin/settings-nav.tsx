@@ -38,9 +38,6 @@ export function isSettingsTab(value: unknown): value is SettingsTabId {
   return SETTINGS_SECTIONS.some((s) => s.id === value && !("href" in s));
 }
 
-const FOCUS =
-  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)] focus-visible:ring-offset-1";
-
 /**
  * The section list of the settings area: a column on desktop, a row that
  * scrolls sideways on a phone. On the settings page `onSelect` switches the
@@ -78,9 +75,8 @@ export function SettingsNav({
       <nav
         ref={nav}
         aria-label="Bereiche der Einstellungen"
-        // On a phone the row scrolls sideways. The fade on its right edge
-        // shows that it goes on; the padding lets the last entry leave it.
-        className="flex md:flex-col gap-0.5 overflow-x-auto py-2 md:py-0 md:space-y-0.5 pr-10 md:pr-0 [mask-image:linear-gradient(to_right,black_calc(100%_-_2.5rem),transparent)] md:[mask-image:none]"
+        // On a phone the row scrolls sideways.
+        className="flex md:flex-col gap-0.5 overflow-x-auto p-1 md:py-0"
       >
         {visible.map((section) => {
           const current = section.id === active;
@@ -90,7 +86,7 @@ export function SettingsNav({
                 key={section.id}
                 href={section.href}
                 aria-current={current ? "page" : undefined}
-                className={cn(base, "flex items-center justify-between gap-2", current ? on : off, FOCUS)}
+                className={cn(base, "flex items-center justify-between gap-2", current ? on : off)}
               >
                 <span>{section.label}</span>
                 {"leaves" in section && <ChevronRight className="w-3 h-3 opacity-40" aria-hidden />}
@@ -104,7 +100,7 @@ export function SettingsNav({
                 type="button"
                 onClick={() => onSelect(section.id)}
                 aria-current={current ? "page" : undefined}
-                className={cn(base, "cursor-pointer", current ? on : off, FOCUS)}
+                className={cn(base, "cursor-pointer", current ? on : off)}
               >
                 {section.label}
               </button>
@@ -114,7 +110,7 @@ export function SettingsNav({
             <Link
               key={section.id}
               href={`/admin/settings?tab=${section.id}`}
-              className={cn(base, off, FOCUS)}
+              className={cn(base, off)}
             >
               {section.label}
             </Link>
@@ -128,16 +124,14 @@ export function SettingsNav({
 /** Frame of a page below /admin/settings: header, section list, content. */
 export function SettingsShell({
   active,
-  subtitle,
   children,
 }: {
   active: SettingsSectionId;
-  subtitle: string;
   children: React.ReactNode;
 }) {
   return (
     <div className="flex-1 flex flex-col">
-      <AdminHeader title="Einstellungen" subtitle={subtitle} />
+      <AdminHeader title="Einstellungen" />
       <div className="flex flex-col md:flex-row flex-1 min-h-0">
         <SettingsNav active={active} />
         {/* No scroll box of its own: the page column scrolls, so a save bar

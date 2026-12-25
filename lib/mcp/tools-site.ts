@@ -77,7 +77,7 @@ const pageInput = z.object({
   fontFamily: R.fontFamily.describe(`One of: ${BOOKING_FONTS.join(", ")}`),
   cornerRadius: R.cornerRadius.describe("Rounding of corners in pixels, 0–24"),
   buttonStyle: R.buttonStyle.describe('"filled", "outlined" or "soft"'),
-  heroStyle: R.heroStyle.describe('Top of the page: "gradient", "fullwidth" (large picture), "compact" or "sidebyside"'),
+  heroStyle: R.heroStyle.describe('Top of the page: "gradient" (plain colour or the picture), "fullwidth" (large picture), "compact" or "sidebyside"'),
   customCss: R.customCss.describe("Extra CSS for the booking page, for people who ask for it. No @import, url() or backslashes. null removes it."),
   pageTitle: R.pageTitle.describe("Heading of the page. null for the restaurant's name."),
   welcomeText: R.welcomeText.describe("Short welcome under the heading"),

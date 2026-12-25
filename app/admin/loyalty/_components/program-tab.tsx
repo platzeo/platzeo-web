@@ -397,7 +397,7 @@ export function ProgramTab({
       </div>
 
       {!readOnly && (
-        <div className="sticky bottom-0 -mx-4 sm:-mx-8 px-4 sm:px-8 py-3 mt-4 bg-[var(--color-surface)]/95 backdrop-blur" data-testid="loyalty-save-bar">
+        <div className="sticky bottom-0 -mx-4 sm:-mx-8 px-4 sm:px-8 py-3 mt-4 bg-[var(--color-surface)]" data-testid="loyalty-save-bar">
           {askMode ? (
             <div role="alertdialog" aria-label="Belohnungsart wechseln" className="flex flex-wrap items-center gap-3 justify-end">
               <p className="text-sm flex-1 min-w-[14rem]">

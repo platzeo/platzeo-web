@@ -16,8 +16,6 @@ import {
   formatEur,
 } from "@/lib/billing/plans";
 import {
-  BORDER_COLOR,
-  SURFACE,
   TEXT_MUTED,
   TEXT_PRIMARY,
   TEXT_SECONDARY,
@@ -51,12 +49,8 @@ function factsTable(facts: [string, string][]): string {
 </tr>`,
     )
     .join("\n");
-  return `<table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="background-color:${SURFACE};border:1px solid ${BORDER_COLOR};border-radius:8px;margin:20px 0;">
-<tr><td style="padding:18px 22px;">
-  <table cellpadding="0" cellspacing="0" role="presentation">
+  return `<table cellpadding="0" cellspacing="0" role="presentation" style="margin:28px 0;">
 ${rows}
-  </table>
-</td></tr>
 </table>`;
 }
 

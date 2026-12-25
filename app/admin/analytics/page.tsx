@@ -84,30 +84,22 @@ function Kpi({
   label,
   value,
   sub,
-  accent,
 }: {
   label: string;
   value: string | number;
   sub?: string;
-  accent: string;
 }) {
   return (
-    <div className="flex items-start gap-3 min-w-0">
-      <div
-        className="w-[3px] self-stretch rounded-full flex-shrink-0"
-        style={{ backgroundColor: accent }}
-      />
-      <div className="min-w-0">
-        <p className="font-display text-2xl sm:text-[1.75rem] font-semibold leading-none text-[var(--color-on-surface)] break-words">
-          {typeof value === "number" ? formatNumber(value) : value}
-        </p>
-        <p className="text-xs font-medium text-[var(--color-on-surface-variant)] mt-2">
-          {label}
-        </p>
-        {sub && (
-          <p className="text-xs text-[var(--color-outline)] mt-0.5">{sub}</p>
-        )}
-      </div>
+    <div className="min-w-0">
+      <p className="font-display text-2xl sm:text-[1.75rem] font-semibold leading-none text-[var(--color-on-surface)] break-words">
+        {typeof value === "number" ? formatNumber(value) : value}
+      </p>
+      <p className="text-xs font-medium text-[var(--color-on-surface-variant)] mt-2">
+        {label}
+      </p>
+      {sub && (
+        <p className="text-xs text-[var(--color-outline)] mt-0.5">{sub}</p>
+      )}
     </div>
   );
 }
@@ -285,7 +277,7 @@ function ChartTooltip({
   return (
     <div
       className={cn(
-        "absolute z-10 pointer-events-none bg-[var(--color-inverse-surface)] text-[var(--color-inverse-on-surface)] rounded-md shadow-lg px-3 py-2 text-xs whitespace-nowrap",
+        "absolute z-10 pointer-events-none bg-[var(--color-inverse-surface)] text-[var(--color-inverse-on-surface)] rounded-md px-3 py-2 text-xs whitespace-nowrap",
         "transform -translate-y-1/2",
         onLeft ? "-translate-x-full" : ""
       )}
@@ -322,7 +314,7 @@ function DailyChart({ data }: { data: DailyPoint[] }) {
   const hoverPoint = frame.hover !== null ? coords[frame.hover] : null;
 
   return (
-    <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-4 sm:p-5">
+    <div className="min-w-0">
       <SectionTitle title="Gäste pro Tag" hint={`Höchstwert ${formatNumber(max)}`} />
       <div {...frame.containerProps} data-chart="daily">
         {frame.ready && (
@@ -417,7 +409,7 @@ function DualLineChart({
   const singleDay = data.length === 1;
 
   return (
-    <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-4 sm:p-5">
+    <div className="min-w-0">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 mb-3">
         <h2 className="text-sm font-semibold text-[var(--color-on-surface)]">
           {title}
@@ -670,7 +662,7 @@ function VBarChart({
         })}
       </div>
       {hover && (
-        <div className="absolute -top-2 left-1/2 -translate-x-1/2 -translate-y-full bg-[var(--color-inverse-surface)] text-[var(--color-inverse-on-surface)] rounded-md shadow-lg px-2.5 py-1.5 text-xs whitespace-nowrap pointer-events-none">
+        <div className="absolute -top-2 left-1/2 -translate-x-1/2 -translate-y-full bg-[var(--color-inverse-surface)] text-[var(--color-inverse-on-surface)] rounded-md px-2.5 py-1.5 text-xs whitespace-nowrap pointer-events-none">
           <span className="opacity-80">
             {labelPrefix}
             {hover.label}
@@ -818,52 +810,46 @@ function ReservationsView({ data }: { data: AnalyticsResponse }) {
 
   return (
     <>
-      <div className="bg-[var(--color-surface-container-low)] rounded-xl px-4 sm:px-7 py-5 sm:py-6 grid grid-cols-2 lg:grid-cols-4 xl:grid-cols-6 gap-4 sm:gap-6">
+      <div className="grid grid-cols-2 lg:grid-cols-4 xl:grid-cols-6 gap-4 sm:gap-6">
         <Kpi
           label="Gäste"
           value={data.totals.covers}
           sub={`${formatAverage(data.totals.avgPartySize)} pro Buchung`}
-          accent="var(--color-primary)"
         />
         <Kpi
           label="Reservierungen"
           value={data.totals.reservations}
-          accent="var(--color-tertiary)"
         />
         <Kpi
           label="Stornoquote"
           value={formatPercent(data.totals.cancellationRate)}
           sub={`${formatNumber(data.totals.cancelled)} storniert`}
-          accent="var(--color-status-cancelled)"
         />
         <Kpi
           label="No-Show-Quote"
           value={formatPercent(data.totals.noShowRate)}
           sub={`${formatNumber(data.totals.noShow)} No-Shows`}
-          accent="var(--color-error)"
         />
         <Kpi
           label="Vorlauf"
           value={formatHours(data.totals.avgLeadTimeHours)}
           sub="Ø Buchung vor Termin"
-          accent="var(--color-status-confirmed)"
         />
         <Kpi
           label="Tage"
           value={data.daily.length}
           sub="im Zeitraum"
-          accent="var(--color-outline)"
         />
       </div>
 
       <DailyChart data={data.daily} />
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-4 sm:p-5">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-12 gap-y-10">
+        <div className="min-w-0">
           <SectionTitle title="Buchungskanäle" />
           <HBarList rows={sourceRows} color="var(--color-primary)" />
         </div>
-        <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-4 sm:p-5">
+        <div className="min-w-0">
           <SectionTitle title="Statusverteilung" />
           {statusRows.length === 0 ? (
             <p className="text-xs text-[var(--color-outline)] py-4">
@@ -904,19 +890,19 @@ function ReservationsView({ data }: { data: AnalyticsResponse }) {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-4 sm:p-5">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-12 gap-y-10">
+        <div className="min-w-0">
           <SectionTitle title="Tageszeit (Stunde)" />
           <VBarChart rows={hourRows} color="var(--color-primary)" unit=" Uhr" />
         </div>
-        <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-4 sm:p-5">
+        <div className="min-w-0">
           <SectionTitle title="Wochentag" />
           <VBarChart rows={dowRows} color="var(--color-tertiary)" />
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-4 sm:p-5">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-12 gap-y-10">
+        <div className="min-w-0">
           <SectionTitle title="Personenanzahl" />
           <VBarChart
             rows={partySizeRows}
@@ -925,7 +911,7 @@ function ReservationsView({ data }: { data: AnalyticsResponse }) {
             unitOne=" Person"
           />
         </div>
-        <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-4 sm:p-5">
+        <div className="min-w-0">
           <SectionTitle title="Anlässe" />
           <HBarList
             rows={data.occasions.map((o) => ({
@@ -937,7 +923,7 @@ function ReservationsView({ data }: { data: AnalyticsResponse }) {
         </div>
       </div>
 
-      <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-4 sm:p-5">
+      <div className="min-w-0">
         <SectionTitle
           title="Top-Gäste"
           hint={data.guestsHidden ? undefined : `${data.topGuests.length} im Zeitraum`}
@@ -992,24 +978,21 @@ function FunnelView({ data }: { data: FunnelResponse }) {
 
   return (
     <>
-      <div className="bg-[var(--color-surface-container-low)] rounded-xl px-4 sm:px-7 py-5 sm:py-6 grid grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-4 sm:gap-6">
+      <div className="grid grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-4 sm:gap-6">
         <Kpi
           label="Sitzungen"
           value={data.totals.sessions}
           sub="Eindeutige Besucher"
-          accent="var(--color-primary)"
         />
         <Kpi
           label="Buchungen"
           value={data.totals.conversions}
           sub={`${formatNumber(data.funnel.submit_failed)} Fehler`}
-          accent="var(--color-status-confirmed)"
         />
         <Kpi
           label="Conversion"
           value={formatPercent(data.totals.conversionRate)}
           sub="Sitzung → Buchung"
-          accent="var(--color-tertiary)"
         />
         <Kpi
           label="Abbruch"
@@ -1019,18 +1002,16 @@ function FunnelView({ data }: { data: FunnelResponse }) {
               : "–"
           }
           sub={data.totals.sessions > 0 ? "Ohne Abschluss" : "Keine Sitzungen"}
-          accent="var(--color-error)"
         />
         <Kpi
           label="Sitzungsdauer"
           value={formatDuration(data.totals.avgSessionSeconds)}
           sub="Ø pro Besucher"
-          accent="var(--color-outline)"
         />
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-4 sm:p-5">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-12 gap-y-10">
+        <div className="min-w-0">
           <SectionTitle
             title="Buchungs-Funnel"
             hint={`${formatNumber(data.funnel.view)} Sitzungen`}
@@ -1043,7 +1024,7 @@ function FunnelView({ data }: { data: FunnelResponse }) {
             Sitzung, ein natives Formular des WordPress-Plugins hat eine eigene.
           </p>
         </div>
-        <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-4 sm:p-5">
+        <div className="min-w-0">
           <SectionTitle title="Geräte" />
           <HBarList
             rows={data.devices.map((d) => ({
@@ -1064,8 +1045,8 @@ function FunnelView({ data }: { data: FunnelResponse }) {
         secondaryLabel="Buchungen"
       />
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-4 sm:p-5">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-12 gap-y-10">
+        <div className="min-w-0">
           <SectionTitle
             title="Gewünschte Uhrzeiten"
             hint="Top 15"
@@ -1078,7 +1059,7 @@ function FunnelView({ data }: { data: FunnelResponse }) {
             color="var(--color-status-confirmed)"
           />
         </div>
-        <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-4 sm:p-5">
+        <div className="min-w-0">
           <SectionTitle title="Gewünschte Daten" hint="Top 15" />
           <HBarList
             rows={data.requestedDates.map((r) => ({
@@ -1090,8 +1071,8 @@ function FunnelView({ data }: { data: FunnelResponse }) {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-4 sm:p-5">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-12 gap-y-10">
+        <div className="min-w-0">
           <SectionTitle title="Personenanzahl (gewählt)" />
           <VBarChart
             rows={partySizeRows}
@@ -1100,7 +1081,7 @@ function FunnelView({ data }: { data: FunnelResponse }) {
             unitOne=" Person"
           />
         </div>
-        <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-4 sm:p-5">
+        <div className="min-w-0">
           <SectionTitle title="Top Quellen" hint="Referrer" />
           <HBarList
             rows={data.referrers.map((r) => ({
@@ -1119,7 +1100,7 @@ function LoyaltyView({ data }: { data: LoyaltyResponse }) {
   const { can } = useAccess();
   if (!data.hasProgram) {
     return (
-      <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-8 text-center">
+      <div className="py-8">
         <p className="text-sm text-[var(--color-on-surface-variant)]">
           Es ist noch kein Treueprogramm eingerichtet.
         </p>
@@ -1153,24 +1134,21 @@ function LoyaltyView({ data }: { data: LoyaltyResponse }) {
 
   return (
     <>
-      <div className="bg-[var(--color-surface-container-low)] rounded-xl px-4 sm:px-7 py-5 sm:py-6 grid grid-cols-2 lg:grid-cols-4 xl:grid-cols-6 gap-4 sm:gap-6">
+      <div className="grid grid-cols-2 lg:grid-cols-4 xl:grid-cols-6 gap-4 sm:gap-6">
         <Kpi
           label="Karten gesamt"
           value={cards.total}
           sub={`${formatNumber(cards.active)} aktiv`}
-          accent="var(--color-primary)"
         />
         <Kpi
           label="Neue Karten"
           value={cards.newInRange}
           sub="im Zeitraum"
-          accent="var(--color-status-confirmed)"
         />
         <Kpi
           label={`Gesammelte ${unitPlural}`}
           value={tx.earn.delta}
           sub={`${formatNumber(tx.earn.count)} Vorgänge`}
-          accent="var(--color-tertiary)"
         />
         <Kpi
           label="Einlösungen"
@@ -1179,13 +1157,11 @@ function LoyaltyView({ data }: { data: LoyaltyResponse }) {
             tx.redeem.count > 0 ? Math.abs(tx.redeem.delta) / tx.redeem.count : 0,
             0,
           )} ${unitPlural} je Einlösung`}
-          accent="var(--color-status-cancelled)"
         />
         <Kpi
           label={isPoints ? "Punktestand" : "Stempelstand"}
           value={isPoints ? cards.totalPoints : cards.totalStamps}
           sub="Saldo aller Karten"
-          accent="var(--color-status-confirmed)"
         />
         <Kpi
           label="Programm"
@@ -1194,11 +1170,6 @@ function LoyaltyView({ data }: { data: LoyaltyResponse }) {
             isPoints
               ? `${formatNumber(program.pointsPerVisit)} ${unitPlural} je Besuch`
               : `${formatNumber(program.stampsRequired)} ${unitPlural} bis zur Belohnung`
-          }
-          accent={
-            program.active
-              ? "var(--color-primary)"
-              : "var(--color-outline)"
           }
         />
       </div>
@@ -1212,8 +1183,8 @@ function LoyaltyView({ data }: { data: LoyaltyResponse }) {
         secondaryLabel="Einlösen"
       />
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-4 sm:p-5">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-12 gap-y-10">
+        <div className="min-w-0">
           <SectionTitle title="Kartenstatus" />
           <HBarList
             rows={[
@@ -1224,7 +1195,7 @@ function LoyaltyView({ data }: { data: LoyaltyResponse }) {
             color="var(--color-primary)"
           />
         </div>
-        <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-4 sm:p-5">
+        <div className="min-w-0">
           <SectionTitle title="Transaktionen im Zeitraum" />
           <HBarList
             rows={[
@@ -1238,8 +1209,8 @@ function LoyaltyView({ data }: { data: LoyaltyResponse }) {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-4 sm:p-5">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-12 gap-y-10">
+        <div className="min-w-0">
           <SectionTitle
             title={`Top-Karten nach ${unitPlural}`}
             hint={data.guestsHidden ? undefined : "Top 10"}
@@ -1288,7 +1259,7 @@ function LoyaltyView({ data }: { data: LoyaltyResponse }) {
           )}
         </div>
 
-        <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-4 sm:p-5">
+        <div className="min-w-0">
           <SectionTitle title="Top-Belohnungen" hint="im Zeitraum" />
           <HBarList
             rows={rewardRedemptions.map((r) => ({
@@ -1301,7 +1272,7 @@ function LoyaltyView({ data }: { data: LoyaltyResponse }) {
       </div>
 
       {rewards.length > 0 && (
-        <div className="bg-[var(--color-surface-container-lowest)] rounded-lg p-4 sm:p-5">
+        <div className="min-w-0">
           <SectionTitle
             title="Konfigurierte Belohnungen"
             hint={`${rewards.filter((r) => r.active).length} aktiv`}
@@ -1440,9 +1411,9 @@ export default function AnalyticsPage() {
     <div className="flex-1 flex flex-col">
       <AdminHeader title="Analytics" />
 
-      <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8 flex flex-col gap-6">
+      <main className="flex-1 px-4 sm:px-8 pb-10 flex flex-col gap-10">
         {/* Tab bar */}
-        <div className="border-b border-[var(--color-surface-container)] -mx-4 sm:-mx-8 px-2 sm:px-8 overflow-x-auto">
+        <div className="border-b border-[var(--color-surface-container)] -mx-4 sm:-mx-8 -mb-4 px-2 sm:px-4 overflow-x-auto">
           <div className="flex gap-0 sm:gap-1" role="tablist" aria-label="Auswertung">
             {TABS.map(([t, label]) => (
               <button
@@ -1480,7 +1451,7 @@ export default function AnalyticsPage() {
                 className={cn(
                   "min-h-11 px-2.5 sm:px-3 rounded text-xs font-medium whitespace-nowrap transition-colors",
                   preset === p
-                    ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)] shadow-sm"
+                    ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)]"
                     : "text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]"
                 )}
               >

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ExternalLink, Copy, Check, Loader2 } from "lucide-react";
 import { AdminHeader, QuickAddButton, QuickWalkInButton } from "@/components/admin/header";
-import { StatusRibbon, StatusDot } from "@/components/ui/status-ribbon";
+import { StatusLabel, StatusDot } from "@/components/ui/status-label";
 import { Button } from "@/components/ui/button";
 import { useAdminStore, mapApiReservation } from "@/lib/store";
 import { adminErrorMessage } from "@/lib/admin-errors";
@@ -20,9 +20,9 @@ import {
 } from "@/components/admin/reservation-format";
 import { useRealtimeTick } from "@/lib/realtime-client";
 import { api } from "@/lib/api";
-import { cn } from "@/lib/utils";
+import { cn, formatDate } from "@/lib/utils";
 import { restaurantOrigin } from "@/lib/restaurant-url";
-import { addDaysStr, todayStr, zonedDateTime } from "@/lib/dates";
+import { addDaysStr, todayAsLocalDate, todayStr, zonedDateTime } from "@/lib/dates";
 import { overtimeMinutes, seatedNow } from "@/lib/seated-now";
 
 function isLate(date: string, time: string, status: string): boolean {
@@ -66,7 +66,7 @@ function ReservationRow({
     <button
       type="button"
       onClick={() => onOpen(reservation.id)}
-      className="w-full flex items-start gap-3 sm:gap-4 px-4 sm:px-5 py-4 hover:bg-[var(--color-surface-container-low)] transition-colors text-left"
+      className="w-full flex items-start gap-3 sm:gap-4 px-4 py-4 hover:bg-[var(--color-surface-container-low)] transition-colors text-left"
     >
       <div className={cn(whenWidth, "flex-shrink-0")}>{when}</div>
 
@@ -94,7 +94,7 @@ function ReservationRow({
         )}
       </div>
 
-      <StatusRibbon
+      <StatusLabel
         status={reservation.status}
         label={specialStatusLabel(reservation)}
         className="flex-shrink-0"
@@ -114,13 +114,12 @@ function BookingLinkStrip({ slug }: { slug: string }) {
   };
 
   return (
-    <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3 sm:gap-4 px-4 sm:px-5 py-3.5 bg-[var(--color-primary)]/[0.06] rounded-lg">
-      <div className="hidden sm:block w-[3px] h-7 rounded-full bg-[var(--color-primary)] flex-shrink-0" />
-      <div className="flex-1 min-w-0">
-        <p className="text-xs font-medium text-[var(--color-primary)]">
+    <div className="flex flex-col sm:flex-row items-start sm:items-center gap-x-6 gap-y-3">
+      <div className="min-w-0 max-w-full">
+        <p className="text-xs text-[var(--color-on-surface-variant)]">
           Buchungslink
         </p>
-        <p className="text-xs sm:text-sm font-medium text-[var(--color-on-surface)] truncate mt-0.5">
+        <p className="text-sm font-medium text-[var(--color-on-surface)] truncate mt-0.5">
           {url}
         </p>
       </div>
@@ -162,40 +161,28 @@ interface StatItemProps {
   value: number | null;
   label: string;
   sub: string;
-  accentColor: string;
   /** Where the figure leads: the list it counts. */
   href?: string;
 }
 
-function StatItem({ value, label, sub, accentColor, href }: StatItemProps) {
+function StatItem({ value, label, sub, href }: StatItemProps) {
   if (href) {
     return (
       <Link
         href={href}
-        className="block rounded-md -m-2 p-2 hover:bg-[var(--color-surface-container)] transition-colors"
+        className="block rounded-md -m-2 p-2 hover:bg-[var(--color-surface-container-low)] transition-colors"
       >
-        <StatItem value={value} label={label} sub={sub} accentColor={accentColor} />
+        <StatItem value={value} label={label} sub={sub} />
       </Link>
     );
   }
   return (
-    <div className="flex items-start gap-3">
-      <div
-        className="w-[3px] self-stretch rounded-full flex-shrink-0"
-        style={{ backgroundColor: accentColor }}
-      />
-      <div>
-        <p
-          className="font-display text-[2rem] font-semibold leading-none"
-          style={{ color: "var(--color-on-surface)" }}
-        >
-          {value ?? <span aria-label="nicht bekannt">–</span>}
-        </p>
-        <p className="text-sm font-medium text-[var(--color-on-surface)] mt-2">
-          {label}
-        </p>
-        <p className="text-xs text-[var(--color-outline)] mt-0.5">{sub}</p>
-      </div>
+    <div>
+      <p className="font-display text-[2rem] font-semibold leading-none text-[var(--color-on-surface)]">
+        {value ?? <span aria-label="nicht bekannt">–</span>}
+      </p>
+      <p className="text-sm font-medium text-[var(--color-on-surface)] mt-2">{label}</p>
+      <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">{sub}</p>
     </div>
   );
 }
@@ -291,7 +278,7 @@ export default function DashboardPage() {
   if (loading && reservations.length === 0 && !reservationsLoaded && !reservationsError) {
     return (
       <div className="flex-1 flex flex-col">
-        <AdminHeader title="Dashboard" action={<div className="flex items-center gap-2"><QuickWalkInButton /><QuickAddButton /></div>} />
+        <AdminHeader title="Dashboard" subtitle={formatDate(todayAsLocalDate())} action={<div className="flex items-center gap-2"><QuickWalkInButton /><QuickAddButton /></div>} />
         <div className="flex-1 flex items-center justify-center">
           <Loader2 className="w-6 h-6 animate-spin text-[var(--color-outline)]" />
         </div>
@@ -302,7 +289,7 @@ export default function DashboardPage() {
   if (error) {
     return (
       <div className="flex-1 flex flex-col">
-        <AdminHeader title="Dashboard" action={<div className="flex items-center gap-2"><QuickWalkInButton /><QuickAddButton /></div>} />
+        <AdminHeader title="Dashboard" subtitle={formatDate(todayAsLocalDate())} action={<div className="flex items-center gap-2"><QuickWalkInButton /><QuickAddButton /></div>} />
         <div role="alert" className="flex-1 flex flex-col items-center justify-center gap-4 px-6 text-center">
           <p className="text-sm text-[var(--color-on-surface)] max-w-sm">{error}</p>
           <Button variant="secondary" className="h-11" onClick={() => window.location.reload()}>
@@ -315,34 +302,30 @@ export default function DashboardPage() {
 
   return (
     <div className="flex-1 flex flex-col">
-      <AdminHeader title="Dashboard" action={<div className="flex items-center gap-2"><QuickWalkInButton /><QuickAddButton /></div>} />
+      <AdminHeader title="Dashboard" subtitle={formatDate(todayAsLocalDate())} action={<div className="flex items-center gap-2"><QuickWalkInButton /><QuickAddButton /></div>} />
 
       <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8 flex flex-col gap-6 sm:gap-8">
         {/* ── Stats strip ─────────────────────────────────────── */}
-        <div className="bg-[var(--color-surface-container-low)] rounded-xl px-4 sm:px-7 py-5 sm:py-6 grid grid-cols-2 xl:grid-cols-4 gap-4 sm:gap-8">
+        <div className="grid grid-cols-2 xl:grid-cols-4 gap-6 sm:gap-8">
           <StatItem
             value={dayKnown ? stats.totalReservations : null}
             label="Reservierungen"
             sub={dayKnown ? "heute aktiv" : dayUnknown}
-            accentColor="var(--color-primary)"
           />
           <StatItem
             value={dayKnown ? stats.totalCovers : null}
             label="Gäste"
             sub={dayKnown ? "erwartete Personen" : dayUnknown}
-            accentColor="var(--color-tertiary)"
           />
           <StatItem
             value={stats.freeTables}
             label="Freie Tische"
             sub={`von ${tables.length} gesamt`}
-            accentColor="var(--color-status-confirmed)"
           />
           <StatItem
             value={openRequests ? openRequests.length : null}
             label="Offene Anfragen"
             sub={openSub}
-            accentColor="var(--color-status-pending)"
             href="/admin/reservations?filter=requests"
           />
         </div>
@@ -366,7 +349,7 @@ export default function DashboardPage() {
             </div>
 
             {reservationsError ? (
-              <div role="alert" className="flex flex-col items-center justify-center py-12 px-4 gap-4 text-center bg-[var(--color-surface-container-lowest)] rounded-lg">
+              <div role="alert" className="flex flex-col items-center justify-center py-12 px-4 gap-4 text-center">
                 <p className="text-sm text-[var(--color-on-surface)] max-w-sm">{reservationsError}</p>
                 <Button variant="secondary" className="h-11" onClick={() => void refetchReservations()}>
                   Erneut versuchen
@@ -382,7 +365,7 @@ export default function DashboardPage() {
                 Für heute gibt es keine Reservierungen.
               </p>
             ) : (
-              <ul className="bg-[var(--color-surface-container-lowest)] rounded-lg overflow-hidden">
+              <ul className="-mx-4">
                 {sorted.map((reservation) => (
                   <li key={reservation.id} className="border-b border-[var(--color-surface-container-low)] last:border-0">
                     <ReservationRow
@@ -423,7 +406,7 @@ export default function DashboardPage() {
             {upcomingReservations === null && upcomingError ? (
               // Only while there is no list at all: a failed refresh keeps
               // the list that is on screen.
-              <div role="alert" className="flex flex-col items-center justify-center py-8 px-4 gap-4 text-center bg-[var(--color-surface-container-lowest)] rounded-lg">
+              <div role="alert" className="flex flex-col items-center justify-center py-8 px-4 gap-4 text-center">
                 <p className="text-sm text-[var(--color-on-surface)] max-w-sm">{upcomingError}</p>
                 <Button
                   variant="secondary"
@@ -447,7 +430,7 @@ export default function DashboardPage() {
                 Keine kommenden Reservierungen.
               </p>
             ) : (
-              <ul className="bg-[var(--color-surface-container-lowest)] rounded-lg overflow-hidden">
+              <ul className="-mx-4">
                 {upcomingReservations.map((reservation) => (
                   <li key={reservation.id} className="border-b border-[var(--color-surface-container-low)] last:border-0">
                     <ReservationRow
@@ -493,7 +476,7 @@ export default function DashboardPage() {
                 tables.map((table) => (
                   <div
                     key={table.id}
-                    className="flex items-center justify-between py-3 px-2 rounded-md hover:bg-[var(--color-surface-container-low)] transition-colors"
+                    className="flex items-center justify-between py-3"
                   >
                     <div className="flex items-center gap-2.5">
                       <StatusDot

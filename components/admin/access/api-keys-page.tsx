@@ -14,7 +14,6 @@ import { accessRequest, useAccessAction } from "./request";
 import {
   BackToConnections,
   CopyButton,
-  FOCUS,
   Field,
   InlineError,
   InlinePanel,
@@ -95,7 +94,7 @@ export function ApiKeysPage() {
   }, [keys]);
 
   return (
-    <SettingsShell active="connections" subtitle="Zugänge für eigene Anwendungen">
+    <SettingsShell active="connections">
       <div className="max-w-4xl">
         <BackToConnections />
         <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
@@ -107,7 +106,7 @@ export function ApiKeysPage() {
               Restaurant und nur für das, was Sie ihm erlauben. Aufbau und Endpunkte stehen in der{" "}
               <Link
                 href="/api-referenz"
-                className={cn("rounded-[2px] text-[var(--color-primary)] underline underline-offset-2", FOCUS)}
+                className="rounded-[2px] text-[var(--color-primary)] underline underline-offset-2"
               >
                 API-Referenz
               </Link>
@@ -117,7 +116,7 @@ export function ApiKeysPage() {
           {mayManage && !creating && !created && (
             <Button
               ref={createButton}
-              className={FOCUS}
+             
               disabled={!keys}
               onClick={() => {
                 setMessage(null);
@@ -162,7 +161,7 @@ export function ApiKeysPage() {
         {loadError && !keys && (
           <div className="mt-8">
             <InlineError message={loadError} />
-            <Button variant="secondary" className={cn("mt-4", FOCUS)} onClick={() => void load()}>
+            <Button variant="secondary" className="mt-4" onClick={() => void load()}>
               Erneut versuchen
             </Button>
           </div>
@@ -309,7 +308,7 @@ function KeyRow({
             <Button
               variant="destructive"
               disabled={action.pending}
-              className={FOCUS}
+             
               onClick={async () => {
                 const ok = await action.run(() =>
                   accessRequest(`/api/admin/api-keys/${apiKey.id}`, { method: "DELETE" }),
@@ -325,7 +324,7 @@ function KeyRow({
             <Button
               variant="ghost"
               disabled={action.pending}
-              className={FOCUS}
+             
               onClick={() => {
                 setConfirming(false);
                 window.setTimeout(() => revokeButton.current?.focus(), 0);
@@ -375,7 +374,7 @@ function NewKey({ created, onDone }: { created: CreatedKey; onDone: () => void }
         Die Anwendung sendet ihn bei jeder Anfrage im Header <code className="font-mono">X-API-Key</code>.
       </p>
       <div className="mt-4">
-        <Button variant="secondary" onClick={onDone} className={FOCUS}>
+        <Button variant="secondary" onClick={onDone}>
           Ich habe den Schlüssel gespeichert
         </Button>
       </div>
@@ -477,10 +476,10 @@ function CreateKey({
 
         <InlineError message={errors.scopes ?? action.error} className="mt-4" />
         <div className="mt-5 flex flex-wrap gap-2">
-          <Button type="submit" disabled={action.pending} className={FOCUS}>
+          <Button type="submit" disabled={action.pending}>
             {action.pending ? "Wird erstellt …" : "Schlüssel erstellen"}
           </Button>
-          <Button type="button" variant="ghost" disabled={action.pending} onClick={onCancel} className={FOCUS}>
+          <Button type="button" variant="ghost" disabled={action.pending} onClick={onCancel}>
             Abbrechen
           </Button>
         </div>

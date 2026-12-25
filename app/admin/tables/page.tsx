@@ -135,8 +135,7 @@ function StatusDropdown({
         <div
           role="menu"
           aria-label={`Status von ${tableName}`}
-          className="absolute left-0 right-0 top-full mt-1 z-20 bg-[var(--color-surface-container-lowest)] rounded-lg py-1 min-w-[140px]"
-          style={{ boxShadow: "var(--shadow-ambient), 0 4px 16px rgba(0,0,0,0.12)" }}
+          className="absolute left-0 right-0 top-full mt-1 z-20 bg-[var(--color-surface-container-lowest)] rounded-lg py-1 min-w-[140px] floating"
         >
           {ALL_STATUSES.map((s) => {
             const sCfg = tableStatusConfig[s];
@@ -291,7 +290,7 @@ export default function TablesPage() {
                   className={cn(
                     "flex items-center gap-1.5 px-3 h-8 max-md:h-10 pointer-coarse:h-11 rounded-md text-sm font-medium transition-colors",
                     viewMode === "list"
-                      ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)] shadow-sm"
+                      ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)]"
                       : "text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]"
                   )}
                 >
@@ -305,7 +304,7 @@ export default function TablesPage() {
                   className={cn(
                     "flex items-center gap-1.5 px-3 h-8 max-md:h-10 pointer-coarse:h-11 rounded-md text-sm font-medium transition-colors",
                     viewMode === "floorplan"
-                      ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)] shadow-sm"
+                      ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)]"
                       : "text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]"
                   )}
                 >
@@ -363,7 +362,6 @@ export default function TablesPage() {
                   "bg-[var(--color-surface-container-lowest)] rounded-lg px-4 py-3 flex items-center gap-3",
                   viewMode === "floorplan" && COMPACT_TILES.tile,
                 )}
-                style={{ boxShadow: "var(--shadow-ambient)" }}
               >
                 <span className={cn("w-2.5 h-2.5 rounded-full flex-shrink-0", cfg.dot)} />
                 <div className={cn("min-w-0", viewMode === "floorplan" && COMPACT_TILES.figures)}>
@@ -484,11 +482,10 @@ export default function TablesPage() {
                         setInfoTable(table);
                       }
                     }}
-                    className="rounded-lg p-3 relative cursor-pointer transition-shadow hover:shadow-md border text-left flex flex-col gap-2 min-w-0"
+                    className="rounded-lg p-3 relative cursor-pointer border text-left flex flex-col gap-2 min-w-0"
                     style={{
                       backgroundColor: statusTint(table.status),
                       borderColor: STATUS_COLOR_VARS[table.status],
-                      boxShadow: "var(--shadow-ambient)",
                     }}
                   >
                     <div className="flex items-start gap-2 min-w-0">

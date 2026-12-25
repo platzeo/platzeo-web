@@ -102,7 +102,7 @@ export function resourceBookingCancelledByRestaurantHtml(data: ResourceBookingCa
   );
   return layout(
     `
-    ${headline(data.declined ? c.declinedTitle : c.title, TEXT_PRIMARY)}
+    ${headline(data.declined ? c.declinedTitle : c.title)}
     ${paragraph(c.greeting(data.guestName))}
     ${paragraph((data.declined ? c.declinedIntro : c.intro)(data.resourceName, data.restaurantName))}
     <div style="margin:24px 0 8px;">

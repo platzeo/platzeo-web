@@ -9,7 +9,7 @@ import { PrintDay } from "@/components/admin/print-day";
 import { WaitlistDay } from "@/components/admin/waitlist-day";
 import { GuestFacts } from "@/components/admin/guest-facts";
 import { Button } from "@/components/ui/button";
-import { StatusRibbon } from "@/components/ui/status-ribbon";
+import { StatusLabel } from "@/components/ui/status-label";
 import { useAdminStore, mapApiReservation } from "@/lib/store";
 import { useAccess } from "@/components/access-provider";
 import { api } from "@/lib/api";
@@ -58,7 +58,7 @@ function RowStatus({ reservation: r, className }: { reservation: Reservation; cl
   const said = r.changeRequest ? "Möchte ändern" : r.status === "confirmed" && r.guestComingAt ? "Hat zugesagt" : null;
   return (
     <div className={className}>
-      <StatusRibbon status={r.status} label={specialStatusLabel(r)} />
+      <StatusLabel status={r.status} label={specialStatusLabel(r)} />
       {said && <p className="mt-1 text-xs text-[var(--color-on-surface-variant)]">{said}</p>}
     </div>
   );
@@ -322,7 +322,6 @@ export default function ReservationsPage() {
             <div className="flex items-center gap-2 flex-wrap">
               <div
                 className="flex items-center gap-2 bg-[var(--color-surface-container-lowest)] rounded-md px-3 min-h-11 border border-[var(--color-surface-container-high)] flex-1 min-w-[14rem] max-w-md"
-                style={{ boxShadow: "var(--shadow-ambient)" }}
               >
                 <Search className="w-4 h-4 text-[var(--color-outline)] flex-shrink-0" />
                 <input
@@ -388,8 +387,7 @@ export default function ReservationsPage() {
 
           {/* The list: rows as cards in a narrow column, as a table in a wide one */}
           <div
-            className="bg-[var(--color-surface-container-lowest)] rounded-lg flex-shrink-0"
-            style={{ boxShadow: "var(--shadow-ambient)" }}
+            className="-mx-4 sm:-mx-6 flex-shrink-0"
           >
             {/* Header of the wide layout */}
             <div className={cn("hidden px-6 py-3 border-b border-[var(--color-surface-container)]", GRID)}>

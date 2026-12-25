@@ -77,7 +77,6 @@ function TableEditor() {
       <AdminHeader
         title="Tische & Raumplan"
         // Tables that did not load are not "0 Tische".
-        subtitle={loadError ? undefined : `${tables.length} Tische · ${areas.length} Bereiche`}
         action={
           // On a phone the two view buttons show their icon only: with their
           // words the row was wider than the screen and "+ Tisch" was cut off.
@@ -90,7 +89,7 @@ function TableEditor() {
                 className={cn(
                   "flex items-center justify-center gap-1.5 px-3 h-9 sm:pointer-fine:h-7 pointer-coarse:h-11 pointer-coarse:min-w-11 rounded-md text-xs font-medium transition-colors",
                   viewMode === "floorplan"
-                    ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)] shadow-sm"
+                    ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)]"
                     : "text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]"
                 )}
               >
@@ -104,7 +103,7 @@ function TableEditor() {
                 className={cn(
                   "flex items-center justify-center gap-1.5 px-3 h-9 sm:pointer-fine:h-7 pointer-coarse:h-11 pointer-coarse:min-w-11 rounded-md text-xs font-medium transition-colors",
                   viewMode === "list"
-                    ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)] shadow-sm"
+                    ? "bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface)]"
                     : "text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]"
                 )}
               >

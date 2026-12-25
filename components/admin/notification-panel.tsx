@@ -1,10 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CalendarDays, Clock, UserCheck, XCircle, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Drawer } from "@/components/ui/drawer";
-import { statusColor } from "@/components/ui/status-ribbon";
+import { StatusDot } from "@/components/ui/status-label";
 import { useAdminStore, mapApiReservation } from "@/lib/store";
 import { api } from "@/lib/api";
 import { adminErrorMessage } from "@/lib/admin-errors";
@@ -28,14 +27,8 @@ function timeAgo(dateStr: string): string {
   return `vor ${days} Tag${days > 1 ? "en" : ""}`;
 }
 
-const statusIcon: Record<string, typeof CalendarDays> = {
-  pending: Clock,
-  confirmed: CalendarDays,
-  seated: UserCheck,
-  cancelled: XCircle,
-  no_show: AlertTriangle,
-  completed: UserCheck,
-};
+const ROW =
+  "-mx-3 w-[calc(100%+1.5rem)] flex items-start gap-3 px-3 py-2.5 rounded-md hover:bg-[var(--color-surface-container-low)] transition-colors text-left cursor-pointer";
 
 const statusMessage: Record<string, (r: Reservation) => string> = {
   pending: (r) => r.waitingFor === "payment" ? `${guestName(r)} bezahlt gerade: ${germanDayMonth(r.date)}, ${r.time} Uhr` : `${guestName(r)} möchte am ${germanDayMonth(r.date)} um ${r.time} Uhr reservieren (${r.partySize} Pers.)`,
@@ -136,16 +129,13 @@ export function NotificationPanel({ open, onClose }: NotificationPanelProps) {
           </h3>
           <div className="space-y-2">
             {pending.map((r) => {
-              const Icon = statusIcon[r.status] || CalendarDays;
               return (
                 <button
                   key={r.id}
                   onClick={() => handleClick(r.id)}
-                  className="w-full flex items-start gap-3 p-3 rounded-lg bg-[var(--color-tertiary-container)]/30 hover:bg-[var(--color-tertiary-container)]/50 transition-colors text-left cursor-pointer"
+                  className={ROW}
                 >
-                  <div className="w-8 h-8 rounded-full bg-[var(--color-status-pending)]/15 flex items-center justify-center flex-shrink-0 mt-0.5">
-                    <Icon className="w-4 h-4 text-[var(--color-status-pending)]" />
-                  </div>
+                  <span className="flex h-5 items-center"><StatusDot status={r.status} /></span>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm text-[var(--color-on-surface)]">
                       {r.changeRequest ? changeMessage(r, r.changeRequest) : statusMessage[r.status]?.(r) ?? "Neue Reservierung"}
@@ -184,20 +174,14 @@ export function NotificationPanel({ open, onClose }: NotificationPanelProps) {
         ) : (
           <div className="space-y-1">
             {recent.map((r) => {
-              const Icon = statusIcon[r.status] || CalendarDays;
               return (
-                // The status is in the sentence; its colour is the line on
-                // the left edge of the row (the status ribbon of DESIGN.md).
                 <button
                   key={r.id}
                   type="button"
                   onClick={() => handleClick(r.id)}
-                  className="w-full flex items-start gap-3 p-3 rounded-r-lg hover:bg-[var(--color-surface-container-low)] transition-colors text-left cursor-pointer"
-                  style={{ borderLeft: `4px solid ${statusColor(r.status)}` }}
+                  className={ROW}
                 >
-                  <div className="w-7 h-7 rounded-full bg-[var(--color-surface-container)] flex items-center justify-center flex-shrink-0 mt-0.5">
-                    <Icon className="w-3.5 h-3.5 text-[var(--color-on-surface-variant)]" />
-                  </div>
+                  <span className="flex h-5 items-center"><StatusDot status={r.status} /></span>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm text-[var(--color-on-surface)] line-clamp-2">
                       {statusMessage[r.status]?.(r) ?? "Reservierung"}

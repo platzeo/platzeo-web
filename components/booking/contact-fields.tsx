@@ -159,7 +159,7 @@ export function ContactForm<Answer>({
 export function FormIntro({ title, text }: { title: string; text: string }) {
   return (
     <div>
-      <h2 className="font-display text-lg font-semibold text-[var(--color-on-surface)]">{title}</h2>
+      <h2 className="font-display text-xl font-semibold text-[var(--color-on-surface)]">{title}</h2>
       <p className="mt-1 text-sm text-[var(--color-on-surface-variant)] [overflow-wrap:anywhere]">{text}</p>
     </div>
   );
