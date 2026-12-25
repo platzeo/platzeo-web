@@ -82,7 +82,7 @@ function dayTime(iso: string | null): string {
 }
 
 function devicesText(count: number): string {
-  if (count === 0) return "kein Gerät";
+  if (count === 0) return "Kein Gerät";
   return count === 1 ? "1 Gerät" : `${count} Geräte`;
 }
 

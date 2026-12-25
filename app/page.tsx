@@ -166,7 +166,7 @@ function BookingPage() {
         </h2>
         <p>
           Jedes Restaurant erhält eine eigene Subdomain. Logo, Farben,
-          Hero-Bild und Texte passen Sie im visuellen Editor per Klick an,
+          Titelbild und Texte passen Sie im visuellen Editor per Klick an,
           ganz ohne Code.
         </p>
       </div>

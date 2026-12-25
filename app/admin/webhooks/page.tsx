@@ -936,8 +936,7 @@ function WebhookCard({
             </span>
             {hook.lastTriggeredAt && (
               <>
-                {" "}
-                · zuletzt gesendet {deliveryTime(hook.lastTriggeredAt)}
+                , zuletzt gesendet {deliveryTime(hook.lastTriggeredAt)}
                 {hook.lastDeliveryTest && " (Test)"}
               </>
             )}

@@ -67,7 +67,7 @@ const Select = forwardRef<HTMLSelectElement, SelectProps>(
           aria-invalid={error ? true : undefined}
           aria-describedby={[error && errorId, describedBy].filter(Boolean).join(" ") || undefined}
           className={cn(
-            "input-underline w-full py-2 text-sm pointer-coarse:min-h-11 pointer-coarse:text-base text-[var(--color-on-surface)] bg-transparent appearance-none cursor-pointer",
+            "input-underline w-full py-2 text-sm pointer-coarse:min-h-11 pointer-coarse:text-base text-[var(--color-on-surface)] bg-transparent cursor-pointer",
             className
           )}
           {...props}

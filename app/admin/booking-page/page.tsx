@@ -79,11 +79,11 @@ type Tab = (typeof TABS)[number]["id"];
 // next to their field (an error on another tab).
 const FIELD_LABELS: Record<string, string> = {
   primaryColor: "Primärfarbe",
-  heroStyle: "Hero-Stil",
+  heroStyle: "Kopfbereich",
   themeMode: "Farbmodus",
   fontFamily: "Schriftart",
   cornerRadius: "Eckenradius",
-  buttonStyle: "Button-Stil",
+  buttonStyle: "Schaltflächen",
   customCss: "Eigenes CSS",
   pageTitle: "Seitentitel",
   welcomeText: "Willkommenstext",
@@ -692,7 +692,7 @@ function BookingPageEditor() {
 
                 <div>
                   <p className="text-sm font-medium text-[var(--color-on-surface-variant)] mb-2">
-                    Hero-Bild
+                    Titelbild
                   </p>
                   <FileUpload
                     currentUrl={picture(r.heroImageUrl)}
@@ -702,7 +702,7 @@ function BookingPageEditor() {
                 </div>
 
                 <Select
-                  label="Hero-Stil"
+                  label="Kopfbereich"
                   value={r.heroStyle ?? "gradient"}
                   onChange={e => setField("heroStyle", e.target.value)}
                   options={[
@@ -760,7 +760,7 @@ function BookingPageEditor() {
                 />
 
                 <Select
-                  label="Button-Stil"
+                  label="Schaltflächen"
                   value={r.buttonStyle ?? "filled"}
                   onChange={e => setField("buttonStyle", e.target.value)}
                   options={[
@@ -778,7 +778,7 @@ function BookingPageEditor() {
                     Fortgeschritten: Der Code wird in <code>.platzeo-booking-page {"{"} … {"}"}</code> eingebettet. Erlaubt sind daher
                     CSS-Deklarationen (z.&nbsp;B. <code>letter-spacing: 0.02em;</code>) oder verschachtelte Regeln
                     (CSS Nesting, z.&nbsp;B. <code>h1 {"{"} text-transform: uppercase; {"}"}</code>). Ganze Selektoren auf oberster Ebene funktionieren nicht.
-                    Bilder in <code>url(…)</code> müssen von platzeo kommen (z.&nbsp;B. Ihr hochgeladenes Hero-Bild), nicht von anderen Servern.
+                    Bilder in <code>url(…)</code> müssen von platzeo kommen (z.&nbsp;B. Ihr hochgeladenes Titelbild), nicht von anderen Servern.
                   </p>
                   <textarea
                     id="custom-css"
@@ -935,27 +935,24 @@ function BookingPageEditor() {
               <div className="space-y-1">
                 <ToggleRow
                   label="Telefonnummer anzeigen"
-                  description="Telefonnummer-Feld im Buchungsformular anzeigen"
                   checked={r.phoneVisible ?? true}
                   onChange={v => setField("phoneVisible", v)}
                 />
 
                 <ToggleRow
                   label="Notizen anzeigen"
-                  description="Freitext-Feld für Anmerkungen anzeigen"
                   checked={r.notesVisible ?? true}
                   onChange={v => setField("notesVisible", v)}
                 />
 
                 <ToggleRow
                   label="Anlass anzeigen"
-                  description="Anlass-Auswahl im Buchungsformular anzeigen"
                   checked={r.occasionVisible ?? false}
                   onChange={v => setField("occasionVisible", v)}
                 />
 
                 {(r.occasionVisible ?? false) && (
-                  <div className="pl-1 py-3 border-t border-[var(--color-surface-container)]">
+                  <div className="py-3 border-t border-[var(--color-surface-container)]">
                     <p className="text-sm font-medium text-[var(--color-on-surface-variant)] mb-2">
                       Anlass-Optionen
                     </p>
@@ -976,7 +973,7 @@ function BookingPageEditor() {
                 />
 
                 {(r.termsEnabled ?? false) && (
-                  <div className="pl-1 pb-3">
+                  <div className="pb-3">
                     <Input
                       label="AGB-URL"
                       type="url"
@@ -1008,7 +1005,7 @@ function BookingPageEditor() {
                 )}
 
                 {restaurant?.newsletterConnected && (r.newsletterEnabled ?? false) && (
-                  <div className="pl-1 pb-3">
+                  <div className="pb-3">
                     <Input
                       label="Newsletter-Label"
                       value={r.newsletterLabel ?? ""}
@@ -1022,22 +1019,22 @@ function BookingPageEditor() {
 
                 <div className="pt-3 border-t border-[var(--color-surface-container)] space-y-5">
                   <Select
-                    label="Gästeanzahl-Stil"
+                    label="Auswahl der Personenzahl"
                     value={r.guestCountStyle ?? "buttons"}
                     onChange={e => setField("guestCountStyle", e.target.value)}
                     options={[
-                      { value: "buttons",  label: "Buttons" },
-                      { value: "dropdown", label: "Dropdown" },
-                      { value: "stepper",  label: "Stepper (+/−)" },
+                      { value: "buttons",  label: "Schaltflächen" },
+                      { value: "dropdown", label: "Aufklappliste" },
+                      { value: "stepper",  label: "Plus und Minus" },
                     ]}
                   />
                   <Select
-                    label="Uhrzeit-Stil"
+                    label="Auswahl der Uhrzeit"
                     value={r.timeSlotStyle ?? "buttons"}
                     onChange={e => setField("timeSlotStyle", e.target.value)}
                     options={[
-                      { value: "buttons",  label: "Buttons" },
-                      { value: "dropdown", label: "Dropdown" },
+                      { value: "buttons",  label: "Schaltflächen" },
+                      { value: "dropdown", label: "Aufklappliste" },
                       { value: "list",     label: "Liste" },
                     ]}
                   />
@@ -1188,7 +1185,7 @@ function BookingPageEditor() {
                       recommendation="Empfohlen: 1200 × 630 px"
                     />
                     <p className="text-xs text-[var(--color-on-surface-variant)] mt-1">
-                      Ohne eigenes Bild wird das Hero-Bild verwendet.
+                      Ohne eigenes Bild wird das Titelbild verwendet.
                     </p>
                   </div>
                 </div>

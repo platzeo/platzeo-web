@@ -17,6 +17,7 @@ import {
   guestName,
   personsLabel,
   tableNames,
+  tableWords,
 } from "@/components/admin/reservation-format";
 import { useRealtimeTick } from "@/lib/realtime-client";
 import { api } from "@/lib/api";
@@ -80,7 +81,7 @@ function ReservationRow({
         <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">
           <span className="whitespace-nowrap">{personsLabel(reservation.partySize)}</span>
           {", "}
-          <span className="whitespace-nowrap">{table || "kein Tisch"}</span>
+          <span className="whitespace-nowrap">{table ? tableWords(table) : "kein Tisch"}</span>
           {", "}
           <span className="whitespace-nowrap">{SOURCE_LABELS[reservation.source] ?? reservation.source}</span>
         </p>
@@ -257,7 +258,7 @@ export default function DashboardPage() {
       ? "nicht geladen"
       : "wird geladen…"
     : openRequests.length === 0
-      ? "keine wartet auf Bestätigung"
+      ? "nichts zu tun"
       : openLater === 0
         ? "für heute, warten auf Bestätigung"
         : `${openToday} für heute, ${openLater} für später`;
@@ -278,7 +279,7 @@ export default function DashboardPage() {
   if (loading && reservations.length === 0 && !reservationsLoaded && !reservationsError) {
     return (
       <div className="flex-1 flex flex-col">
-        <AdminHeader title="Dashboard" subtitle={formatDate(todayAsLocalDate())} action={<div className="flex items-center gap-2"><QuickWalkInButton /><QuickAddButton /></div>} />
+        <AdminHeader title="Dashboard" subtitle={formatDate(todayAsLocalDate())} shortSubtitle={germanDate(todayStr())} action={<div className="flex items-center gap-2"><QuickWalkInButton /><QuickAddButton /></div>} />
         <div className="flex-1 flex items-center justify-center">
           <Loader2 className="w-6 h-6 animate-spin text-[var(--color-outline)]" />
         </div>
@@ -289,7 +290,7 @@ export default function DashboardPage() {
   if (error) {
     return (
       <div className="flex-1 flex flex-col">
-        <AdminHeader title="Dashboard" subtitle={formatDate(todayAsLocalDate())} action={<div className="flex items-center gap-2"><QuickWalkInButton /><QuickAddButton /></div>} />
+        <AdminHeader title="Dashboard" subtitle={formatDate(todayAsLocalDate())} shortSubtitle={germanDate(todayStr())} action={<div className="flex items-center gap-2"><QuickWalkInButton /><QuickAddButton /></div>} />
         <div role="alert" className="flex-1 flex flex-col items-center justify-center gap-4 px-6 text-center">
           <p className="text-sm text-[var(--color-on-surface)] max-w-sm">{error}</p>
           <Button variant="secondary" className="h-11" onClick={() => window.location.reload()}>
@@ -302,7 +303,7 @@ export default function DashboardPage() {
 
   return (
     <div className="flex-1 flex flex-col">
-      <AdminHeader title="Dashboard" subtitle={formatDate(todayAsLocalDate())} action={<div className="flex items-center gap-2"><QuickWalkInButton /><QuickAddButton /></div>} />
+      <AdminHeader title="Dashboard" subtitle={formatDate(todayAsLocalDate())} shortSubtitle={germanDate(todayStr())} action={<div className="flex items-center gap-2"><QuickWalkInButton /><QuickAddButton /></div>} />
 
       <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8 flex flex-col gap-6 sm:gap-8">
         {/* ── Stats strip ─────────────────────────────────────── */}
@@ -484,10 +485,10 @@ export default function DashboardPage() {
                           table.status === "occupied"
                             ? "seated"
                             : table.status === "reserved"
-                              ? "confirmed"
+                              ? "pending"
                               : table.status === "maintenance"
-                                ? "cancelled"
-                                : "completed"
+                                ? "no_show"
+                                : "confirmed"
                         }
                       />
                       <div>

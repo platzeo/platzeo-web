@@ -25,6 +25,8 @@ interface AdminHeaderProps {
   title: string;
   /** A fact about what is shown (a day, a number), never what the page is for. */
   subtitle?: string;
+  /** The same in fewer letters, for a phone, where two buttons stand beside it. */
+  shortSubtitle?: string;
   /** Always beside the title; on a phone keep it to two buttons. */
   action?: React.ReactNode;
   /**
@@ -115,7 +117,7 @@ function HeaderMenu({ items }: { items: HeaderMenuItem[] }) {
   );
 }
 
-export function AdminHeader({ title, subtitle, action, more }: AdminHeaderProps) {
+export function AdminHeader({ title, subtitle, shortSubtitle, action, more }: AdminHeaderProps) {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   // Every open request from today on, whatever day a page is looking at.
   const { openRequests, openRequestsError, setSidebarOpen } = useAdminStore();
@@ -144,7 +146,18 @@ export function AdminHeader({ title, subtitle, action, more }: AdminHeaderProps)
             <h1 className="font-display text-lg sm:text-xl font-semibold text-[var(--color-on-surface)] leading-tight truncate">
               {title}
             </h1>
-            {subtitle && <p className="truncate text-sm text-[var(--color-on-surface-variant)] mt-0.5">{subtitle}</p>}
+            {subtitle && (
+              <p className="truncate text-sm text-[var(--color-on-surface-variant)] mt-0.5">
+                {shortSubtitle ? (
+                  <>
+                    <span className="sm:hidden">{shortSubtitle}</span>
+                    <span className="max-sm:hidden">{subtitle}</span>
+                  </>
+                ) : (
+                  subtitle
+                )}
+              </p>
+            )}
           </div>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-3 min-w-0 max-w-full ml-auto [&>div]:flex-wrap [&>div]:justify-end [&>div]:min-w-0">

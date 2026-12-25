@@ -39,7 +39,7 @@ test("the manage page of an event sign-up shows the end, the price per person an
   await expect(details).toContainText("Weinabend");
   await expect(details).toContainText("19:00 bis 22:30 Uhr");
   await expect(details).toContainText("49,90 € pro Person, zahlbar vor Ort");
-  await expect(details).toContainText("2 Personen");
+  await expect(details).toContainText(/Personen\s*2/);
   // The headline is the restaurant's own text; its name stands below.
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Herzlich willkommen");
   await expect(page.getByText("Wirtshaus Anmeldung", { exact: true })).toBeVisible();

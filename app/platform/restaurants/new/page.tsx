@@ -350,7 +350,7 @@ export default function NewRestaurantPage() {
                   />
                   <div className="grid grid-cols-2 gap-4">
                     <Select
-                      label="Zeitslot-Intervall"
+                      label="Abstand der Uhrzeiten"
                       value={form.slotInterval}
                       onChange={(e) => set("slotInterval", e.target.value)}
                       options={[
@@ -361,7 +361,7 @@ export default function NewRestaurantPage() {
                     />
                     <Input label="Aufenthaltsdauer (Min.)" type="number" value={form.defaultTurnover} onChange={(e) => set("defaultTurnover", e.target.value)} />
                   </div>
-                  <Input label="Max. Personenanzahl (Online)" type="number" value={form.maxPartySize} onChange={(e) => set("maxPartySize", e.target.value)} />
+                  <Input label="Online bis … Personen" type="number" value={form.maxPartySize} onChange={(e) => set("maxPartySize", e.target.value)} />
                 </fieldset>
                 <div className="flex gap-3 pt-2">
                   <Button variant="secondary" onClick={back} className="flex-1">Zurück</Button>

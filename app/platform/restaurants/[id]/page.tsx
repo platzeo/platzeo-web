@@ -27,6 +27,7 @@ import {
 } from "@/components/platform/membership-roles";
 import { Cell, Row, Rows } from "@/components/platform/rows";
 import { api } from "@/lib/api";
+import { formatRestaurantAddress } from "@/lib/restaurant-address";
 import { cn } from "@/lib/utils";
 
 type Restaurant = {
@@ -392,7 +393,7 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
   const missing = restaurant.setup
     ? [!restaurant.setup.hasHours ? "Öffnungszeiten" : null, !restaurant.setup.hasTables ? "ein Tisch" : null].filter(Boolean)
     : [];
-  const address = [restaurant.address, restaurant.city].filter(Boolean).join(", ");
+  const address = formatRestaurantAddress(restaurant.address, restaurant.city);
 
   return (
     <div className="flex-1 flex flex-col min-w-0">
@@ -472,7 +473,7 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
           </div>
         </div>
 
-        <div role="tablist" aria-label="Bereiche" className="flex gap-0 mt-3 -mb-px -ml-12 md:ml-0 overflow-x-auto">
+        <div role="tablist" aria-label="Bereiche" className="flex gap-0 mt-3 -mb-px overflow-x-auto">
           {TABS.map(({ id: tid, label }) => (
             <button
               key={tid}

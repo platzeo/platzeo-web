@@ -3,16 +3,20 @@ import { Inter, Manrope } from "next/font/google";
 import { rootOrigin } from "@/lib/restaurant-url";
 import "./globals.css";
 
+// Not preloaded: every page of the site would fetch both first, also a
+// booking page in the restaurant's own font, which shows neither.
 const inter = Inter({
   subsets: ["latin"],
   variable: "--font-inter",
   display: "swap",
+  preload: false,
 });
 
 const manrope = Manrope({
   subsets: ["latin"],
   variable: "--font-manrope",
   display: "swap",
+  preload: false,
 });
 
 export const metadata: Metadata = {

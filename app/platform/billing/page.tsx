@@ -125,7 +125,7 @@ function Billing() {
   return (
     <div className="flex-1 flex flex-col">
       <header className="px-4 md:px-8 py-4 sm:py-5 bg-[var(--color-surface-container-lowest)] border-b border-[var(--color-surface-container)]">
-        <h1 className="font-display text-lg sm:text-xl font-semibold text-[var(--color-on-surface)]">Billing</h1>
+        <h1 className="font-display text-lg sm:text-xl font-semibold text-[var(--color-on-surface)]">Abrechnung</h1>
         <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">
           {data
             ? `Stand ${fmtDateTime(data.generatedAt)}`

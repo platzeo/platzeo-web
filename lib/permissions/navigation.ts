@@ -63,7 +63,7 @@ export const PLATFORM_NAV: readonly NavEntry[] = [
   },
   { href: "/platform/organisations", label: "Organisationen", anyOf: ["platform.organisations.read"] },
   { href: "/platform/users", label: "Nutzer", anyOf: ["platform.users.read", "org.users.read"] },
-  { href: "/platform/billing", label: "Billing", anyOf: ["platform.billing.read"] },
+  { href: "/platform/billing", label: "Abrechnung", anyOf: ["platform.billing.read"] },
   { href: "/platform/activity", label: "Aktivität", anyOf: ["platform.audit.read"] },
   { href: "/platform/documentation", label: "Dokumentation", anyOf: ["platform.docs.read"] },
   { href: "/platform/settings", label: "Einstellungen", anyOf: [] },

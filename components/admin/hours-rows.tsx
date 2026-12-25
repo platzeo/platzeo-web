@@ -300,7 +300,7 @@ function ShiftFields({
             onChange={(e) => onChange({ endTime: toStorageTime(toDisplayTime(shift.endTime), e.target.checked) })}
             className="w-4 h-4 rounded accent-[var(--color-primary)]"
           />
-          Endet am Folgetag (+1 Tag)
+          Endet am Folgetag
         </label>
         {more && canPause && (
           <label className={CHECK_LABEL}>

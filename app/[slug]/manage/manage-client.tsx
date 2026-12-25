@@ -210,6 +210,8 @@ const STRINGS = {
     otherRestaurant:
       "Dieser Link gehört nicht zu diesem Restaurant. Bitte öffnen Sie ihn genau so, wie er in Ihrer E-Mail steht.",
     invalidTitle: "Link ungültig",
+    failedTitle: "Das hat nicht geklappt",
+    retry: "Erneut versuchen",
     details: {
       reservation: "Reservierungsdetails",
       resource: "Buchungsdetails",
@@ -226,7 +228,7 @@ const STRINGS = {
     restaurant: "Restaurant",
     status: {
       confirmed: "Bestätigt",
-      pending: "Ausstehend",
+      pending: "Noch nicht bestätigt",
       seated: "Vor Ort",
       completed: "Abgeschlossen",
       cancelled: "Storniert",
@@ -247,7 +249,7 @@ const STRINGS = {
     } satisfies Record<ManageKind, string>,
     cancelConfirmBody:
       "Diese Aktion kann nicht rückgängig gemacht werden. Sie erhalten eine Bestätigung per E-Mail.",
-    keep: "Abbrechen",
+    keep: "Nicht stornieren",
     cancelYes: "Ja, stornieren",
     cancelling: "Wird storniert…",
     cancelledTitle: {
@@ -263,6 +265,8 @@ const STRINGS = {
     otherRestaurant:
       "This link does not belong to this restaurant. Please open it exactly as it appears in your e-mail.",
     invalidTitle: "Invalid link",
+    failedTitle: "That did not work",
+    retry: "Try again",
     details: {
       reservation: "Reservation details",
       resource: "Booking details",
@@ -279,7 +283,7 @@ const STRINGS = {
     restaurant: "Restaurant",
     status: {
       confirmed: "Confirmed",
-      pending: "Pending",
+      pending: "Not confirmed yet",
       seated: "Seated",
       completed: "Completed",
       cancelled: "Cancelled",
@@ -352,6 +356,8 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
   const [data, setData] = useState<ManageData | null>(null);
   const [loading, setLoading] = useState(!!token);
   const [error, setError] = useState<string | null>(token ? null : s.noToken);
+  /** The link may well be right: too many requests, or no connection. */
+  const [canRetry, setCanRetry] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
@@ -387,6 +393,7 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
         // found" here means the link was opened on another restaurant's
         // address (VG-13).
         const code = typeof err === "object" && err !== null ? (err as { code?: unknown }).code : undefined;
+        setCanRetry(code === undefined || code === "RATE_LIMITED" || code === "INTERNAL_ERROR");
         setError(code === "RESTAURANT_NOT_FOUND" ? s.otherRestaurant : translateBookingError(err, lang));
       })
       .finally(() => {
@@ -473,8 +480,13 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
   if (error && !data) {
     return (
       <div className="max-w-xl mx-auto px-4 sm:px-6 py-10">
-        <h2 className="font-display text-xl font-semibold text-[var(--color-on-surface)] mb-2">{s.invalidTitle}</h2>
+        <h2 className="font-display text-xl font-semibold text-[var(--color-on-surface)] mb-2">{canRetry ? s.failedTitle : s.invalidTitle}</h2>
         <p className="text-sm text-[var(--color-on-surface-variant)]">{error}</p>
+        {canRetry && (
+          <Button size="lg" className="mt-6 w-full" onClick={() => { setError(null); setLoading(true); reload(); }}>
+            {s.retry}
+          </Button>
+        )}
         {/* A dead link is not a dead end: the booking page is one tap away. */}
         <a
           href={bookingHref}
@@ -567,7 +579,7 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
       {/* The reminder leads here. The page itself answers nothing: programs
           that check the links of a mail open it as well. */}
       {asksComing && (
-        <div className="space-y-5 min-h-[60svh]">
+        <div className="space-y-5 pb-4">
           <h2 className="font-display text-xl font-semibold text-[var(--color-on-surface)]">{g.comingQuestion}</h2>
           <p className="text-base text-[var(--color-on-surface)]">
             {formatDate(view.date, lang)}, {time}
@@ -627,7 +639,7 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
           <DetailRow label={t.summaryTime} value={time} />
           <DetailRow
             label={t.summaryPersons}
-            value={`${view.partySize} ${view.partySize === 1 ? t.person : t.persons}`}
+            value={String(view.partySize)}
           />
           {view.price && <DetailRow label={s.price} value={view.price} />}
           {view.occasion && <DetailRow label={t.summaryOccasion} value={view.occasion} />}

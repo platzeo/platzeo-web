@@ -220,7 +220,7 @@ export function AuditLog({ scope }: { scope: "restaurant" | "platform" }) {
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-x-6 gap-y-4 lg:grid-cols-4">
+          <div className={cn("grid grid-cols-2 gap-x-6 gap-y-4", scope === "platform" ? "lg:grid-cols-5" : "lg:grid-cols-4")}>
             {scope === "platform" && (
               <>
                 <label className="flex flex-col gap-1">
@@ -368,8 +368,8 @@ export function AuditLog({ scope }: { scope: "restaurant" | "platform" }) {
                           </p>
                           <p className="mt-1 break-words text-xs leading-snug text-[var(--color-on-surface-variant)]">
                             {actorLine(entry)}
-                            {where ? ` · ${where}` : ""}
-                            {` · ${AUDIT_AREAS[entry.area as AuditArea] ?? entry.area}`}
+                            {where ? `, ${where}` : ""}
+                            {`, ${AUDIT_AREAS[entry.area as AuditArea] ?? entry.area}`}
                           </p>
                           {changes.length > 0 && (
                             <>

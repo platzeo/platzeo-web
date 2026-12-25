@@ -66,14 +66,7 @@ export function rightNow(now: Date = new Date(), tz?: string): RightNow {
   return { today: dateStrInTz(now, tz), minutes: minuteOfDayInTz(now, tz) };
 }
 
-/** Every table a reservation uses: its own and the ones combined with it. */
-export function reservationTableIds(
-  res: { tableId?: string | null; combinedTableIds?: unknown } | null | undefined,
-): string[] {
-  if (!res) return [];
-  const combined = Array.isArray(res.combinedTableIds) ? (res.combinedTableIds as string[]) : [];
-  return [...new Set([...(res.tableId ? [res.tableId] : []), ...combined])];
-}
+export { reservationTableIds } from "@/lib/table-ids";
 
 export type TableBlock<R> =
   | { reason: "maintenance" }

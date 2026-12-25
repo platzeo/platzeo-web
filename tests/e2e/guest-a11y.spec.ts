@@ -50,7 +50,7 @@ test("axe finds nothing on the way from the booking to the changed visit, whatev
     await page.getByRole("button", { name: "Reservierung stornieren" }).click();
     await expect(page.getByRole("heading", { name: "Reservierung wirklich stornieren?" })).toBeFocused();
     await look(`${primaryColor} cancel`);
-    await page.getByRole("button", { name: "Abbrechen" }).click();
+    await page.getByRole("button", { name: "Nicht stornieren" }).click();
     await page.getByRole("button", { name: "Reservierung ändern" }).click();
     await expect(page.getByRole("heading", { name: "Reservierung ändern" })).toBeFocused();
     await expect(page.getByRole("button", { name: "18:30", exact: true })).toBeVisible();

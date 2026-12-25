@@ -730,7 +730,6 @@ export function ReservationDetail() {
         ...(reservation.guestComingAt && reservation.status === "confirmed"
           ? [{ label: "Erinnerung", value: "Gast hat zugesagt" }]
           : []),
-        ...(email ? [{ label: "E-Mail", value: email }] : []),
         ...(reservation.occasion ? [{ label: "Anlass", value: reservation.occasion }] : []),
         ...(series && series.id === seriesId ? [{ label: "Wiederholt sich", value: repeatLabel(series) }] : []),
       ]
@@ -839,7 +838,7 @@ export function ReservationDetail() {
           <div className="flex items-center gap-3 flex-wrap">
             <StatusLabel status={reservation.status} label={specialStatusLabel(reservation)} />
             <span className="text-sm text-[var(--color-on-surface-variant)]">
-              über {SOURCE_LABELS[reservation.source] ?? reservation.source}
+              {SOURCE_LABELS[reservation.source] ?? reservation.source}
             </span>
             {editable && mode === "view" && (
               <Button variant="secondary" className="ml-auto h-11 px-4" onClick={startEdit} disabled={busy}>
@@ -857,7 +856,7 @@ export function ReservationDetail() {
                 rows={[
                   { label: "Datum", value: germanDate(reservation.date) },
                   { label: "Zeit", value: `${reservation.time} Uhr` },
-                  { label: "Personen", value: personsLabel(reservation.partySize) },
+                  { label: "Personen", value: String(reservation.partySize) },
                   { label: "Tisch", value: tableLabel || "Noch kein Tisch" },
                   ...(reservation.table?.area ? [{ label: "Bereich", value: reservation.table.area }] : []),
                   ...(reservation.guest.phone ? [{ label: "Telefon", value: reservation.guest.phone }] : []),
@@ -865,6 +864,7 @@ export function ReservationDetail() {
                   ...(reservation.phone && phoneKey(reservation.phone) !== phoneKey(reservation.guest.phone)
                     ? [{ label: "Telefon der Reservierung", value: reservation.phone }]
                     : []),
+                  ...(email ? [{ label: "E-Mail", value: email }] : []),
                 ]}
               />
 
@@ -943,8 +943,8 @@ export function ReservationDetail() {
 
               {/* Notes */}
               {reservation.notes && (
-                <div className="bg-[var(--color-surface-container-low)] rounded-lg p-4">
-                  <p className="text-xs font-semibold text-[var(--color-on-surface-variant)] mb-2">
+                <div className="pt-4 border-t border-[var(--color-surface-container)]">
+                  <p className="text-xs font-semibold text-[var(--color-on-surface-variant)] mb-1.5">
                     Notizen
                   </p>
                   <p className="text-sm text-[var(--color-on-surface)] leading-relaxed whitespace-pre-line break-words">

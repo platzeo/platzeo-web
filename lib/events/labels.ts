@@ -109,7 +109,7 @@ export const FIELD_LABELS: Record<string, string> = {
   themeMode: "Farbschema",
   fontFamily: "Schriftart",
   cornerRadius: "Eckenradius",
-  buttonStyle: "Button-Stil",
+  buttonStyle: "Schaltflächen",
   heroStyle: "Hero-Stil",
   customCss: "Eigenes CSS",
   pageTitle: "Seitentitel",

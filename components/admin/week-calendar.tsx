@@ -204,12 +204,12 @@ export function WeekCalendar({ date, onDateChange, onDayClick }: WeekCalendarPro
     const weekNum = isoWeekStr(localDateStr(d)).week;
     const month = (style: "long" | "short") => new Intl.DateTimeFormat("de-DE", { month: style }).format(d);
     return {
-      weekLabel: `${month("long")} ${year} - KW ${weekNum}`,
+      weekLabel: `${month("long")} ${year}, KW ${weekNum}`,
       // On a phone the year is left out while it is the current one.
       weekLabelShort:
         year === todayAsLocalDate().getFullYear()
-          ? `KW ${weekNum} · ${month("short")}`
-          : `KW ${weekNum} · ${month("short")} ${year}`,
+          ? `KW ${weekNum}, ${month("long")}`
+          : `KW ${weekNum}, ${month("short")} ${year}`,
     };
   }, [weekDates]);
 

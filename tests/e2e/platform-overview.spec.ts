@@ -241,7 +241,7 @@ test("billing: organisations with plan, status, date, add-on, credits, restauran
 
   await asPlatform(context, "platform_admin");
   await page.goto("/platform/billing");
-  await expect(page.getByRole("heading", { name: "Billing", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Abrechnung", level: 1 })).toBeVisible();
   await expect(main(page)).toContainText("Reservierungspakete sind Einmalumsätze und nicht enthalten");
 
   const row = orgRowOf(page, paying.org.id);

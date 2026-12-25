@@ -70,7 +70,7 @@ export function GroupRequestForm({
         onDone={(answer) => setSent(answer.verificationRequired ? "verify" : "sent")}
       >
         <div>
-          <p id={`${uid}-persons`} className={label}>{t.persons}</p>
+          <p id={`${uid}-persons`} className={label}>{t.summaryPersons}</p>
           <PartySizePicker
             labelledBy={`${uid}-persons`}
             variant="stepper"

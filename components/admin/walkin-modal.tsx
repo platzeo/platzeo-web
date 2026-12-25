@@ -273,14 +273,14 @@ export function WalkInModal() {
               value={time}
               onChange={(e) => setTime(e.target.value)}
               aria-label="Uhrzeit"
-              className="bg-transparent font-mono text-base text-[var(--color-on-surface)] border-b border-[var(--color-surface-container-high)] focus:border-[var(--color-primary)] outline-none px-1 min-h-11"
+              className="bg-transparent tabular-nums text-base text-[var(--color-on-surface)] border-b border-[var(--color-surface-container-high)] focus:border-[var(--color-primary)] outline-none px-1 min-h-11"
             />
           </div>
           <div className="flex-1 min-w-0 sm:max-w-xs">
             <TagFilter
               selectedTagIds={requiredTagIds}
               onChange={setRequiredTagIds}
-              label="Muss-Tags"
+              label="Tisch mit"
               compact
             />
           </div>

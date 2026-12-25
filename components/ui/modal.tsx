@@ -65,7 +65,7 @@ export function Modal({ open, onClose, title, children, className, dirty, footer
         )}
       >
         {title && (
-          <div className="flex-shrink-0 flex items-center justify-between pl-6 pr-3 py-2 border-b border-[var(--color-surface-container)]">
+          <div className="flex-shrink-0 flex items-center justify-between pl-4 sm:pl-6 pr-2 sm:pr-3 py-2 border-b border-[var(--color-surface-container)]">
             <h2
               id={titleId}
               className="font-display text-base font-semibold text-[var(--color-on-surface)]"

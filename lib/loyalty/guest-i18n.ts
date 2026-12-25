@@ -48,8 +48,8 @@ export interface LoyaltyGuestStrings {
   signupHeading: string;
   signupIntro: string;
   signupIntroWallet: string;
-  collectStamps: (n: number, unit: string, reward: string) => string;
-  collectPoints: (n: number, unit: string, reward: string) => string;
+  collectStamps: (n: number, unit: string) => string;
+  collectPoints: (n: number, unit: string) => string;
   moreRewards: string;
   rewardCost: (n: number, units: string) => string;
   signupStaffOnly: string;
@@ -257,8 +257,8 @@ const DE: LoyaltyGuestStrings = {
   signupHeading: "Treuekarte anfordern",
   signupIntro: "Wir senden Ihnen Ihre Karte per E-Mail. Sie zeigen sie bei jedem Besuch vor.",
   signupIntroWallet: "Sie können die Karte auch in Ihrer Wallet-App speichern.",
-  collectStamps: (n, unit, reward) => `Für ${n} ${unit} erhalten Sie: ${reward}.`,
-  collectPoints: (n, unit, reward) => `Für ${n} ${unit} erhalten Sie: ${reward}.`,
+  collectStamps: (n, unit) => `Für ${n} ${unit}`,
+  collectPoints: (n, unit) => `Für ${n} ${unit}`,
   moreRewards: "Weitere Belohnungen",
   rewardCost: (n, units) => `${n} ${units}`,
   signupStaffOnly:
@@ -474,8 +474,8 @@ const EN: LoyaltyGuestStrings = {
   signupHeading: "Get your loyalty card",
   signupIntro: "We will send your card by e-mail. Show it every time you visit.",
   signupIntroWallet: "You can also save the card in your wallet app.",
-  collectStamps: (n, unit, reward) => `For ${n} ${unit} you get: ${reward}.`,
-  collectPoints: (n, unit, reward) => `For ${n} ${unit} you get: ${reward}.`,
+  collectStamps: (n, unit) => `For ${n} ${unit}`,
+  collectPoints: (n, unit) => `For ${n} ${unit}`,
   moreRewards: "More rewards",
   rewardCost: (n, units) => `${n} ${units}`,
   signupStaffOnly: "Our team hands out loyalty cards at the restaurant. Just ask us on your next visit.",

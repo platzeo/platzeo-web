@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { preload } from "react-dom";
 import {
   BookingPageShell,
   resolveBookingLang,
@@ -10,6 +11,7 @@ import { guestOrigin } from "@/lib/custom-domain/active";
 import { closedPanelEmail, getPublicRestaurant } from "@/lib/public-restaurant";
 import { getGuestProgram } from "@/lib/loyalty/public";
 import { trackingOf } from "@/lib/integrations/connections";
+import { ownImagePath } from "@/lib/own-image";
 import { redirectOldSlugOrNotFound } from "@/lib/slug-redirects";
 import { storedGuestLang } from "@/lib/guest-language";
 import { JsonLd } from "@/components/directory/json-ld";
@@ -104,6 +106,11 @@ export default async function LandingPage({ params, searchParams }: Props) {
         lang,
       })
     : null;
+
+  // The photo is the largest thing on the page and a background, which the
+  // browser would only find after the styles.
+  const photo = ownImagePath(r.heroImageUrl);
+  if (photo) preload(photo, { as: "image", fetchPriority: "high" });
 
   return (
     <BookingPageShell restaurant={{ ...r, email: await closedPanelEmail(r) }} slug={slug} scope={SCOPE} mode="page" tracking={await trackingOf(r.id)} loyaltyHref={loyaltyHref} langOverride={langOverride}

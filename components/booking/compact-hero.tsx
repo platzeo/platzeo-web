@@ -36,11 +36,11 @@ export function CompactHero({
   heroImageUrl: string | null;
 }) {
   return (
-    <div className="gradient-primary relative overflow-hidden">
+    <header className="gradient-primary relative overflow-hidden">
       <HeroPhoto heroImageUrl={heroImageUrl} />
       <div className="relative max-w-xl mx-auto px-4 sm:px-6 py-8 text-center">
-        <div className="flex items-center justify-center gap-3 mb-2">
-          <HeroLogo logoUrl={logoUrl} alt={logoAlt} className="h-9" />
+        <div className="mb-2">
+          <HeroLogo logoUrl={logoUrl} alt={logoAlt} className="h-10 mx-auto mb-3" />
           <h1 className="font-display text-2xl font-bold leading-tight" style={{ color: "var(--hero-text)" }}>
             {title}
           </h1>
@@ -54,6 +54,6 @@ export function CompactHero({
           </p>
         )}
       </div>
-    </div>
+    </header>
   );
 }

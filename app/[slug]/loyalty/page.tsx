@@ -65,8 +65,8 @@ export default async function LoyaltyLandingPage({ params }: Props) {
           {cost > 0 && (
             <p className="text-lg lg:text-xl leading-relaxed">
               {program.mode === "stamp"
-                ? t.collectStamps(cost, units.plural, program.rewardTitle)
-                : t.collectPoints(cost, units.plural, program.rewardTitle)}
+                ? t.collectStamps(cost, units.plural)
+                : t.collectPoints(cost, units.plural)}
             </p>
           )}
           {program.rewardDescription && (

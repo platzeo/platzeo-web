@@ -81,7 +81,7 @@ const row = (page: Page, name: string) => rows(page).filter({ hasText: name });
 const searchBox = (page: Page) => page.getByPlaceholder("Name, E-Mail oder Telefon…");
 // A closed drawer stays in the page for its slide animation, inert.
 const drawer = (page: Page) =>
-  page.locator('div:not([inert]) > [role="dialog"]').filter({ has: page.getByRole("heading", { name: "Gast-Details" }) });
+  page.locator('div:not([inert]) > [role="dialog"]').filter({ has: page.getByLabel("Vorname", { exact: true }) });
 
 async function openGuests(page: Page, context: Parameters<typeof loginAs>[0], user: TestUser) {
   await loginAs(context, user.email, user.password);

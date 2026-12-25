@@ -149,7 +149,7 @@ export function LoginForm({ lang }: { lang: GuestLang }) {
           {t.deletedNotice}
         </p>
       )}
-      <h1 className="text-2xl font-display font-semibold">{t.loginTitle}</h1>
+      <h1 className="text-2xl font-display font-semibold mb-6">{t.loginTitle}</h1>
 
       {step === "email" && (
         <form onSubmit={handleEmailSubmit} className="space-y-5" noValidate>

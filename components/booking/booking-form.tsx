@@ -1166,7 +1166,7 @@ export function BookingForm({
           {/* Party size */}
           <div>
             <p id={`${uid}-party-label`} className="text-sm font-medium text-[var(--color-on-surface-variant)] mb-3">
-              {t.persons}
+              {t.summaryPersons}
             </p>
             <PartySizePicker
               labelledBy={`${uid}-party-label`}
@@ -1608,7 +1608,7 @@ export function BookingForm({
             rows={[
               { label: t.summaryDate, value: formatBookingDate(booking.date, lang) },
               { label: t.summaryTime, value: t.timesUhr ? `${booking.time} ${t.timesUhr}` : booking.time },
-              { label: t.summaryPersons, value: `${booking.partySize} ${booking.partySize === 1 ? t.person : t.persons}` },
+              { label: t.summaryPersons, value: String(booking.partySize) },
               { label: t.summaryName, value: `${booking.firstName} ${booking.lastName}` },
               { label: t.summaryEmail, value: booking.email },
               ...(booking.phone ? [{ label: t.summaryPhone, value: booking.phone }] : []),

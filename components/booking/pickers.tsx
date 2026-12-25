@@ -164,7 +164,7 @@ export function PartySizePicker({
         aria-labelledby={labelledBy}
         value={value}
         onChange={(e) => onChange(Number(e.target.value))}
-        className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] bg-transparent appearance-none cursor-pointer"
+        className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] bg-transparent cursor-pointer"
       >
         {sizes.map((n) => (
           <option key={n} value={n}>
@@ -263,7 +263,7 @@ export function TimeSlotPicker({
         aria-labelledby={labelledBy}
         value={value}
         onChange={(e) => { if (e.target.value) onChange(e.target.value); }}
-        className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] bg-transparent appearance-none cursor-pointer"
+        className="input-underline w-full py-2 text-sm text-[var(--color-on-surface)] bg-transparent cursor-pointer"
       >
         <option value="">{t.pleaseSelect}</option>
         {slots.map(({ time, available }) => (
@@ -277,7 +277,7 @@ export function TimeSlotPicker({
 
   const list = variant === "list";
   return (
-    <div role="group" aria-labelledby={labelledBy} className={list ? "flex flex-col gap-2" : "flex flex-wrap gap-2"}>
+    <div role="group" aria-labelledby={labelledBy} className={list ? "flex flex-col gap-2" : "grid grid-cols-[repeat(auto-fill,minmax(3.75rem,1fr))] gap-2"}>
       {slots.map(({ time, available }) => (
         <button
           key={time}
@@ -291,7 +291,7 @@ export function TimeSlotPicker({
           onClick={() => onChange(time)}
           className={cn(
             "rounded-md text-sm font-medium transition-colors",
-            list ? "w-full px-4 h-11 flex items-center" : "px-3 h-10 pointer-coarse:h-11",
+            list ? "w-full px-4 h-11 flex items-center" : "px-1 h-10 pointer-coarse:h-11 tabular-nums",
             !available && "line-through",
             time === marked && "outline-1 outline-dashed outline-offset-2 outline-[var(--color-primary-text)]",
             value === time && available

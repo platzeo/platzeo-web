@@ -118,7 +118,7 @@ Mit der Registrierung beginnt die kostenlose Testphase von ${TRIAL_DAYS} Tagen. 
 Im Dashboard zeigen die ersten Schritte, was bis zur Buchungsseite noch fehlt. Die Grunddaten pflegen Sie hier:
 
 - **Einstellungen → Profil**: Name, Beschreibung, Adresse, Telefon, E-Mail und die Web-Adresse Ihrer Buchungsseite
-- **Buchungsseite → Design & Layout**: Primärfarbe, Logo und Hero-Bild
+- **Buchungsseite → Design & Layout**: Primärfarbe, Logo und Titelbild
 - **Buchungsseite → Inhalte & Texte**: Sprache der Buchungsseite (Deutsch oder Englisch)
 
 ## 3. Öffnungszeiten & Schichten
@@ -163,7 +163,7 @@ Eine *Schicht* ist ein durchgehender Servicezeitraum. Typische Konfigurationen:
 - Mittagsservice 12:00 – 14:30
 - Abendservice 18:00 – 22:30
 
-Jede Schicht hat eine Bezeichnung und eine Zeit von/bis. Endet sie nach Mitternacht, setzen Sie den Haken *Endet am Folgetag (+1 Tag)*. Innerhalb einer Schicht werden Uhrzeiten im Abstand des Feldes **Zeitslot-Intervall (Min.)** angeboten (Standard: alle 30 Minuten). Das Intervall stellen Sie unter **Einstellungen → Buchungseinstellungen** ein.
+Jede Schicht hat eine Bezeichnung und eine Zeit von/bis. Endet sie nach Mitternacht, setzen Sie den Haken *Endet am Folgetag*. Innerhalb einer Schicht werden Uhrzeiten im Abstand des Feldes **Abstand der Uhrzeiten (Min.)** angeboten (Standard: alle 30 Minuten). Das Intervall stellen Sie unter **Einstellungen → Buchungseinstellungen** ein.
 
 Ob eine Uhrzeit buchbar ist, hängt von den freien Tischen ab. Unter *Mehr* begrenzen Sie je Schicht, wie viele Gäste online zur selben Startzeit kommen, damit nicht alle auf einmal bestellen.
 
@@ -179,12 +179,12 @@ Eine eigene Einstellung dafür gibt es nicht. Die letzte buchbare Uhrzeit ergibt
 
 Diese Felder unter **Einstellungen → Buchungseinstellungen** steuern, wann und wie Gäste online buchen können:
 
-- **Frühestmögliche Buchung (Std.)** – Mindestabstand zwischen Buchung und Termin, Standard 2 Stunden
-- **Max. Buchungsfenster (Tage)** – so weit im Voraus ist buchbar, Standard 60 Tage
+- **Spätestens buchbar (Std. vorher)** – Mindestabstand zwischen Buchung und Termin, Standard 2 Stunden
+- **Im Voraus buchbar (Tage)** – so weit im Voraus ist buchbar, Standard 60 Tage
 - **Für heute buchbar bis (Uhrzeit)** – ab dieser Uhrzeit nimmt die Buchungsseite für denselben Tag nichts mehr an
-- **Min. Personenanzahl (Online)** – kleinere Gruppen rufen an, das Feld steht unter *Mehr*
+- **Online ab … Personen** – kleinere Gruppen rufen an, das Feld steht unter *Mehr*
 
-- **Gäste können ändern bis (Std. vorher)** – so lange ändert ein Gast seine Reservierung selbst, Standard 2 Stunden
+- **Änderbar bis (Std. vorher)** – so lange ändert ein Gast seine Reservierung selbst, Standard 2 Stunden
 
 Ihr Team kann über jede dieser Grenzen hinweg Reservierungen eintragen.
 
@@ -392,7 +392,7 @@ Gruppen über der *Max. Personenanzahl (Online)* können mit einer Nachricht anf
 
 ## Wenn der Gast ändern möchte
 
-Über den Link in seiner Bestätigung ändert der Gast Tag, Uhrzeit und Personenzahl selbst, bis so viele Stunden vor dem Besuch, wie im Feld *Gäste können ändern bis (Std. vorher)* stehen. Standard sind 2 Stunden. Es gelten dieselben Regeln wie auf der Buchungsseite.
+Über den Link in seiner Bestätigung ändert der Gast Tag, Uhrzeit und Personenzahl selbst, bis so viele Stunden vor dem Besuch, wie im Feld *Änderbar bis (Std. vorher)* stehen. Standard sind 2 Stunden. Es gelten dieselben Regeln wie auf der Buchungsseite.
 
 Ist ein Tisch frei, ist die Änderung sofort eingetragen. Der Gast bekommt eine neue Bestätigung und Sie eine E-Mail. Ist keiner frei oder bestätigen Sie Reservierungen selbst, kann der Gast Sie fragen. In der Liste steht dann *Möchte ändern*, und in den Details wählen Sie *Annehmen* oder *Ablehnen*. Bis dahin behält der Gast seine Reservierung mit ihrem Tisch. Bei Gruppen über der *Max. Personenanzahl (Online)* geht jeder neue Termin diesen Weg.
 
@@ -439,7 +439,7 @@ Nicht jede Reservierung kommt online. Für Telefon- und Spontangäste stehen zwe
 
 ## Neue Reservierung
 
-Die Schaltfläche *Reservierung* (in der Reservierungsliste heißt sie *Neue Reservierung*) öffnet das Formular *Neue Reservierung anlegen*:
+Die Schaltfläche *Reservierung* öffnet das Formular *Neue Reservierung anlegen*:
 
 1. Personen, Datum und Uhrzeit
 2. *Gast*: Tippen Sie den Namen oder die Telefonnummer. Bekannte Gäste erscheinen darunter, mit Enter übernehmen Sie den markierten. Ein neuer Gast braucht einen Namen und eine Telefonnummer oder E-Mail-Adresse.
@@ -675,7 +675,7 @@ Sitzt eine Gruppe an kombinierten Tischen, sind alle beteiligten Tische besetzt.
         slug: "design-anpassen",
         title: "Design anpassen",
         summary:
-          "Farben, Schriftart, Eckenradius, Hero-Stil und eigenes CSS.",
+          "Farben, Schriftart, Eckenradius, Kopfbereich und eigenes CSS.",
         body: `# Design der Buchungsseite
 
 Unter **Buchungsseite → Design & Layout** bearbeiten Sie das Aussehen Ihrer öffentlichen Reservierungsseite ohne Code. Die Vorschau zeigt jede Änderung sofort, online ist sie nach *Speichern*.
@@ -684,25 +684,25 @@ Unter **Buchungsseite → Design & Layout** bearbeiten Sie das Aussehen Ihrer ö
 
 Die Primärfarbe färbt Schaltflächen, Akzente und Links. Wählen Sie einen Hex-Wert, der zu Ihrem Auftritt passt. Wo es für die Lesbarkeit nötig ist, dunkelt platzeo die Farbe für Schrift automatisch ab oder hellt sie auf.
 
-## Logo und Hero-Bild
+## Logo und Titelbild
 
-Beide Bilder laden Sie hier hoch. Empfohlen sind 200 × 200 px für das Logo und 1200 × 600 px für das Hero-Bild. Ein hochgeladenes Bild ist sofort online, auch ohne *Speichern*.
+Beide Bilder laden Sie hier hoch. Empfohlen sind 200 × 200 px für das Logo und 1200 × 600 px für das Titelbild. Ein hochgeladenes Bild ist sofort online, auch ohne *Speichern*.
 
 ## Farbmodus, Schrift und Form
 
 - **Farbmodus** – *Hell*, *Dunkel* oder *Automatisch* nach der Systemeinstellung des Gastes.
 - **Schriftart** – fünf Schriften zur Auswahl. platzeo liefert sie selbst aus, Ihre Gäste werden dafür mit keinem anderen Anbieter verbunden.
 - **Eckenradius** – 0 bis 24 px.
-- **Button-Stil** – *Ausgefüllt*, *Umrandet* oder *Sanft*.
+- **Schaltflächen** – *Ausgefüllt*, *Umrandet* oder *Sanft*.
 
-## Hero-Stil
+## Kopfbereich
 
-Der Hero-Bereich ist der obere Teil Ihrer Seite mit Logo, Titel und Willkommenstext. Vier Stile stehen zur Auswahl:
+Der Kopfbereich ist der obere Teil Ihrer Seite mit Logo, Titel und Willkommenstext. Vier Stile stehen zur Auswahl:
 
-- **Gradient-Übergang** – Farbverlauf aus der Primärfarbe
+- **Farbe** – die Primärfarbe als Fläche
 - **Vollbreite** – höherer Kopf mit großem Titel
 - **Kompakt** – schmale Zeile mit Logo und Titel
-- **Nebeneinander** – Hero-Bild und Titel nebeneinander. Ohne Hero-Bild gilt der Gradient-Übergang.
+- **Nebeneinander** – Titelbild und Titel nebeneinander. Ohne Titelbild erscheint *Farbe*.
 
 ## Eigenes CSS
 
@@ -764,8 +764,8 @@ Das Formular wählt den nächsten freien Tag vor. Ausgebuchte Tage und Uhrzeiten
 
 Mit *Gäste wählen den Bereich* unter **Einstellungen → Buchungseinstellungen** wählt der Gast zum Beispiel zwischen Terrasse und Gastraum. Das Feld erscheint, sobald mindestens zwei Bereiche online buchbare Tische haben.
 
-- **Gästeanzahl-Stil** – *Buttons* (der Gast tippt auf 2, 3, 4 …), *Dropdown* oder *Stepper (+/−)*
-- **Uhrzeit-Stil** – *Buttons*, *Dropdown* oder *Liste*`,
+- **Auswahl der Personenzahl** – *Schaltflächen* (der Gast tippt auf 2, 3, 4 …), *Aufklappliste* oder *Plus und Minus*
+- **Auswahl der Uhrzeit** – *Schaltflächen*, *Aufklappliste* oder *Liste*`,
       },
       {
         slug: "verzeichnis",
@@ -782,7 +782,7 @@ Der Eintrag kostet nichts, und es fällt keine Provision an. Eine bessere Positi
 1. Öffnen Sie **Buchungsseite → Verzeichnis** und schalten Sie *Im Verzeichnis zeigen* ein.
 2. Wählen Sie bis zu drei Küchen.
 3. Schreiben Sie einen Satz über Ihr Restaurant. Ohne ihn steht dort die Beschreibung aus dem Profil.
-4. Laden Sie bis zu fünf Bilder hoch. Das erste steht in der Liste. Ohne eigene Bilder wird das Hero-Bild verwendet. Bilder, die Sie entfernen, werden beim Speichern gelöscht.
+4. Laden Sie bis zu fünf Bilder hoch. Das erste steht in der Liste. Ohne eigene Bilder wird das Titelbild verwendet. Bilder, die Sie entfernen, werden beim Speichern gelöscht.
 5. Tragen Sie, wenn Sie möchten, den Link zu Ihrer Speisekarte ein, und klicken Sie auf *Speichern*.
 
 Name, Adresse, Telefonnummer und Öffnungszeiten kommen aus Ihrem Profil, mit Feiertagen und einzelnen Tagen. Fehlt noch etwas, zum Beispiel die Postleitzahl in der Adresse, steht es auf der Seite. Die Vorschau zeigt den Eintrag, wie Gäste ihn sehen.

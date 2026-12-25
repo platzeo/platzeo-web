@@ -180,11 +180,11 @@ export function Meter({
       aria-label={label}
       width="100%"
       height="8"
-      className="block max-w-md"
+      className={cn("block max-w-md", color)}
       preserveAspectRatio="none"
     >
-      <rect x="0" y="0" width="100%" height="8" rx="4" fill={color} opacity="0.16" />
-      {width > 0 && <rect x="0" y="0" width={`${width}%`} height="8" rx="4" fill={color} />}
+      <rect x="0" y="0" width="100%" height="8" rx="4" fill="currentColor" opacity="0.16" />
+      {width > 0 && <rect x="0" y="0" width={`${width}%`} height="8" rx="4" fill="currentColor" />}
     </svg>
   );
 }

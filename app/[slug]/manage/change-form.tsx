@@ -138,7 +138,7 @@ export function ChangeForm({
         {g.soFar(`${g.day(current.date)}, ${g.uhr(current.time)}, ${g.persons(current.partySize)}`)}
       </p>
       <div>
-        <p id={`${uid}-party`} className="text-sm font-medium text-[var(--color-on-surface-variant)] mb-3">{t.persons}</p>
+        <p id={`${uid}-party`} className="text-sm font-medium text-[var(--color-on-surface-variant)] mb-3">{t.summaryPersons}</p>
         <PartySizePicker
           labelledBy={`${uid}-party`}
           variant="stepper"

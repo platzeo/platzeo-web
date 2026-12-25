@@ -186,15 +186,15 @@ export function Sidebar() {
         </button>
 
         {/* Logo / Restaurant name */}
-        <div className="px-5 py-6 border-b border-white/5">
+        <div className="pl-5 pr-14 md:pr-5 py-6 border-b border-white/5">
           <div className="flex items-center gap-3">
             {sidebarLogo && (
               // An upload, brought to size by the server when it was stored.
               // eslint-disable-next-line @next/next/no-img-element
               <img src={sidebarLogo} alt="" className="h-8 w-auto max-w-16 object-contain flex-shrink-0" />
             )}
-            <div>
-              <p className="font-display text-sm font-semibold text-[var(--color-inverse-on-surface)] leading-tight">
+            <div className="min-w-0">
+              <p className="font-display text-sm font-semibold text-[var(--color-inverse-on-surface)] leading-tight break-words">
                 {restaurant?.name || overview.restaurant?.name || "Restaurant"}
               </p>
               <p className="text-xs text-[var(--color-inverse-on-surface-muted)] leading-tight mt-0.5">
@@ -235,7 +235,7 @@ export function Sidebar() {
 
         {/* Support requests (app/admin/support); the page they came from goes
             with a new request, for the team. */}
-        <div className="px-3 pb-1">
+        <div className="px-3 pt-1 pb-1 border-t border-white/5">
           <Link
             href={pathname.startsWith("/admin/support") ? "/admin/support" : `/admin/support?from=${encodeURIComponent(pathname)}`}
             onClick={() => setSidebarOpen(false)}

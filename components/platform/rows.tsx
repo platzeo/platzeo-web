@@ -84,7 +84,7 @@ export function Row({
       role="row"
       id={id}
       className={cn(
-        "flex flex-wrap gap-x-4 gap-y-0.5 px-2 py-2.5 border-t border-[var(--color-surface-container)]",
+        "flex flex-wrap gap-x-4 gap-y-0.5 px-2 py-2.5 items-baseline border-t border-[var(--color-surface-container)]",
         LAYOUT[wide].row,
         className,
       )}
