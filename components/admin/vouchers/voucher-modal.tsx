@@ -43,7 +43,7 @@ export function VoucherModal({ id, onClose, onChanged }: { id: string; onClose: 
   const [reason, setReason] = useState("");
   const [told, setTold] = useState<string | null>(null);
   const action = useAsyncAction();
-  const own = overview.via !== "impersonation";
+  const own = overview.via !== "impersonation" && overview.via !== "support";
 
   const load = useCallback(async () => {
     try {
@@ -169,7 +169,7 @@ export function VoucherModal({ id, onClose, onChanged }: { id: string; onClose: 
               <Button type="button" variant="secondary" className="w-full h-11" disabled={action.pending} onClick={() => setAsking(null)}>Abbrechen</Button>
             </form>
           ) : (
-            <div className="space-y-2">
+            own && <div className="space-y-2">
               <a href={`/api/admin/vouchers/${id}/pdf`} target="_blank" className={PRINT_CLASS}>
                 <Printer className="w-4 h-4" aria-hidden /> Drucken
               </a>
@@ -178,7 +178,7 @@ export function VoucherModal({ id, onClose, onChanged }: { id: string; onClose: 
                   Noch einmal senden
                 </Button>
               )}
-              {voucher.soldBy === "counter" && voucher.balance > 0 && can("vouchers.manage") && own && (
+              {voucher.soldBy === "counter" && voucher.balance > 0 && can("vouchers.manage") && (
                 <Button variant="tertiary" className="w-full h-11" onClick={() => { action.clearError(); setTold(null); setAmount(euroText(voucher.balance)); setReason(""); setAsking("pay-out"); }}>
                   Auszahlen
                 </Button>

@@ -5,15 +5,13 @@ import { recordEvent } from "@/lib/events";
 import { csvFile, type CsvValue } from "@/lib/export/csv";
 import { authorize } from "@/lib/permissions/authorize";
 import { ENTRY_WORDS, SOLD_WORDS, bookScope, movements } from "@/lib/vouchers/books";
-import { showCode } from "@/lib/vouchers/code";
+import { shortCode as short } from "@/lib/vouchers/code";
 import { openOn } from "@/lib/vouchers/ledger";
 
 const MAX_DAYS = 3660;
 
 /** "1234,50", as Excel reads it in German. */
 const euro = (cents: number): string => (cents / 100).toFixed(2).replace(".", ",");
-/** Enough to tell two apart in a list. The whole code is money. */
-const short = (code: string): string => `…${showCode(code).slice(-4)}`;
 
 /**
  * GET /api/admin/vouchers/export?from=&to=: every sale, redemption and refund as CSV.

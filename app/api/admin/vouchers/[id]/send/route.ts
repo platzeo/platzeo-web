@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { isUuid, readJson, validationError } from "@/lib/api-errors";
+import { billingErrorResponse } from "@/lib/billing/errors";
 import { db } from "@/lib/db";
 import { vouchers } from "@/lib/db/schema";
 import { recordEvent } from "@/lib/events";
@@ -11,6 +12,7 @@ import { showCode } from "@/lib/vouchers/code";
 import { ownVoucher } from "@/lib/vouchers/find";
 import { entityOf } from "@/lib/vouchers/ledger";
 import { replaceCode } from "@/lib/vouchers/sell";
+import { refuseVisitors } from "@/lib/vouchers/visitors";
 
 const schema = z.object({
   /** Where it goes; the buyer's address from then on. Empty: only a new code, nothing is sent. */
@@ -23,6 +25,11 @@ const schema = z.object({
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await authorize("vouchers.sell");
   if (ctx instanceof Response) return ctx;
+  try {
+    refuseVisitors(ctx);
+  } catch (err) {
+    return billingErrorResponse(err);
+  }
   const { id } = await params;
   const found = isUuid(id) ? await ownVoucher(ctx, id) : null;
   if (!found) return notFound("Gutschein nicht gefunden");

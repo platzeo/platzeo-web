@@ -284,6 +284,17 @@ describe("the money goes back", () => {
   });
 });
 
+it("whoever is inside for the platform sees no code and moves no money", async () => {
+  const { id, code } = await sold(5000);
+  const user = await createUser({ role: "platform_admin" });
+  const visitor = await login(user.email, user.password);
+  await request("/api/platform/impersonate", { method: "POST", jar: visitor, json: { restaurantId: home.restaurant.id } });
+  const seen = await request(`${A}/${id}`, { jar: visitor });
+  expect(seen.json<Json>()).toMatchObject({ id, code: `…${code.slice(-4)}` });
+  expect((await redeem(code, 1000, {}, visitor)).status).toBe(403);
+  expect((await request(`${A}/${id}/pdf`, { jar: visitor })).status).toBe(403);
+});
+
 it("names and addresses go when a voucher has expired, its entries stay", async () => {
   const { id } = await sold(5000, { recipientName: "Oma Erna", message: "Alles Gute", buyerEmail: uniqueEmail("alt") });
   await forgetOldVouchers();

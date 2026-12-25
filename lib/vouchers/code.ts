@@ -11,6 +11,9 @@ const CODE = new RegExp(`^[${CODE_ALPHABET}]{${CODE_LENGTH}}$`);
 /** "K7QM-2XPA-9RTC", as it is printed. */
 export const showCode = (code: string): string => code.match(/.{1,4}/g)?.join("-") ?? code;
 
+/** "…9RTC": enough to tell two apart in a list. The whole code is money. */
+export const shortCode = (code: string): string => `…${code.slice(-4)}`;
+
 /** What was typed or read by a camera, also an address with the code in it. Null: no code of ours. */
 export function readCode(text: unknown): string | null {
   if (typeof text !== "string" || text.length > 500) return null;

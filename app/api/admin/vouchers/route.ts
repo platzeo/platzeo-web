@@ -53,7 +53,7 @@ export async function POST(request: Request) {
       by: ctx,
       userId: ctx.user.id,
     });
-    return Response.json(await voucherDetail(voucher), { status: 201 });
+    return Response.json(await voucherDetail(voucher, true), { status: 201 });
   } catch (err) {
     return billingErrorResponse(err);
   }

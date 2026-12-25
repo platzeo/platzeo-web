@@ -29,7 +29,7 @@ export function VouchersPage({ code }: { code: string | null }) {
   const [version, setVersion] = useState(0);
   const changed = useCallback(() => setVersion((n) => n + 1), []);
   const [mayRedeem, mayRead, mayManage] = [can("vouchers.redeem"), can("vouchers.read"), can("vouchers.manage")];
-  const own = overview.via !== "impersonation";
+  const own = overview.via !== "impersonation" && overview.via !== "support";
 
   useEffect(() => {
     if (!mayRead) return;

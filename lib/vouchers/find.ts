@@ -8,7 +8,7 @@ import { BillingError } from "@/lib/billing/errors";
 import { db } from "@/lib/db";
 import { restaurants, users, voucherEntries, vouchers } from "@/lib/db/schema";
 import { dateStrInTz, todayStr } from "@/lib/dates";
-import { readCode, showCode } from "./code";
+import { readCode, shortCode, showCode } from "./code";
 import { balanceOf, inReach, isFrozen, moneyBack, type Voucher, type VoucherEntry, type VoucherReach } from "./ledger";
 
 /** What the person at the till sees. */
@@ -54,6 +54,7 @@ async function atTill(voucher: Voucher): Promise<VoucherAtTill> {
 
 export type VoucherRow = {
   id: string;
+  /** In a list only the end of it. */
   code: string;
   value: number;
   balance: number;
@@ -70,7 +71,7 @@ export type VoucherRow = {
 
 const rowOf = (v: Voucher, balance: number): VoucherRow => ({
   id: v.id,
-  code: showCode(v.code),
+  code: shortCode(v.code),
   value: v.value,
   balance,
   soldAt: v.issuedAt!.toISOString(),
@@ -131,7 +132,8 @@ export async function ownVoucher(reach: VoucherReach, id: string): Promise<Vouch
   return voucher ?? null;
 }
 
-export async function voucherDetail(voucher: Voucher): Promise<VoucherDetail> {
+/** `whole`: with the whole code, which is not for somebody who is only visiting for the platform. */
+export async function voucherDetail(voucher: Voucher, whole: boolean): Promise<VoucherDetail> {
   const [entries, frozen, back, balance] = await Promise.all([
     db
       .select({ entry: voucherEntries, restaurant: restaurants.name, firstName: users.firstName, lastName: users.lastName })
@@ -147,6 +149,7 @@ export async function voucherDetail(voucher: Voucher): Promise<VoucherDetail> {
   const taken = -entries.filter((e) => e.entry.kind === "refund" || e.entry.kind === "dispute").reduce((n, e) => n + e.entry.amount, 0);
   return {
     ...rowOf(voucher, balance),
+    ...(whole ? { code: showCode(voucher.code) } : {}),
     message: voucher.message,
     frozen,
     loss: back ? Math.max(back.refund + back.dispute - taken, 0) : 0,
