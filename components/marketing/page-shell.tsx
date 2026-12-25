@@ -3,7 +3,6 @@ import { ArrowRight } from "lucide-react";
 import { MarketingNav } from "./nav";
 import { MarketingFooter } from "./footer";
 import { primaryButtonClass, textLinkClass } from "./button-classes";
-import { BetaBanner } from "@/components/beta-banner";
 import { TRIAL_DAYS } from "@/lib/billing/plans";
 
 /*
@@ -26,7 +25,7 @@ export const pageTitleClass =
 
 /** Section headings (h2). The home page uses the same class. */
 export const headingClass =
-  "text-[clamp(1.875rem,3.3vw,2.875rem)] font-extrabold leading-[1.08] tracking-[-0.028em] text-[var(--color-on-surface)]";
+  "text-[clamp(1.875rem,3vw,2.5rem)] font-extrabold leading-[1.08] tracking-[-0.028em] text-[var(--color-on-surface)]";
 
 /** Item headings inside a section (h3). */
 export const itemHeadingClass =
@@ -36,7 +35,7 @@ export const itemHeadingClass =
 export { primaryButtonClass, textLinkClass };
 
 /**
- * First stop of the Tab key on every page: jumps over banner and navigation
+ * First stop of the Tab key on every page: jumps over the navigation
  * to the page content. Only visible while it has the focus.
  */
 export function SkipLink({ target = "#inhalt", lang = "de" }: { target?: string; lang?: "de" | "en" }) {
@@ -54,7 +53,6 @@ export function MarketingPageShell({ children }: { children: React.ReactNode }) 
   return (
     <div className={marketingPageClass}>
       <SkipLink />
-      <BetaBanner />
       <MarketingNav />
       <main id="inhalt" tabIndex={-1} className="flex-1 outline-none">
         {children}

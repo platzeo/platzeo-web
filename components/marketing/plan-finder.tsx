@@ -124,7 +124,6 @@ export function PlanFinder() {
           ) : (
             <Question
               question={QUESTIONS[step]}
-              index={step}
               selected={answers[QUESTIONS[step].id]}
               onAnswer={(id) => answer(QUESTIONS[step], id)}
               headingRef={headingRef}
@@ -158,13 +157,11 @@ export function PlanFinder() {
 
 function Question({
   question,
-  index,
   selected,
   onAnswer,
   headingRef,
 }: {
   question: FinderQuestion;
-  index: number;
   selected: string | undefined;
   onAnswer: (optionId: string) => void;
   headingRef: React.RefObject<HTMLHeadingElement | null>;
@@ -186,9 +183,6 @@ function Question({
   return (
     <div className="flex max-w-[640px] flex-col gap-5 lg:gap-8">
       <div className="flex flex-col gap-2 lg:gap-2.5">
-        {index === 0 && (
-          <p className="font-bold text-[var(--color-primary)]">Welcher Tarif passt zu Ihnen?</p>
-        )}
         <h1
           ref={headingRef}
           tabIndex={-1}

@@ -154,7 +154,6 @@ describe("the offer for new restaurants", () => {
     "app/preise/page.tsx",
     "app/signup/signup-form.tsx",
     "app/signup/layout.tsx",
-    "components/beta-banner.tsx",
     "lib/db/seed-docs.ts",
   ];
 
@@ -176,7 +175,6 @@ describe("the offer for new restaurants", () => {
     expect(FOUNDING_PARTNER_OFFER).toContain("Das Treueprogramm und Reservierungspakete sind davon ausgenommen.");
     expect(FOUNDING_PARTNER_OFFER).not.toMatch(/dauerhaft/);
     expect(read("app", "preise", "page.tsx")).toContain('id="gruendungspartner"');
-    expect(read("components", "beta-banner.tsx")).toContain("/preise#gruendungspartner");
   });
 });
 

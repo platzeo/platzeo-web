@@ -33,7 +33,6 @@ export default async function DokumentationPage() {
     <MarketingPageShell>
       <PageHeader
         title="Hilfe und Anleitungen"
-        subtitle="Alles, was Sie brauchen, um platzeo.de zu nutzen: von der Einrichtung bis zur Anbindung über die API."
       />
 
       {tree.length === 0 ? (

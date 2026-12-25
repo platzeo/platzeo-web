@@ -150,7 +150,7 @@ export default function SwitchPage() {
         </div>
       </Section>
 
-      <TrialCta title="Probieren Sie es neben Ihrem alten System aus." />
+      <TrialCta title="Probieren Sie es neben Ihrem alten System aus" />
     </MarketingPageShell>
   );
 }
