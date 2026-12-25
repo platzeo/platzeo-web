@@ -67,7 +67,8 @@ export const V1_ERRORS: { status: string; code: string; description: string }[] 
   {
     status: "400, 403",
     code: "OUTSIDE_OPENING_HOURS, RESTAURANT_CLOSED, TOO_SOON, TOO_FAR_AHEAD, DATE_IN_PAST, SAME_DAY_CLOSED, CUSTOM_FIELD_REQUIRED, BOOKING_DISABLED",
-    description: "Die Buchungsregeln des Restaurants lassen diese Reservierung nicht zu. error sagt, welche.",
+    description:
+      "Die Buchungsregeln des Restaurants lassen diese Reservierung nicht zu. error sagt, welche. BOOKING_DISABLED heißt, dass online gerade gar nicht reserviert werden kann. Ein aufgebrauchtes Kontingent führt erst dazu, wenn es schon in den beiden Monaten davor nicht gereicht hat.",
   },
   {
     status: "409",

@@ -35,6 +35,7 @@ import {
   LOYALTY_PRICE,
   PACK_PRICE,
   QUOTAS,
+  QUOTA_USED_UP,
   RESTAURANT_LIMITS,
   UNLIMITED_PLAN,
   capitalise,
@@ -107,7 +108,7 @@ const faqs = [
   },
   {
     q: "Was passiert, wenn mein monatliches Kontingent erschöpft ist?",
-    a: `Zuerst werden nachgekaufte Reservierungen verbraucht, falls Sie welche haben. Danach nimmt Ihre Buchungsseite weitere Online-Reservierungen aus Kulanz kostenlos an (pro Monat: ${GRACE_BY_PLAN}). Wir informieren Sie per E-Mail, wenn das Kontingent fast und wenn es ganz aufgebraucht ist. Ist auch die Kulanz verbraucht, sehen Gäste bis zum Monatsende statt des Buchungsformulars den Hinweis, dass online derzeit nicht gebucht werden kann, zusammen mit Ihrer Telefonnummer. Ihr Team kann weiterhin Reservierungen eintragen. Mit einem Reservierungspaket oder einem höheren Tarif ist die Online-Reservierung sofort wieder offen.`,
+    a: `${QUOTA_USED_UP} Extra berechnet wird dafür nichts. Haben Sie Reservierungen nachgekauft, werden zuerst diese verbraucht. Auch im dritten Monat schließen wir nicht auf den Punkt, sondern lassen noch einige Reservierungen zu (${GRACE_BY_PLAN}). Danach sehen Gäste bis zum Monatsende statt des Buchungsformulars Ihre Telefonnummer, und Ihr Team kann weiter Reservierungen eintragen. Mit einem Reservierungspaket oder einem höheren Tarif ist die Online-Buchung sofort wieder offen. Wir schreiben Ihnen rechtzeitig vorher eine E-Mail.`,
   },
   {
     q: "Wie funktionieren zusätzliche Reservierungen?",
