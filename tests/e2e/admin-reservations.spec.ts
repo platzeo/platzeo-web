@@ -231,7 +231,18 @@ test("a known guest is booked with the keyboard alone", async ({ page, context }
   await expect(dialog.getByLabel("Personen", { exact: true })).toBeFocused();
   const made = await db.select().from(schema.reservations).where(eq(schema.reservations.restaurantId, home.restaurant.id));
   expect(made).toHaveLength(1);
-  expect(made[0]).toMatchObject({ guestId: zoe.id, date: day, time: "19:30:00", partySize: 4, tableId: home.tables[1].id });
+  expect(made[0]).toMatchObject({ guestId: zoe.id, date: day, time: "19:30:00", partySize: 4, tableId: home.tables[1].id, phone: zoe.phone });
+
+  // The number is the guest's until somebody changes it; without one it stays empty.
+  await dialog.getByLabel("Gast", { exact: true }).fill("0611123");
+  await dialog.getByRole("option", { name: /Zoë Müller/ }).click();
+  const phone = dialog.getByLabel("Telefon für diese Reservierung");
+  await expect(phone).toHaveValue(zoe.phone!);
+  await phone.fill("");
+  await dialog.getByRole("button", { name: "Reservierung anlegen" }).click();
+  await expect(dialog.getByLabel("Gast", { exact: true })).toHaveValue("");
+  const both = await db.select().from(schema.reservations).where(eq(schema.reservations.restaurantId, home.restaurant.id));
+  expect(both.map((r) => r.phone).sort()).toEqual([zoe.phone, null].sort());
 });
 
 test("a failed load is not shown as an empty day", async ({ page, context }) => {
