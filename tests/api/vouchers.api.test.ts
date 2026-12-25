@@ -212,10 +212,11 @@ describe("bought online", () => {
     const gift = await bought(5000, { deliver: { to, on: day } });
     const back = await bought(5000, { deliver: { to: never, on: day } });
     expect((await refund(back, 5000)).status).toBe(200);
-    const noon = (n: number) => new Date(`${addDaysStr(todayStr(), n)}T11:00:00Z`);
-    await deliverDue(noon(2));
+    await deliverDue(new Date(`${addDaysStr(day, -1)}T11:00:00Z`));
     expect(await mailsTo(to)).toEqual([]);
-    await Promise.all([deliverDue(noon(3)), deliverDue(noon(3))]);
+    // The day has come, whatever time it is now.
+    await db.update(vouchers).set({ deliverOn: addDaysStr(todayStr(), -1) }).where(eq(vouchers.deliverOn, day));
+    await Promise.all([deliverDue(), deliverDue()]);
     await waitForMail({ to, subject: "Ein Gutschein für Sie" });
     const queued = async (id: string) => (await db.select().from(schema.guestMailOutbox).where(eq(schema.guestMailOutbox.entityId, id))).filter((m) => m.kind === "voucher.gift").length;
     expect([await queued(gift.id), await queued(back.id)]).toEqual([1, 0]);
