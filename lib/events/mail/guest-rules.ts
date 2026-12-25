@@ -100,14 +100,28 @@ const TAKES_BACK: Partial<Record<GuestMailKind, readonly string[]>> = {
   "activity.unconfirmed": ["activity.confirmed"],
 };
 
+/** Mails about a request that waits for the restaurant. */
+const UNTIL_THE_ANSWER = new Set<GuestMailKind>([
+  "reservation.received",
+  "reservation.unanswered",
+  "reservation.reopened",
+  "reservation.unconfirmed",
+  "activity.received",
+  "activity.unconfirmed",
+]);
+
+/** `awaitingPayment`: `waiting_for` is "payment". */
+export type StateNow = { status: string; about: string; awaitingGuest?: boolean; awaitingPayment?: boolean };
+
 /** Is what the mail says the case right now? `about`: the visit as it is now. */
 export function stillTrue(
   mail: Pick<MailInQuestion, "kind" | "about">,
-  now: { status: string; about: string; awaitingGuest?: boolean },
+  now: StateNow,
 ): boolean {
   if (!(NEEDS[mail.kind] ?? []).includes(now.status)) return false;
-  // Pending has two reasons: the guest has not confirmed the address yet, or
-  // the restaurant has not answered.
+  // Pending has three reasons: the guest has not confirmed the address yet,
+  // the restaurant has not answered, or it said yes and the payment is missing.
+  if (now.awaitingPayment && UNTIL_THE_ANSWER.has(mail.kind)) return false;
   if (mail.kind === "reservation.verify") return now.awaitingGuest === true;
   if (mail.kind === "reservation.unanswered" || mail.kind === "reservation.received") {
     if (now.awaitingGuest) return false;
@@ -119,7 +133,7 @@ export function stillTrue(
 
 export function decide(
   mail: MailInQuestion,
-  now: { status: string; about: string; awaitingGuest?: boolean },
+  now: StateNow,
   history: readonly EarlierMail[],
 ): Decision {
   if (!stillTrue(mail, now)) return outdated;

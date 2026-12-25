@@ -43,6 +43,13 @@ describe("a mail that waited", () => {
     expect(decide(mail("reservation.unanswered", A), waiting, [])).toMatchObject({ send: false });
     expect(decide(mail("reservation.unanswered", A), open, [])).toEqual({ send: true });
   });
+
+  it("the receipt and the reminder of a request are over with the yes, also while the payment is missing", () => {
+    const accepted = { status: "pending", about: A, awaitingPayment: true };
+    expect(decide(mail("reservation.received", A), accepted, [])).toEqual({ send: false, reason: "outdated" });
+    expect(decide(mail("reservation.unanswered", A), accepted, [])).toEqual({ send: false, reason: "outdated" });
+    expect(decide(mail("reservation.invited", A), accepted, [])).toEqual({ send: true });
+  });
 });
 
 describe("a changed time", () => {

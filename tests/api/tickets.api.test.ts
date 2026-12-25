@@ -5,6 +5,7 @@
  *
  * Stripe is the stand-in of tests/helpers/fake-stripe-connect.ts.
  */
+import { createHash, randomBytes } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { addDaysStr, todayStr } from "@/lib/dates";
@@ -360,6 +361,58 @@ describe("a table that needs a card after the yes", () => {
     expect((await request(`${base}/payment?token=${encodeURIComponent(token)}`)).json<Json>()).toMatchObject({ state: "open", kind: "card" });
     await deliver((await attempts(comes.paymentId))[0].stripeIntentId!);
     expect(await reservation(comes.id)).toMatchObject({ status: "confirmed", waitingFor: null });
+
+    await timeIsUp(forgets.paymentId);
+    expect((await reservation(forgets.id)).status).toBe("cancelled");
+    await waitForMail({ to: forgets.email, subject: "Nicht mehr für Sie reserviert" });
+  });
+
+  it("of a guest who comes with more: the terms are read before, the restaurant says yes, and without the card it lapses", async () => {
+    const from = (guaranteeFromPartySize: number) =>
+      db.update(schema.restaurants).set({ guaranteeFromPartySize }).where(eq(schema.restaurants.id, home.restaurant.id));
+    await from(4);
+    const raise = async (days: number) => {
+      const date = addDaysStr(todayStr(), days);
+      const email = uniqueEmail("mehr");
+      const [guest] = await db
+        .insert(schema.guests)
+        .values({ restaurantId: home.restaurant.id, firstName: "Mara", lastName: "Mehr", email, phone: "" })
+        .returning();
+      const [table] = await db.select().from(schema.tables).where(eq(schema.tables.restaurantId, home.restaurant.id)).orderBy(schema.tables.sortOrder);
+      const [{ id }] = await db
+        .insert(schema.reservations)
+        .values({
+          restaurantId: home.restaurant.id, guestId: guest.id, tableId: table.id, date, time: "18:00", durationMinutes: 90,
+          partySize: 2, status: "confirmed", source: "online",
+        })
+        .returning();
+      const token = randomBytes(24).toString("base64url");
+      await db.insert(schema.reservationManageTokens).values({ reservationId: id, token: createHash("sha256").update(token).digest("hex") });
+      const change = (json: Json = {}) =>
+        request(`${base}/manage`, { json: { token, action: "change", date, time: "18:00", partySize: 4, ...json } });
+
+      const { reason, terms } = (await change()).json<Json>();
+      expect(reason).toBe("payment");
+      expect(terms.text).toContain("Heute wird nichts abgebucht.");
+      // Whoever has not read them has asked for nothing.
+      expect((await change({ asRequest: true })).json<Json>()).toMatchObject({ canRequest: true, terms: { id: terms.id } });
+      expect((await change({ asRequest: true, terms: terms.id })).json()).toEqual({ status: "requested" });
+      expect(await reservation(id)).toMatchObject({ status: "confirmed", partySize: 2 });
+      const yes = await request(`/api/admin/reservations/${id}/change-request`, { jar: home.owner, json: { answer: "accept" } });
+      expect(yes.json<Json>(), yes.body).toMatchObject({ status: "accepted", waitingFor: "payment" });
+      expect(await reservation(id)).toMatchObject({ status: "pending", waitingFor: "payment", partySize: 4 });
+      const [due] = await db.select().from(schema.guestPayments).where(eq(schema.guestPayments.subjectId, id));
+      return { id, email, paymentId: due.id };
+    };
+    const [comes, forgets] = [await raise(12), await raise(13)];
+    await from(2);
+
+    const mail = await waitForMail({ to: comes.email, subject: "Zugesagt" });
+    expect(mail.text).toContain("4 Personen");
+    const token = new URL(mailLink(mail, "/pay?token=")).searchParams.get("token")!;
+    expect((await request(`${base}/payment?token=${encodeURIComponent(token)}`)).json<Json>()).toMatchObject({ state: "open", kind: "card" });
+    await deliver((await attempts(comes.paymentId))[0].stripeIntentId!);
+    expect(await reservation(comes.id)).toMatchObject({ status: "confirmed", waitingFor: null, partySize: 4 });
 
     await timeIsUp(forgets.paymentId);
     expect((await reservation(forgets.id)).status).toBe("cancelled");

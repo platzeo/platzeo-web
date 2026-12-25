@@ -3,6 +3,7 @@ import { lookup as dnsLookup } from "dns";
 import http from "http";
 import https from "https";
 import { isIP } from "net";
+import type { Broken } from "@/lib/cron";
 import { db } from "@/lib/db";
 import { apiKeys, guests, tables, webhooks, webhookDeliveries, webhookOutbox } from "@/lib/db/schema";
 import { and, desc, eq, getTableColumns, inArray, lt, lte, ne, or, sql } from "drizzle-orm";
@@ -862,7 +863,7 @@ export type WebhookDrainReport = {
   retried: number;
   failed: number;
   cancelled: number;
-};
+} & Broken;
 
 /** One webhook takes more than this many places of a batch only when they would stay empty. */
 const PLACES_PER_WEBHOOK = 2;
@@ -953,6 +954,7 @@ export async function drainWebhookOutbox(options: { now?: Date } = {}): Promise<
       if (Date.now() - started > DRAIN_BUDGET_MS) break;
     }
   } catch (err) {
+    report.broken = true;
     console.error("[webhooks] drain failed:", err);
   }
   return report;

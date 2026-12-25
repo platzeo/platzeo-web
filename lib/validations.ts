@@ -156,6 +156,8 @@ export const guestChangeSchema = z.object({
   time: timeField,
   partySize: guestContact.partySize,
   asRequest: z.boolean().optional(),
+  /** Which terms the guest has read, when a card or a deposit is due with the change. */
+  terms: z.string().max(80).optional(),
   /** The revision the page showed. */
   revision: z.number().int().min(1).optional(),
 });

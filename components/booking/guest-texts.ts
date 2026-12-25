@@ -62,6 +62,8 @@ const DE = {
   askFull: "Zu dieser Zeit ist kein Tisch frei. Sie können das Restaurant fragen, ob es trotzdem geht.",
   askByHand: "Diese Änderung muss das Restaurant bestätigen.",
   askKeeps: "Ihre jetzige Reservierung bleibt, bis das Restaurant zusagt.",
+  askThenPay: (card: boolean, hours: number) =>
+    `Sagt es zu, bekommen Sie einen Link per E-Mail und haben ${hours === 1 ? "eine Stunde" : `${hours} Stunden`} Zeit, ${card ? "eine Karte zu hinterlegen" : "die Anzahlung zu zahlen"}, höchstens bis zum Beginn. Sonst verfällt Ihre Reservierung.`,
   askSend: "Restaurant fragen",
   asked: (wish: string) => `Sie haben das Restaurant um eine Änderung gebeten: ${wish}. Bis zur Antwort gilt Ihre jetzige Reservierung.`,
   askWithdraw: "Anfrage zurücknehmen",
@@ -123,6 +125,8 @@ const EN: typeof DE = {
   askFull: "No table is free at this time. You can ask the restaurant whether it is possible anyway.",
   askByHand: "The restaurant has to confirm this change.",
   askKeeps: "Your current reservation stays until the restaurant agrees.",
+  askThenPay: (card, hours) =>
+    `If it agrees, you get a link by email and have ${hours === 1 ? "one hour" : `${hours} hours`} to ${card ? "leave a card" : "pay the deposit"}, at the latest until the visit begins. Otherwise your reservation lapses.`,
   askSend: "Ask the restaurant",
   asked: (wish) => `You asked the restaurant for a change: ${wish}. Your current reservation stands until it replies.`,
   askWithdraw: "Withdraw request",

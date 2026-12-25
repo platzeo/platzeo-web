@@ -28,6 +28,7 @@
  */
 import { createHash } from "crypto";
 import { and, eq, lt, sql } from "drizzle-orm";
+import type { Broken } from "@/lib/cron";
 import { db } from "@/lib/db";
 import { guestMailOutbox } from "@/lib/db/schema";
 import { reportError } from "@/lib/error-report";
@@ -51,7 +52,7 @@ export type GuestMailReport = {
   retried: number;
   /** Refused for good, or not delivered in time. */
   failed: number;
-};
+} & Broken;
 
 export type GuestMailSender = (mail: MailMessage) => Promise<Delivery>;
 
@@ -328,7 +329,9 @@ export async function runWorkers(
   };
   const results = await Promise.allSettled(Array.from({ length: workers }, worker));
   for (const result of results) {
-    if (result.status === "rejected") console.error("[mail] guest mail drain failed:", result.reason);
+    if (result.status !== "rejected") continue;
+    report.broken = true;
+    console.error("[mail] guest mail drain failed:", result.reason);
   }
   return report;
 }

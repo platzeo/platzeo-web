@@ -1,6 +1,6 @@
 /**
  * What the reminder cron does (GET /api/cron/reminders, every 15 minutes).
- * Four jobs, in this order:
+ * Four jobs, in this order, each whether or not the one before failed:
  *
  *  1. Bookings whose e-mail address was never confirmed and whose time to do
  *     so ran out are cancelled, and the guest is told so by mail. First, so
@@ -56,6 +56,7 @@ import { and, eq, gte, inArray, isNull, lt, lte, ne, notInArray, or } from "driz
 import { db } from "@/lib/db";
 import { bookingVerifications, guests, reservations, restaurants } from "@/lib/db/schema";
 import { ARCHIVED_STATUS } from "@/lib/billing/gate";
+import { attempt } from "@/lib/cron";
 import { addDaysStr, dateStrInTz, zonedDateTime } from "@/lib/dates";
 import { recordEvent, type Tx } from "@/lib/events";
 import { drainGuestMail, type GuestMailReport } from "@/lib/events/mail/guest-drain";
@@ -77,14 +78,15 @@ const CATCH_UP_HOURS = 6;
 /** Reservations per transaction. */
 const BATCH = 50;
 
+/** Null: that job failed, and the next run does it. */
 export type ReminderReport = {
   /** Reminders queued by this run. */
-  reminders: number;
-  requestsNudged: number;
-  expiredCancelled: number;
-  expiredNotified: number;
+  reminders: number | null;
+  requestsNudged: number | null;
+  expiredCancelled: number | null;
+  expiredNotified: number | null;
   /** Requests for a review queued by this run. */
-  reviews: number;
+  reviews: number | null;
   /** What the outbox sent at the end of the run. */
   mail: GuestMailReport;
 };
@@ -338,15 +340,15 @@ export async function nudgeUnansweredRequests(now: Date = new Date()): Promise<n
 }
 
 export async function runReminderJobs(now: Date = new Date()): Promise<ReminderReport> {
-  const expired = await cancelExpiredVerifications(now);
-  const reminders = await queueReminders(now);
-  const requestsNudged = await nudgeUnansweredRequests(now);
-  const reviews = await queueReviewMails(now);
+  const expired = await attempt("reminders", "unconfirmed bookings", () => cancelExpiredVerifications(now));
+  const reminders = await attempt("reminders", "reminders", () => queueReminders(now));
+  const requestsNudged = await attempt("reminders", "unanswered requests", () => nudgeUnansweredRequests(now));
+  const reviews = await attempt("reminders", "reviews", () => queueReviewMails(now));
   return {
     reminders,
     requestsNudged,
-    expiredCancelled: expired.cancelled,
-    expiredNotified: expired.notified,
+    expiredCancelled: expired?.cancelled ?? null,
+    expiredNotified: expired?.notified ?? null,
     reviews,
     mail: await drainGuestMail({ now }),
   };

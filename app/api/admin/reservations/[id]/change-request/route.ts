@@ -1,6 +1,8 @@
 /**
  * POST /api/admin/reservations/<id>/change-request { answer }: the
- * restaurant says yes or no to the change a guest asked for.
+ * restaurant says yes or no to the change a guest asked for. `waitingFor`
+ * "payment" in the answer to a yes: the guest has the link for a card or a
+ * deposit, and until then the reservation is held.
  */
 import { type NextRequest } from "next/server";
 import { and, eq } from "drizzle-orm";
@@ -46,8 +48,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   }
   dispatchWebhook({
     restaurantId: ctx.restaurantId,
-    event: result.before.status === "pending" ? "reservation.confirmed" : "reservation.updated",
+    event: result.before.status === "pending" && result.after.status === "confirmed" ? "reservation.confirmed" : "reservation.updated",
     data: { reservation: result.after },
   });
-  return Response.json({ status: "accepted", date: result.after.date });
+  return Response.json({ status: "accepted", date: result.after.date, waitingFor: result.after.waitingFor });
 }

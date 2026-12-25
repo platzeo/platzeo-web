@@ -125,6 +125,8 @@ export type ReservationMailOptions = {
   previous?: Pick<Reservation, "date" | "time" | "partySize">;
   /** The guest asked for the change: also a new number of guests is confirmed. */
   byGuest?: boolean;
+  /** The restaurant said yes to a change, not to a request. */
+  change?: boolean;
   /** What the mail about a reopened request takes back. */
   ending?: "declined" | "guest" | "expired";
   /** Written in this language instead of the booking's. */
@@ -146,7 +148,7 @@ export async function queueReservationMail(
   reservation: Pick<Reservation, "id" | "restaurantId" | "phone" | "date" | "time">,
   options: ReservationMailOptions = {},
 ): Promise<number | null> {
-  const { previous, byGuest, ending, lang, again, series, refundId, attemptId } = options;
+  const { previous, byGuest, change, ending, lang, again, series, refundId, attemptId } = options;
   const id = await queueGuestMail(
     conn,
     {
@@ -158,6 +160,7 @@ export async function queueReservationMail(
       payload: {
         ...(previous ? { previous: reservationKey(previous), previousPartySize: previous.partySize } : {}),
         ...(byGuest ? { byGuest: true, again: true } : {}),
+        ...(change ? { change: true } : {}),
         ...(ending ? { ending } : {}),
         ...(lang ? { lang } : {}),
         ...(again ? { again: true } : {}),

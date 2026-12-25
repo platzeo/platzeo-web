@@ -127,6 +127,8 @@ type Payload = {
   previous?: string;
   previousPartySize?: number;
   byGuest?: boolean;
+  /** The restaurant said yes to a change. */
+  change?: boolean;
   /** An offer to the waitlist the restaurant took back. */
   withdrawn?: boolean;
   ending?: "declined" | "guest" | "expired";
@@ -268,7 +270,7 @@ export async function loadReservationForMail(reservationId: string, conn: Databa
   return {
     ...found,
     openVerificationId: open?.id ?? null,
-    state: { status: found.reservation.status, about: reservationKey(found.reservation), awaitingGuest: !!open },
+    state: { status: found.reservation.status, about: reservationKey(found.reservation), awaitingGuest: !!open, awaitingPayment: found.reservation.waitingFor === "payment" },
   };
 }
 
@@ -518,7 +520,11 @@ async function buildReservation(row: GuestMailRow, now: Date): Promise<BuiltGues
     case "reservation.invited":
     case "reservation.unpaid":
     case "reservation.refund": {
-      const common = { ...paymentCommon(restaurant, guest, lang), visit: zonedDateTime(reservation.date, reservation.time.slice(0, 5)) };
+      const common = {
+        ...paymentCommon(restaurant, guest, lang),
+        visit: zonedDateTime(reservation.date, reservation.time.slice(0, 5)),
+        changedTo: payload.change ? reservation.partySize : null,
+      };
       const mail = await moneyMail(kind, { type: "reservation", id: reservation.id }, common, moneyContext(restaurant, payload, now));
       return mail ? built(mail) : { skip: "outdated" };
     }
@@ -789,7 +795,7 @@ async function buildActivity(row: GuestMailRow, now: Date): Promise<BuiltGuestMa
       .limit(1);
     if (!found) return { skip: "gone" };
     const { booking, resource, guest } = found;
-    const state = { status: booking.status, about: visitKey(booking.startsAt) };
+    const state = { status: booking.status, about: visitKey(booking.startsAt), awaitingPayment: booking.waitingFor === "payment" };
     const decision = decide(inQuestion(row, payload), state, await earlierMessages(row));
     if (!decision.send) return { skip: decision.reason };
     priceCents = booking.priceCents;

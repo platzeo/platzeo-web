@@ -26,6 +26,7 @@
  * when the lease runs out.
  */
 import { and, asc, eq, inArray, lt, ne, sql } from "drizzle-orm";
+import type { Broken } from "@/lib/cron";
 import { db } from "@/lib/db";
 import {
   eventSignups,
@@ -84,7 +85,7 @@ export type MailDrainReport = {
   failed: number;
   expired: number;
   summariesQueued: number;
-};
+} & Broken;
 
 type OutboxRow = typeof restaurantMailOutbox.$inferSelect;
 
@@ -142,7 +143,7 @@ async function buildReservation(row: OutboxRow, restaurant: NoticeRestaurant): P
 
   const kind = row.kind as RestaurantMailKind;
   // Would the mail still be true?
-  if (kind === "reservation.request" && r.status !== "pending") return { skip: "outdated" };
+  if (kind === "reservation.request" && (r.status !== "pending" || r.waitingFor === "payment")) return { skip: "outdated" };
   if (kind === "reservation.confirmed" && (r.status === "cancelled" || r.status === "no_show")) return { skip: "outdated" };
   if (kind === "reservation.cancelled" && r.status !== "cancelled") return { skip: "outdated" };
   if (kind === "reservation.changed" && r.status === "cancelled") return { skip: "outdated" };
@@ -316,7 +317,7 @@ async function buildActivityBooking(row: OutboxRow, restaurant: NoticeRestaurant
   const { booking, resource, guest } = found;
 
   const created = row.kind === "resource.booking";
-  if (created && booking.status === "cancelled") return { skip: "outdated" };
+  if (created && (booking.status === "cancelled" || booking.waitingFor === "payment")) return { skip: "outdated" };
   if (!created && booking.status !== "cancelled") return { skip: "outdated" };
 
   const person = noticeGuest(guest);
@@ -629,11 +630,13 @@ export async function drainRestaurantMail(
       try {
         report.summariesQueued = await queueDailySummaries(options.now ?? new Date());
       } catch (err) {
+        report.broken = true;
         console.error("[mail] could not queue the daily summaries:", err);
       }
       try {
         await queueFeeDueMails(options.now ?? new Date());
       } catch (err) {
+        report.broken = true;
         console.error("[mail] could not queue the mails about fees:", err);
       }
     }
@@ -654,6 +657,7 @@ export async function drainRestaurantMail(
       if (rows.length < BATCH) break;
     }
   } catch (err) {
+    report.broken = true;
     console.error("[mail] drain failed:", err);
   }
   return report;

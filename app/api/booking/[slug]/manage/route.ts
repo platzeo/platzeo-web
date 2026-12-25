@@ -385,7 +385,8 @@ export async function GET(
  *   cancel            a reservation, an activity booking or an event sign-up
  *   fewer             an event sign-up for `partySize` people, fewer than before
  *   change            another day, time or number of guests, `asRequest` to ask
- *                     the restaurant when it is not possible at once
+ *                     the restaurant when it is not possible at once, then
+ *                     with `terms`, the id of those the 409 showed, if any
  *   withdraw_change   take back what was asked
  *   coming            the answer to the reminder, `partySize` when fewer
  *                     guests come than were expected. Never on a GET: a mail
@@ -527,8 +528,8 @@ async function changeBooking(
     return bookingErrorResponse("VALIDATION_FAILED", 400, lang, undefined, undefined, bookingFieldErrors(parsed.error, lang));
   }
   const [restaurant] = await db.select().from(restaurants).where(eq(restaurants.id, restaurantId)).limit(1);
-  const { asRequest, revision, ...wish } = parsed.data;
-  const result = await changeByGuest(restaurant, reservationId, wish, { asRequest, revision });
+  const { asRequest, terms, revision, ...wish } = parsed.data;
+  const result = await changeByGuest(restaurant, reservationId, wish, { lang, asRequest, termsRead: terms, revision });
   switch (result.kind) {
     case "changed":
       dispatchWebhook({ restaurantId, event: "reservation.updated", data: { reservation: result.after } });
@@ -537,7 +538,7 @@ async function changeBooking(
       return Response.json({ status: "requested" });
     case "ask":
       // Nothing was changed. The page offers to send it as a request.
-      return bookingErrorResponse("NO_TABLES_AVAILABLE", 409, lang, undefined, undefined, { canRequest: true, reason: result.reason });
+      return bookingErrorResponse("NO_TABLES_AVAILABLE", 409, lang, undefined, undefined, { canRequest: true, reason: result.reason, terms: result.terms });
     case "refused":
       return bookingErrorResponse(result.code, result.code === "RESERVATION_NOT_FOUND" ? 404 : 400, lang, result.params);
   }
