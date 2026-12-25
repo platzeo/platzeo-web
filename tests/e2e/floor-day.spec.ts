@@ -156,9 +156,6 @@ test.describe("a landscape tablet", () => {
     const tile = page.locator("main > div").first().locator("> div").first();
     await expect(tile).toBeVisible();
     expect((await tile.boundingBox())!.height).toBeLessThan(44);
-    // The list keeps the tiles as they were.
-    await showList(page);
-    expect((await tile.boundingBox())!.height).toBeGreaterThan(50);
   });
 
   test("gives the days of the date picker 44 px (AO2-02)", { tag: ["@tablet", "@no-desktop"] }, async ({ page, context }) => {

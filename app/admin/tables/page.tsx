@@ -52,7 +52,7 @@ type ViewMode = "list" | "floorplan";
 const COMPACT_TILES = {
   main: "[@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:gap-3 [@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:py-3",
   row: "[@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:gap-2",
-  tile: "[@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:py-1.5 [@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:gap-2",
+  tile: "[@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:gap-2",
   figures: "[@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:flex [@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:items-baseline [@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:gap-1.5",
   count: "[@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:text-base",
   label: "[@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:mt-0",
