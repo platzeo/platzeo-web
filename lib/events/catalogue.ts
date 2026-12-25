@@ -17,6 +17,7 @@ export const AUDIT_AREAS = {
   events: "Veranstaltungen",
   resources: "Aktivitäten",
   loyalty: "Treueprogramm",
+  vouchers: "Gutscheine",
   settings: "Einstellungen",
   team: "Team und Rollen",
   devices: "Staff App",
@@ -47,6 +48,8 @@ export const AREA_RETENTION: Record<AuditArea, RetentionClass> = {
   events: "guest",
   resources: "guest",
   loyalty: "guest",
+  // No names: part of the books.
+  vouchers: "business",
   tables: "business",
   settings: "business",
   team: "business",
@@ -273,6 +276,15 @@ export const ACTIONS = {
   "billing.credits.changed": a("billing", "Paketguthaben geändert", "billing"),
 
   // Payments by guests: filed under the reservation they are about
+  "voucher.sold": a("vouchers", "Gutschein verkauft"),
+  "voucher.redeemed": a("vouchers", "Vom Gutschein eingelöst"),
+  "voucher.undone": a("vouchers", "Einlösung zurückgenommen"),
+  "voucher.paid_out": a("vouchers", "Gutschein ausgezahlt"),
+  "voucher.code_replaced": a("vouchers", "Neuer Code für einen Gutschein"),
+  "voucher.sent": a("vouchers", "Gutschein noch einmal gesendet"),
+  "voucher.mail_failed": a("vouchers", "E-Mail mit dem Gutschein nicht zugestellt"),
+  "voucher.exported": a("vouchers", "Gutscheine exportiert"),
+  "settings.vouchers.updated": a("vouchers", "Verkauf von Gutscheinen geändert"),
   "payment.account.started": a("settings", "Stripe-Konto angelegt"),
   "payment.account.changed": a("settings", "Stripe-Konto geändert"),
   "payment.account.disconnected": a("settings", "Stripe-Konto getrennt"),

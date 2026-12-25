@@ -37,6 +37,7 @@ export const PERMISSION_GROUPS = {
   events: "Veranstaltungen",
   resources: "Aktivitäten",
   loyalty: "Treueprogramm",
+  vouchers: "Gutscheine",
   analytics: "Auswertungen",
   settings: "Einstellungen",
   integrations: "Integrationen",
@@ -131,6 +132,12 @@ export const PERMISSIONS = {
   "loyalty.cards.delete": def("restaurant", "loyalty", "write", "Treuekarten sperren", DEVICE),
   "loyalty.export": def("restaurant", "loyalty", "read", "Kartenliste mit Kontaktdaten exportieren"),
   "loyalty.manage": def("restaurant", "loyalty", "write", "Treueprogramm und Belohnungen einrichten", OAUTH),
+
+  // ── Gift vouchers ───────────────────────────────────────────────
+  "vouchers.redeem": def("restaurant", "vouchers", "write", "Gutscheine einlösen und eine Einlösung am selben Tag zurücknehmen", DEVICE),
+  "vouchers.sell": def("restaurant", "vouchers", "write", "Gutscheine im Restaurant verkaufen, suchen und erneut senden", DEVICE),
+  // Money goes out, and the books: people only.
+  "vouchers.manage": def("restaurant", "vouchers", "write", "Verkauf von Gutscheinen einrichten, Beträge auszahlen und Listen exportieren"),
 
   // ── Analytics ───────────────────────────────────────────────────
   "analytics.read": def("restaurant", "analytics", "read", "Auswertungen ansehen", DEVICE_KEY_OAUTH),

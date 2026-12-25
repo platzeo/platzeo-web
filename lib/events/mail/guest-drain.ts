@@ -126,6 +126,7 @@ const LOG_WITHOUT_NAME: Record<string, { action: AuditAction; type: string }> = 
   activity: { action: "resource.booking.mail_failed", type: "resource_booking" },
   waitlist: { action: "waitlist.mail_failed", type: "waitlist_entry" },
   loyalty: { action: "loyalty.card.mail_failed", type: "loyalty_card" },
+  voucher: { action: "voucher.mail_failed", type: "voucher" },
 };
 
 export async function giveUp(

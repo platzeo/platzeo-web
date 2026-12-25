@@ -101,15 +101,18 @@ export function PayClient({
     setBusy(true);
     const refused = await fields.current.confirm(view.stripe.clientSecret, view.url);
     const next = await look();
-    if (next?.state === "open") setProblem(refused ?? (next.purpose === "fee" ? t.awayNoTable : next.ticket ? t.ticket.away : t.away));
+    if (next?.state === "open") setProblem(refused ?? (next.purpose === "fee" ? t.awayNoTable : next.voucher ? t.voucher.away : next.ticket ? t.ticket.away : t.away));
     setBusy(false);
   }
 
   const ticket = view?.ticket ?? null;
+  const voucher = view?.voucher ?? null;
+  /** The words for what is paid for here; null for a table. */
+  const own = voucher ? t.voucher : ticket ? t.ticket : null;
   const again = onAgain ? (
-    <button type="button" onClick={onAgain} className={AGAIN_CLASS}>{ticket ? t.ticket.again : t.pickAgain}</button>
+    <button type="button" onClick={onAgain} className={AGAIN_CLASS}>{own?.again ?? t.pickAgain}</button>
   ) : (
-    <Link href={`/?lang=${lang}`} className={AGAIN_CLASS}>{ticket ? t.ticket.again : t.pickAgain}</Link>
+    <Link href={`/${voucher ? "gutschein" : ""}?lang=${lang}`} className={AGAIN_CLASS}>{own?.again ?? t.pickAgain}</Link>
   );
   if (failed) {
     return (
@@ -139,6 +142,23 @@ export function PayClient({
       </div>
     );
   }
+  if (view.state === "done" && voucher) {
+    return (
+      <div role="status" className="space-y-4">
+        <h2 className="font-display text-xl font-semibold">{t.voucher.done}</h2>
+        <p className="font-display text-2xl font-semibold tracking-wide" data-testid="voucher-code">{voucher.code}</p>
+        <a
+          href={`/api/booking/${slug}/voucher?token=${encodeURIComponent(view.token)}`}
+          target="_blank"
+          rel="noopener"
+          className={AGAIN_CLASS}
+        >
+          {t.voucher.open}
+        </a>
+        <p className="text-sm text-[var(--color-on-surface-variant)]">{t.voucher.mail}</p>
+      </div>
+    );
+  }
   if (view.state === "done") {
     return (
       <div role="status" className="space-y-2">
@@ -165,7 +185,7 @@ export function PayClient({
     return (
       <div className="space-y-6">
         <p role="alert" className="text-sm">
-          {ticket ? (view.state === "expired" ? t.ticket.timeUp : t.ticket.cancelled) : view.state === "expired" ? t.timeUp : t.cancelled} {view.refund && t.refund(view.refund)}
+          {view.state === "expired" ? (own ?? t).timeUp : (own ?? t).cancelled} {view.refund && t.refund(view.refund)}
         </p>
         {again}
       </div>
@@ -179,7 +199,7 @@ export function PayClient({
       ) : (
         <div className="space-y-1 text-sm">
           {ticket && !named && <p className="font-display text-base font-semibold [overflow-wrap:anywhere]">{ticket.title}</p>}
-          <p className="font-medium">{visit}</p>
+          {!voucher && <p className="font-medium">{visit}</p>}
           {view.keptUntil && <p className="text-[var(--color-on-surface-variant)]">{t.keptUntil(formatMoment(new Date(view.keptUntil), lang))}</p>}
           {ticket && (
             <dl className="space-y-1 pt-3">
@@ -201,7 +221,7 @@ export function PayClient({
       {view.stripe ? (
         <PaymentFields ref={fields} kind={view.kind} amount={view.amount} stripe={view.stripe} lang={lang} onReady={setReady} />
       ) : (
-        <p role="status" className="text-sm text-[var(--color-on-surface-variant)]">{view.purpose === "fee" ? t.awayNoTable : ticket ? t.ticket.away : t.away}</p>
+        <p role="status" className="text-sm text-[var(--color-on-surface-variant)]">{view.purpose === "fee" ? t.awayNoTable : (own ?? t).away}</p>
       )}
       {view.purpose === "booking" && terms}
       {problem && <p role="alert" className="text-sm text-[var(--color-error)]">{problem}</p>}

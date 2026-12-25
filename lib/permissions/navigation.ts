@@ -18,6 +18,9 @@ export type NavEntry = {
 /** Only in the menu once the organisation has a Stripe account (components/admin/sidebar.tsx). */
 export const PAYMENTS_PAGE = "/admin/payments";
 
+/** For whoever only redeems them, in the menu once vouchers are sold. */
+export const VOUCHERS_PAGE = "/admin/vouchers";
+
 export const ADMIN_NAV: readonly NavEntry[] = [
   { href: "/admin/dashboard", label: "Dashboard", anyOf: ["reservations.read"] },
   { href: "/admin/calendar", label: "Kalender", anyOf: ["reservations.read"] },
@@ -29,6 +32,7 @@ export const ADMIN_NAV: readonly NavEntry[] = [
   { href: "/admin/analytics", label: "Analytics", anyOf: ["analytics.read"] },
   { href: "/admin/booking-page", label: "Buchungsseite", anyOf: ["settings.booking_page"] },
   { href: "/admin/loyalty", label: "Treueprogramm", anyOf: ["loyalty.read"] },
+  { href: VOUCHERS_PAGE, label: "Gutscheine", anyOf: ["vouchers.redeem", "vouchers.sell"] },
   { href: "/admin/staff-app", label: "Staff App", anyOf: ["devices.read"] },
   { href: "/admin/billing", label: "Abrechnung", anyOf: ["billing.read"] },
   { href: PAYMENTS_PAGE, label: "Zahlungen", anyOf: ["payments.read"] },

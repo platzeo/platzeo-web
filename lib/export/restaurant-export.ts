@@ -20,7 +20,7 @@
  *
  * Reading only; the route writes the activity log entry.
  */
-import { asc, eq, inArray } from "drizzle-orm";
+import { asc, eq, getTableColumns, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   areas,
@@ -47,6 +47,8 @@ import {
   smsSettings,
   tables,
   tags,
+  voucherEntries,
+  vouchers,
   waitlistEntries,
 } from "@/lib/db/schema";
 import { DEFAULT_TIMEZONE } from "@/lib/dates";
@@ -97,6 +99,8 @@ export async function loadRestaurantExport(restaurantId: string) {
     textRows,
     reviewRows,
     seriesRows,
+    voucherRows,
+    voucherEntryRows,
     smsRows,
   ] = await Promise.all([
     db.select().from(areas).where(eq(areas.restaurantId, rid)).orderBy(asc(areas.name)),
@@ -120,6 +124,13 @@ export async function loadRestaurantExport(restaurantId: string) {
     db.select().from(guestMailTexts).where(eq(guestMailTexts.restaurantId, rid)),
     db.select().from(reviewMailSettings).where(eq(reviewMailSettings.restaurantId, rid)),
     db.select().from(reservationSeries).where(eq(reservationSeries.restaurantId, rid)).orderBy(asc(reservationSeries.startDate)),
+    db.select().from(vouchers).where(eq(vouchers.restaurantId, rid)).orderBy(asc(vouchers.createdAt)),
+    db
+      .select(getTableColumns(voucherEntries))
+      .from(voucherEntries)
+      .innerJoin(vouchers, eq(vouchers.id, voucherEntries.voucherId))
+      .where(eq(vouchers.restaurantId, rid))
+      .orderBy(asc(voucherEntries.seq)),
     smsConfigured() ? db.select().from(smsSettings).where(eq(smsSettings.restaurantId, rid)) : null,
   ]);
 
@@ -167,6 +178,8 @@ export async function loadRestaurantExport(restaurantId: string) {
     waitlist: waitlistRows,
     changeRequests: changeRequestRows,
     series: seriesRows,
+    vouchers: voucherRows,
+    voucherEntries: voucherEntryRows,
     cards: cardRows,
     transactions: transactionRows,
     guestTexts: textRows,
@@ -269,6 +282,8 @@ export function restaurantExportFiles(
         treuekartenBuchungen: clean(data.transactions),
         veranstaltungsAnmeldungen: clean(data.signups),
         aktivitaetenBuchungen: clean(data.bookings),
+        gutscheine: clean(data.vouchers),
+        gutscheinBuchungen: clean(data.voucherEntries),
       }),
     },
     { name: `${prefix}reservierungen.csv`, content: reservationsCsv(data, tz) },

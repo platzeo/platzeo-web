@@ -25,6 +25,7 @@ import {
   tables,
 } from "@/lib/db/schema";
 import { isSharedGuestEmail } from "@/lib/guest-placeholder";
+import { vouchersOfGuest } from "@/lib/vouchers/people";
 import { newsletterAskedAt, newsletterAskedKind } from "@/lib/integrations/newsletter";
 import { SERVICE_LABELS, isServiceKind } from "@/lib/integrations/services";
 import { signupsOfGuest } from "@/lib/guests/signups";
@@ -106,6 +107,7 @@ export async function loadGuestExport(restaurantId: string, guestId: string): Pr
     .innerJoin(resources, eq(resourceBookings.resourceId, resources.id))
     .where(and(eq(resourceBookings.guestId, guest.id), eq(resourceBookings.restaurantId, restaurantId)))
     .orderBy(desc(resourceBookings.startsAt));
+  const voucherRows = await vouchersOfGuest(restaurantId, guest.email);
 
   return {
     exportedAt: new Date(),
@@ -173,6 +175,14 @@ export async function loadGuestExport(restaurantId: string, guestId: string): Pr
       status: signup.status,
       notes: signup.notes,
       createdAt: signup.createdAt,
+    })),
+    vouchers: voucherRows.map((v) => ({
+      value: v.value,
+      soldAt: v.issuedAt!,
+      validUntil: v.validUntil!,
+      recipientName: v.recipientName,
+      message: v.message,
+      deliverTo: v.deliverTo,
     })),
     resourceBookings: bookingRows.map(({ booking, resourceName }) => ({
       resourceName,

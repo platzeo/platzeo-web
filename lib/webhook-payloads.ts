@@ -45,6 +45,8 @@ export const WEBHOOK_EVENTS = [
   "payment.collected",
   "payment.refunded",
   "payment.disputed",
+  "voucher.sold",
+  "voucher.redeemed",
   "loyalty.card.created",
   "loyalty.stamp.added",
   "loyalty.reward.redeemed",
@@ -77,6 +79,8 @@ export const WEBHOOK_EVENT_LABELS: Record<WebhookEvent, string> = {
   "payment.collected": "Gebühr eingezogen",
   "payment.refunded": "Betrag erstattet",
   "payment.disputed": "Zahlung bei der Bank beanstandet",
+  "voucher.sold": "Gutschein verkauft",
+  "voucher.redeemed": "Vom Gutschein eingelöst",
   "loyalty.card.created": "Treuekarte erstellt",
   "loyalty.stamp.added": "Stempel/Punkte vergeben",
   "loyalty.reward.redeemed": "Belohnung eingelöst",
@@ -178,7 +182,7 @@ export type WebhookResourceBooking = {
 
 export type WebhookPayment = {
   id: string;
-  /** card: a card on file. deposit: money paid ahead. ticket: an event or an activity, paid in full. */
+  /** card: a card on file. deposit: money paid ahead. ticket: an event, an activity or a voucher, paid in full. */
   kind: string;
   /** open | secured | paid | expired | cancelled | released | skipped */
   status: string;
@@ -187,10 +191,20 @@ export type WebhookPayment = {
   paid: number;
   refunded: number;
   currency: string;
-  /** What it is for: one of the three. */
+  /** What it is for: one of the four. */
   reservationId: string | null;
   signupId: string | null;
   bookingId: string | null;
+  voucherId: string | null;
+};
+
+/** Without its code: whoever knows that can spend it. */
+export type WebhookVoucher = {
+  id: string;
+  value: number;
+  balance: number;
+  soldBy: string;
+  validUntil: string | null;
 };
 
 type CancelledBy = "guest" | "restaurant" | "expired";
@@ -228,6 +242,11 @@ export type WebhookData =
       amount: number;
       /** Who signed up for an event has no id: they are not in the guest list. */
       guest: WebhookGuest | Omit<WebhookGuest, "id"> | null;
+    }
+  | {
+      voucher: WebhookVoucher;
+      /** What was sold or redeemed, in cents. */
+      amount: number;
     }
   | { guest: WebhookGuestProfile }
   | { card: WebhookLoyaltyCard; delta?: number; reward?: { id: string | null; title: string } };
@@ -303,7 +322,7 @@ export const WEBHOOK_FIELDS = {
   },
   payment: {
     id: "Kennung der Zahlung",
-    kind: "card für eine hinterlegte Karte, deposit für eine Anzahlung, ticket für eine bezahlte Veranstaltung oder Aktivität",
+    kind: "card für eine hinterlegte Karte, deposit für eine Anzahlung, ticket für eine bezahlte Veranstaltung, eine Aktivität oder einen Gutschein",
     status: "secured (Karte hinterlegt), paid (bezahlt), released (Karte gelöscht), cancelled oder expired",
     amount: "vereinbarter Höchstbetrag in Cent",
     paid: "davon bezahlt, in Cent",
@@ -312,6 +331,14 @@ export const WEBHOOK_FIELDS = {
     reservationId: "Kennung der Reservierung, sonst null",
     signupId: "Kennung der Anmeldung zu einer Veranstaltung, sonst null",
     bookingId: "Kennung der Buchung einer Aktivität, sonst null",
+    voucherId: "Kennung des Gutscheins, sonst null",
+  },
+  voucher: {
+    id: "Kennung des Gutscheins",
+    value: "verkaufter Wert in Cent",
+    balance: "was noch darauf ist, in Cent",
+    soldBy: "online oder counter (im Restaurant)",
+    validUntil: "gültig bis, JJJJ-MM-TT",
   },
   card: {
     id: "Kennung der Karte",
@@ -485,6 +512,7 @@ function paymentPayload(row: Row): WebhookPayment {
     reservationId: row.subjectType === "reservation" ? text(row.subjectId) : null,
     signupId: row.subjectType === "signup" ? text(row.subjectId) : null,
     bookingId: row.subjectType === "activity" ? text(row.subjectId) : null,
+    voucherId: row.subjectType === "voucher" ? text(row.subjectId) : null,
   };
 }
 
@@ -565,6 +593,19 @@ export function webhookData(
       payment: paymentPayload(isRow(raw.payment) ? raw.payment : {}),
       amount: int(raw.amount),
       guest: paymentGuest(isRow(raw.guest) ? raw.guest : null),
+    };
+  }
+  if (event.startsWith("voucher.")) {
+    const voucher = isRow(raw.voucher) ? raw.voucher : {};
+    return {
+      voucher: {
+        id: String(voucher.id ?? ""),
+        value: int(voucher.value),
+        balance: int(raw.balance),
+        soldBy: String(voucher.soldBy ?? ""),
+        validUntil: text(voucher.validUntil),
+      },
+      amount: int(raw.amount),
     };
   }
   if (event.startsWith("guest.")) {
@@ -674,6 +715,8 @@ const EVENT_ORDER: Record<WebhookEvent, number> = {
   "payment.collected": 5,
   "payment.refunded": 5,
   "payment.disputed": 5,
+  "voucher.sold": 5,
+  "voucher.redeemed": 6,
   "loyalty.card.created": 5,
   "loyalty.stamp.added": 6,
   "loyalty.reward.redeemed": 7,
@@ -863,6 +906,15 @@ const SAMPLE_PAYMENT: Row = {
   stripePaymentMethodId: "never-sent",
 };
 
+const SAMPLE_VOUCHER: Row = {
+  id: "5e6f7081-92a3-4b4c-9d5e-6f7081920314",
+  code: "never-sent",
+  value: 10000,
+  soldBy: "online",
+  validUntil: "2029-12-31",
+  buyerEmail: "never-sent",
+};
+
 const SAMPLE_STATUS: Partial<Record<WebhookEvent, string>> = {
   "reservation.created": "confirmed",
   "reservation.updated": "confirmed",
@@ -905,6 +957,10 @@ export function sampleWebhookData(event: WebhookEvent): WebhookData {
       ...(event === "payment.refunded" ? { refunded: 8000 } : {}),
     };
     return webhookData(event, { payment, amount: 8000, guest: SAMPLE_GUEST });
+  }
+  if (event.startsWith("voucher.")) {
+    const sold = event === "voucher.sold";
+    return webhookData(event, { voucher: SAMPLE_VOUCHER, balance: sold ? 10000 : 3650, amount: sold ? 10000 : 6350 });
   }
   const status = event.endsWith(".cancelled") ? "cancelled" : "confirmed";
   if (event.startsWith("event_signup.")) {

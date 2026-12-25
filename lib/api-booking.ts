@@ -49,6 +49,10 @@ export const bookingApi = {
     request<PaymentView>(
       `/api/booking/${slug}/payment?token=${encodeURIComponent(token)}${options.stored ? "&stored=1" : ""}`
     ),
+  buyVoucher: (
+    slug: string,
+    data: { value: number; email: string; recipientName: string; message: string; deliver: { to: string; on: string } | null; lang: "de" | "en"; browserKey: string },
+  ) => request<{ payment: PaymentView }>(`/api/booking/${slug}/vouchers`, { method: "POST", body: JSON.stringify(data) }),
   // Also when the page is left right now.
   leavePayment: (slug: string, token: string) =>
     fetch(`/api/booking/${slug}/payment?token=${encodeURIComponent(token)}`, { method: "DELETE", keepalive: true }),

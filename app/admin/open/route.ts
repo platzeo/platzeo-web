@@ -9,7 +9,7 @@ import { writeSelection } from "@/lib/permissions/selection";
 
 /**
  * GET /admin/open?r=<restaurant>&reservation=<id> | &date=<day> | &event=<id>
- *                               | &activity=<id> | &settings=notifications
+ *                               | &activity=<id> | &voucher=<id> | &settings=notifications
  *
  * Where the links in the mails to a restaurant lead (lib/events/mail). A
  * person can work in several restaurants and the admin shows one at a time,
@@ -54,6 +54,7 @@ export async function GET(request: NextRequest) {
   const date = query.get("date");
   if (isDateStr(date)) return to(`/admin/reservations?date=${date}`);
   if (query.has("event")) return to("/admin/events");
+  if (query.has("voucher")) return to("/admin/vouchers");
   if (query.has("activity")) return to("/admin/resources?tab=bookings");
   if (query.get("settings") === "notifications") return to("/admin/settings?tab=notifications");
   return to("/admin/dashboard");

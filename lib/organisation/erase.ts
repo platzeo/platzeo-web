@@ -126,6 +126,7 @@ export async function eraseOrganisation(
           : eq(auditLog.organisationId, orgId),
       );
     if (restaurantIds.length > 0) {
+      await forgetRestaurants(tx, restaurantIds);
       await tx.delete(restaurants).where(inArray(restaurants.id, restaurantIds));
     }
 

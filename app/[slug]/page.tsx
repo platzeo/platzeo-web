@@ -12,6 +12,7 @@ import { closedPanelEmail, getPublicRestaurant } from "@/lib/public-restaurant";
 import { getGuestProgram } from "@/lib/loyalty/public";
 import { trackingOf } from "@/lib/integrations/connections";
 import { ownImagePath } from "@/lib/own-image";
+import { sellsOnline } from "@/lib/vouchers/settings";
 import { redirectOldSlugOrNotFound } from "@/lib/slug-redirects";
 import { storedGuestLang } from "@/lib/guest-language";
 import { JsonLd } from "@/components/directory/json-ld";
@@ -113,7 +114,7 @@ export default async function LandingPage({ params, searchParams }: Props) {
   if (photo) preload(photo, { as: "image", fetchPriority: "high" });
 
   return (
-    <BookingPageShell restaurant={{ ...r, email: await closedPanelEmail(r) }} slug={slug} scope={SCOPE} mode="page" tracking={await trackingOf(r.id)} loyaltyHref={loyaltyHref} langOverride={langOverride}
+    <BookingPageShell restaurant={{ ...r, email: await closedPanelEmail(r) }} slug={slug} scope={SCOPE} mode="page" tracking={await trackingOf(r.id)} loyaltyHref={loyaltyHref} voucherHref={(await sellsOnline(r.id)) ? `${origin}/gutschein${langOverride ? `?lang=${langOverride}` : ""}` : null} langOverride={langOverride}
       formProps={{ initialSelection, from: query.from === "directory" ? "directory" : undefined }}>
       <JsonLd data={jsonLd} />
       <ActivitiesSection slug={slug} lang={lang} privacyUrl={r.privacyUrl} restaurantName={r.name} />

@@ -103,6 +103,7 @@ function sample(overrides: Partial<GuestExport> = {}): GuestExport {
         createdAt: at("2026-10-02T09:00:00Z"),
       },
     ],
+    vouchers: [],
     resourceBookings: [
       {
         resourceName: "Kegelbahn 1",

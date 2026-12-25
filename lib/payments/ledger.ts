@@ -32,7 +32,7 @@ const inScope = (scope: LedgerScope) =>
   );
 
 function whatFor(purpose: string, payment: Pick<Payment, "subjectType">, about: About | undefined): string {
-  if (payment.subjectType !== "reservation") return payment.subjectType === "signup" ? "Veranstaltung" : "Aktivität";
+  if (payment.subjectType !== "reservation") return payment.subjectType === "signup" ? "Veranstaltung" : payment.subjectType === "voucher" ? "Gutschein" : "Aktivität";
   return purpose === "pay" ? "Anzahlung" : about?.status === "cancelled" ? "Gebühr für späte Absage" : "No-Show-Gebühr";
 }
 

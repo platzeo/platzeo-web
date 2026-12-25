@@ -883,6 +883,16 @@ async function buildCard(row: GuestMailRow): Promise<BuiltGuestMail> {
   };
 }
 
+async function buildVoucher(row: GuestMailRow): Promise<BuiltGuestMail> {
+  if (!row.entityId) return { skip: "gone" };
+  const voucherId = row.entityId;
+  const { voucherMail } = await import("@/lib/vouchers/mail");
+  const mail = await voucherMail(row.kind as GuestMailKind, voucherId, row.payload as Payload);
+  if ("skip" in mail) return mail;
+  if (!canMail(mail.to)) return { skip: "no_address" };
+  return { message: mail.message, log: { action: "voucher.mail_failed", entity: { type: "voucher", id: voucherId, label: mail.label } } };
+}
+
 /**
  * The token for a sign-in or password link, unless the password was changed
  * since the mail was asked for: that ends the row (endWaitingLinks), and the
@@ -991,6 +1001,8 @@ export function buildGuestMail(row: GuestMailRow, now: Date): Promise<BuiltGuest
       return buildActivity(row, now);
     case "loyalty":
       return buildCard(row);
+    case "voucher":
+      return buildVoucher(row);
     case "account":
       return buildAccount(row);
     default:
