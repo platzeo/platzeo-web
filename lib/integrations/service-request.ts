@@ -72,6 +72,18 @@ export const unclear = (service: string) => new ServiceError("retry", `${service
 export const refusing = (service: string) =>
   new ServiceError("connection", `${service} nimmt gerade keine Anmeldungen an. Bitte prüfen Sie Ihr Konto bei ${service}, zum Beispiel die Zahl der Kontakte in Ihrem Tarif.`);
 
+/** Every entry of a list that comes in pages. `page` gets the number of the page, from 0. */
+export async function allPages(service: string, size: number, page: (n: number) => Promise<unknown>): Promise<Record<string, unknown>[]> {
+  const all: Record<string, unknown>[] = [];
+  for (let n = 0; n < 200; n++) {
+    const list = await page(n);
+    if (!Array.isArray(list)) throw unclear(service);
+    all.push(...rows(list));
+    if (list.length < size) return all;
+  }
+  throw unclear(service);
+}
+
 /** The entries of a list in an answer, whatever else is in it. */
 export function rows(body: unknown, field?: string): Record<string, unknown>[] {
   const list = field ? (body as Record<string, unknown> | null)?.[field] : body;

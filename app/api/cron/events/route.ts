@@ -12,6 +12,7 @@ import { runGuestRetention } from "@/lib/guests/retention";
 import { workOnPayments } from "@/lib/payments/work";
 import { pruneImports, resumeImports } from "@/lib/import/job";
 import { drainNewsletter } from "@/lib/integrations/newsletter";
+import { takeOverUnsubscribes } from "@/lib/integrations/unsubscribes";
 import { markNoShows } from "@/lib/no-shows";
 import { pruneIdempotencyKeys } from "@/lib/loyalty/idempotency";
 import { outdateChangeRequests } from "@/lib/guest-change";
@@ -50,8 +51,9 @@ import { drainWebhookOutbox, pruneWebhooks } from "@/lib/webhooks";
  * All but the first run next to each other: a webhook receiver that is slow
  * or a long import holds up no mail.
  *
- * prune (nightly): makes the next dates of reservations that repeat
- * (lib/series), anonymises guests 36 months after their last visit or
+ * prune (nightly): asks the newsletter services who unsubscribed there
+ * (lib/integrations/unsubscribes.ts), makes the next dates of reservations that
+ * repeat (lib/series), anonymises guests 36 months after their last visit or
  * booking (lib/guests/retention.ts) and deletes what is past its retention:
  * audit entries, realtime events and push rows (lib/events/retention.ts),
  * webhook deliveries (lib/webhooks.ts), rate-limit windows that ended
@@ -100,13 +102,16 @@ async function push() {
 }
 
 async function prune() {
-  // Guests first: the entry this writes is younger than anything pruned.
+  // Before the guests: who unsubscribed is no longer kept for the newsletter.
+  const unsubscribes = await attempt("unsubscribes", () => takeOverUnsubscribes());
+  // Guests next: the entry this writes is younger than anything pruned.
   const guestRetention = await runGuestRetention();
   const events = await pruneEvents();
   const webhooks = await attempt("webhooks", () => pruneWebhooks());
   return {
     job: "prune",
     ...events,
+    unsubscribes,
     guestRetention,
     webhookOutbox: webhooks?.webhookOutbox ?? null,
     webhookDeliveries: webhooks?.webhookDeliveries ?? null,

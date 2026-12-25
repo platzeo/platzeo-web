@@ -3532,6 +3532,8 @@ export const connections = pgTable(
     lastSuccessAt: timestamp("last_success_at", { withTimezone: true }),
     /** A German sentence for the page "Verbindungen". */
     lastError: text("last_error"),
+    /** Newsletter services: up to when we know who unsubscribed there (0097, lib/integrations/unsubscribes.ts). */
+    unsubscribesCheckedAt: timestamp("unsubscribes_checked_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

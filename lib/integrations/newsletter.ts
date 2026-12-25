@@ -6,6 +6,7 @@
  *    service sends its own double opt-in mail, so a ticked box with a
  *    stranger's address subscribes nobody.
  *  - A withdrawn consent and a deleted guest are taken off the list.
+ *  - Who unsubscribes there: lib/integrations/unsubscribes.ts.
  *
  * `newsletter_contacts` has one row per address with what is wanted, not a
  * list of things to do: a withdrawal replaces a sign-up that still waits,

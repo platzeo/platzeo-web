@@ -2,7 +2,7 @@
  * A stand-in for Brevo, Mailchimp and CleverReach on one port (the test
  * server's BREVO_API_URL, MAILCHIMP_API_URL and CLEVERREACH_API_URL name
  * it, scripts/test-env.mjs). It answers the way their documentation says,
- * read on 2026-12-24, and keeps who is on the list.
+ * read on 2026-12-24 and 2026-12-25, and keeps who is on the list.
  */
 import { createHash } from "node:crypto";
 import http from "node:http";
@@ -14,7 +14,8 @@ export const KEYS = {
   cleverreach: { clientId: "test-client", clientSecret: "test-only-secret" },
 };
 
-type Member = { state: string; name?: unknown; lists?: number[] };
+/** `email` and `leftAt`: for the lists of who unsubscribed. */
+type Member = { state: string; name?: unknown; lists?: number[]; email?: string; leftAt?: Date };
 
 export interface FakeNewsletter {
   /** Everything that changes something, without the reading calls. */
@@ -78,6 +79,20 @@ export async function startFakeNewsletter(): Promise<FakeNewsletter> {
         }
         return answer(201, { contacts: { success: body.emails, failure: [] } });
       }
+      if (path === "/contacts") {
+        const since = url.searchParams.get("modifiedSince");
+        const all = [...fake.members.brevo].map(([email, m], id) => ({
+          email,
+          id,
+          emailBlacklisted: m.state === "blocked",
+          smsBlacklisted: false,
+          modifiedAt: (m.leftAt ?? new Date(0)).toISOString(),
+          listIds: m.lists ?? [],
+          attributes: {},
+        }));
+        const contacts = all.filter((c) => !since || c.modifiedAt > since);
+        return answer(200, { contacts, count: contacts.length });
+      }
       const email = path.replace("/contacts/", "");
       const member = fake.members.brevo.get(email);
       if (!member) return answer(404, { code: "document_not_found", message: "Contact does not exist" });
@@ -92,6 +107,13 @@ export async function startFakeNewsletter(): Promise<FakeNewsletter> {
       if (req.headers.authorization !== `Bearer ${KEYS.mailchimp.key}`) return answer(401, { title: "API Key Invalid", status: 401 });
       if (path === "/ping") return answer(200, { health_status: "Everything's Chimpy!" });
       if (path === "/lists") return answer(200, { lists: [{ id: "a1b2c3", name: "Gäste" }] });
+      if (path === "/lists/a1b2c3/members") {
+        const since = url.searchParams.get("unsubscribed_since");
+        const gone = [...fake.members.mailchimp.values()].filter(
+          (m) => m.state === url.searchParams.get("status") && (!since || m.leftAt!.toISOString() > since),
+        );
+        return answer(200, { members: gone.map((m) => ({ email_address: m.email, last_changed: m.leftAt })) });
+      }
       const [, hash, action] = /^\/lists\/a1b2c3\/members\/([0-9a-f]{32})(\/actions\/delete-permanent)?$/.exec(path) ?? [];
       if (!hash) return answer(404, { title: "Resource Not Found", status: 404 });
       const member = fake.members.mailchimp.get(hash);
@@ -119,6 +141,15 @@ export async function startFakeNewsletter(): Promise<FakeNewsletter> {
     }
     if (path === "/flow/flow/f1") return answer(200, { id: "f1", name: "Newsletter", playbook: "subscribe", setup: { groupid: 55 } });
     if (path === "/flow/flow/f1/send") return answer(200, true);
+    if (path === "/v3/groups/55/receivers" && method === "GET") {
+      const inactive = [...fake.members.cleverreach].filter(([, m]) => m.state === "inactive");
+      return answer(200, inactive.map(([email, m], id) => ({
+        id,
+        email,
+        active: false,
+        deactivated: m.leftAt ? Math.floor(m.leftAt.getTime() / 1000) : 0,
+      })));
+    }
     if (path === "/v3/groups/55/receivers") {
       fake.members.cleverreach.set(String(body.email), { state: "inactive", name: body.global_attributes });
       return answer(200, { email: body.email, active: false });
