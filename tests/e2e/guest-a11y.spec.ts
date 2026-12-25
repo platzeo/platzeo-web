@@ -94,8 +94,50 @@ test("axe finds nothing on the way from the booking to the changed visit, whatev
     } else {
       found.push(`pay page: no payment in ${booked.body.slice(0, 200)}`);
     }
+
+    // Places at an event, paid in the dialog of the booking page.
+    const startsAt = new Date(Date.now() + 80 * 3_600_000);
+    await db.insert(schema.events).values({
+      restaurantId: paying.restaurant.id, title: "Weinabend", slug: "weinabend", startsAt, endsAt: new Date(startsAt.getTime() + 4 * 3_600_000),
+      published: true, signupEnabled: true, signupCapacity: 30, signupPriceCents: 4500, paymentMode: "online",
+    });
+    await page.goto(tenantUrl(paying.restaurant.slug));
+    await page.getByRole("button", { name: "Anmelden", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Weinabend" });
+    await look("checkout form");
+    await dialog.getByLabel("Vorname").fill("Greta");
+    await dialog.getByLabel("Nachname").fill("Hört");
+    await dialog.getByLabel("E-Mail").fill(uniqueEmail("axe-event"));
+    // Typed over the 1 that stands there, without deleting it first.
+    await dialog.getByLabel("Personen").focus();
+    await page.keyboard.type("4");
+    await dialog.getByRole("button", { name: /^Weiter zur Zahlung, 180/ }).click();
+    await dialog.getByLabel("Kartennummer").fill("4242 4242 4242 4242");
+    await look("checkout");
+    await dialog.getByRole("button", { name: /^Zahlungspflichtig buchen/ }).click();
+    await expect(dialog.getByRole("heading", { name: "Bezahlt, Ihre Plätze sind sicher" })).toBeFocused();
+    await look("checkout paid");
   } finally {
     stripe.close();
+  }
+  expect(found).toEqual([]);
+});
+
+test("axe finds nothing in the directory: the search, a town, a restaurant", async ({ page }) => {
+  const city = "Celle";
+  const listed = [];
+  for (const [name, confirmationMode] of [["Trattoria am Markt", "instant"], ["Sakura", "request"], ["Alte Post", "instant"]] as const) {
+    const { restaurant } = await createBookableRestaurant({
+      name, city, confirmationMode, address: "Stechbahn 5, 29221 Celle", phone: "+49 5141 5550100", heroImageUrl: "/photos/terrace-900.webp",
+      cuisines: ["italian"], directoryListed: true, directoryText: "Pasta aus der eigenen Küche.", menuUrl: "https://www.example.com/karte",
+    });
+    listed.push(restaurant);
+  }
+  const found: string[] = [];
+  for (const path of ["/restaurants", "/restaurants?suche=Atlantis", "/restaurants/celle", "/restaurants/celle?lang=en", `/restaurants/celle/${listed[0].slug}`]) {
+    await page.goto(path);
+    await page.waitForLoadState("networkidle");
+    found.push(...(await problems(page, path)));
   }
   expect(found).toEqual([]);
 });

@@ -166,10 +166,13 @@ export function Field({
  */
 export function InlinePanel({
   title,
+  titleHidden = false,
   children,
   className,
 }: {
   title: string;
+  /** It stands right above the panel already. */
+  titleHidden?: boolean;
   children: React.ReactNode;
   className?: string;
 }) {
@@ -186,12 +189,12 @@ export function InlinePanel({
       ref={ref}
       role="group"
       aria-labelledby={id}
-      className={cn("rounded-lg bg-[var(--color-surface-container-low)] px-4 py-5 sm:px-6", className)}
+      className={cn("border-y border-[var(--color-surface-container-high)] py-5", className)}
     >
-      <h3 id={id} className="text-sm font-semibold text-[var(--color-on-surface)]">
+      <h3 id={id} className={cn("text-sm font-semibold text-[var(--color-on-surface)]", titleHidden && "sr-only")}>
         {title}
       </h3>
-      <div className="mt-4">{children}</div>
+      <div className={titleHidden ? undefined : "mt-4"}>{children}</div>
     </div>
   );
 }

@@ -24,7 +24,7 @@ const EXPECTED: Record<"off" | "none" | "unusable" | "ready", AccountView> = {
  * choice for no-show protection. Only the owner of the organisation can do
  * something about it; everybody else reads why the choice is not there.
  */
-export function PaymentAccount({ state }: { state: "off" | "none" | "unusable" | "ready" }) {
+export function PaymentAccount({ state, feesNamed }: { state: "off" | "none" | "unusable" | "ready"; /** What it costs stands above already. */ feesNamed: boolean }) {
   const { canAccount, overview } = useAccess();
   // In a restaurant of the own organisation, not in one the person only works for.
   const mayAsk = canAccount("org.payments.manage") && overview.via === "organisation";
@@ -100,7 +100,7 @@ export function PaymentAccount({ state }: { state: "off" | "none" | "unusable" |
       ) : (
         <>
           <p className="text-sm text-[var(--color-on-surface)]" data-testid="payment-account-state">{account.line}</p>
-          {account.state === "none" && (
+          {account.state === "none" && !feesNamed && (
             <p className="text-sm text-[var(--color-on-surface-variant)]">
               Eine hinterlegte Karte kostet nichts. Auf eingezogene Beträge fallen 1,5 % Platzeo-Gebühr und die Gebühren von Stripe an.
             </p>
