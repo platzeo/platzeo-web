@@ -1,21 +1,18 @@
 import type { Metadata } from "next";
 
 /**
- * The restaurant the marketing site shows as its demo: the link "Demo
- * ansehen", the caption under the screenshots on the home page, and the
- * screenshots themselves (public/photos/booking-*.webp are taken from this
- * restaurant's booking page).
+ * The restaurant behind the link "Demo ansehen". (The screenshots on the home
+ * page, public/photos/booking-* and admin-*, show the test world.)
  *
  * It must exist wherever the site runs. The default is production's demo
- * restaurant, and the screenshots in public/photos are of its page. The
+ * restaurant. The
  * local seed has no restaurant of that name, so local and test builds set
- * NEXT_PUBLIC_DEMO_SLUG / NEXT_PUBLIC_DEMO_NAME to one the seed has
+ * NEXT_PUBLIC_DEMO_SLUG to one the seed has
  * (LOCAL_DEMO_SLUG; .env.development.local, scripts/test-env.mjs). Never set
- * these two in .env.local: deploy builds read that file.
+ * it in .env.local: deploy builds read that file.
  */
 export const LOCAL_DEMO_SLUG = "alte-muehle";
 export const DEMO_SLUG = process.env.NEXT_PUBLIC_DEMO_SLUG || "bella-italia-mitte";
-export const DEMO_NAME = process.env.NEXT_PUBLIC_DEMO_NAME || "Bella Italia";
 
 export const SITE_NAME = "platzeo.de";
 

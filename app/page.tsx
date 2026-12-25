@@ -3,7 +3,7 @@ import { ArrowRight } from "lucide-react";
 import { MarketingNav } from "@/components/marketing/nav";
 import { MarketingFooter } from "@/components/marketing/footer";
 import { SkipLink } from "@/components/marketing/page-shell";
-import { DEMO_NAME, DEMO_SLUG, marketingMetadata } from "@/components/marketing/site";
+import { DEMO_SLUG, marketingMetadata } from "@/components/marketing/site";
 import { contactHref } from "@/lib/contact/rules";
 import { restaurantOrigin, rootOrigin } from "@/lib/restaurant-url";
 import {
@@ -152,8 +152,6 @@ function FoundingPartners() {
 
 /* ─── Booking page ─────────────────────────────────────────────── */
 function BookingPage() {
-  const demoHost = new URL(DEMO_URL).host;
-
   return (
     <section className="marketing-gutter grid grid-cols-1 items-center gap-x-8 gap-y-8 pb-[72px] lg:grid-cols-3 lg:pb-32">
       <div className="flex flex-col gap-3.5 lg:gap-[18px]">
@@ -167,7 +165,7 @@ function BookingPage() {
       </div>
 
       <div className="lg:col-span-2">
-        {/* Real screenshots of the demo restaurant, not a mockup */}
+        {/* A real screenshot, not a mockup */}
         <picture className="bleed-right block">
           <source
             media="(min-width: 640px)"
@@ -175,21 +173,11 @@ function BookingPage() {
           />
           <img
             src="/photos/booking-mobile.webp"
-            alt={`Buchungsseite des Demo-Restaurants ${DEMO_NAME} mit Personenwahl und Kalender`}
+            alt="Buchungsseite eines Restaurants mit Foto, Personenwahl und Kalender"
             loading="lazy"
             className={`${screenClass} rounded-l-[10px] border-r-0 max-sm:h-[560px] lg:h-[560px]`}
           />
         </picture>
-        <p className="mt-4 text-[0.9375rem]">
-          Die Seite unseres Demo-Restaurants unter{" "}
-          <a
-            href={DEMO_URL}
-            className="inline-flex min-h-11 items-center underline underline-offset-4 transition-opacity hover:opacity-75"
-          >
-            {demoHost}
-          </a>
-          .
-        </p>
       </div>
     </section>
   );
@@ -200,17 +188,17 @@ function Admin() {
   return (
     <section className="marketing-gutter grid grid-cols-1 items-center gap-x-8 gap-y-8 pb-[72px] lg:grid-cols-3 lg:pb-32">
       <div className="flex flex-col gap-3.5 lg:order-last lg:gap-[18px]">
-        <h2 className={headingClass}>Der Abend auf einen Blick</h2>
+        <h2 className={headingClass}>Alle Reservierungen an einem Ort</h2>
         <p>
-          Wer kommt, wer sitzt schon, welcher Tisch ist frei. Telefon-Reservierungen
-          und Gäste ohne Reservierung tragen Sie an derselben Stelle ein.
+          Online, am Telefon oder ohne Reservierung an der Tür: Ihr Team sieht,
+          wer wann kommt und an welchem Tisch die Gäste sitzen.
         </p>
       </div>
       <picture className="bleed-left block lg:col-span-2">
         <source media="(min-width: 640px)" srcSet="/photos/admin-desktop.webp" />
         <img
           src="/photos/admin-mobile.webp"
-          alt="Verwaltung von platzeo.de mit den Reservierungen des Tages und dem Status der Tische"
+          alt="Liste der Reservierungen eines Tages mit Uhrzeit, Gast, Tisch und Status"
           loading="lazy"
           className={`${screenClass} rounded-r-[10px] border-l-0 max-sm:h-[560px] lg:h-[560px]`}
         />

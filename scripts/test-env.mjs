@@ -117,7 +117,6 @@ const FIXED_ENV = {
   NEXT_PUBLIC_APP_URL: TEST_ORIGIN,
   // The marketing site's demo link must lead to a restaurant the seed has.
   NEXT_PUBLIC_DEMO_SLUG: "alte-muehle",
-  NEXT_PUBLIC_DEMO_NAME: "Alte Mühle",
   SMTP_HOST: MAILPIT_SMTP_HOST,
   SMTP_PORT: String(MAILPIT_SMTP_PORT),
   SMTP_SECURE: "false",
