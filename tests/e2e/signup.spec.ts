@@ -95,6 +95,9 @@ test("a slug that is taken is refused at its field", async ({ page }) => {
 // A reload used to empty the form (finding M-037). The password is never kept.
 test("the form keeps its entries across a reload, and /signup?plan=max names the plan", async ({ page }) => {
   const email = uniqueEmail("entwurf");
+  // A slow connection: the form is filled in before the server said anything.
+  let slow = true;
+  await page.route("**/api/signup", (route) => (slow ? undefined : route.continue()));
   await page.goto("/signup?plan=max");
   await expect(page.getByText(PLANS.kette.name, { exact: true })).toBeVisible();
   await page.getByLabel("Vorname").fill("Maria");
@@ -102,6 +105,7 @@ test("the form keeps its entries across a reload, and /signup?plan=max names the
   await page.getByLabel("Passwort").fill(PASSWORD);
   await page.getByLabel("Name des Restaurants").fill("Trattoria Testa");
 
+  slow = false;
   await page.reload();
   await expect(page.getByLabel("Vorname")).toHaveValue("Maria");
   await expect(page.getByLabel("E-Mail-Adresse")).toHaveValue(email);
