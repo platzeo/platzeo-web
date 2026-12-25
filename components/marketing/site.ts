@@ -19,6 +19,9 @@ export const DEMO_NAME = process.env.NEXT_PUBLIC_DEMO_NAME || "Bella Italia";
 
 export const SITE_NAME = "platzeo.de";
 
+/** The phone number for restaurants. */
+export const SUPPORT_PHONE = { text: "05121 9570705", href: "tel:+4951219570705" } as const;
+
 /**
  * Share image of the site, 1200 x 630. It lives under /photos because that
  * folder is one of the paths the proxy serves on the main site as files.

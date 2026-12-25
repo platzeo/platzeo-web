@@ -7,7 +7,9 @@ import {
   Section,
   textLinkClass,
 } from "@/components/marketing/page-shell";
-import { marketingMetadata } from "@/components/marketing/site";
+import { SUPPORT_PHONE, marketingMetadata } from "@/components/marketing/site";
+import { CONTACT_TOPICS, contactTopic } from "@/lib/contact/rules";
+import { ContactForm } from "./contact-form";
 import { getPublishedDocTree } from "@/lib/docs";
 import {
   PLANS,
@@ -41,8 +43,8 @@ const channels = [
     title: "Telefon",
     // Missed calls become callback tickets (fonial journal -> Zammad).
     description: "Wenn gerade niemand abnimmt, rufen wir Sie zurück.",
-    href: "tel:+4951219570705",
-    cta: "+49 5121 9570705",
+    href: SUPPORT_PHONE.href,
+    cta: SUPPORT_PHONE.text,
   },
   {
     title: "Dokumentation",
@@ -80,7 +82,8 @@ async function publishedArticles(): Promise<Set<string>> {
   }
 }
 
-export default async function SupportPage() {
+export default async function SupportPage({ searchParams }: { searchParams: Promise<{ thema?: string | string[] }> }) {
+  const topic = contactTopic((await searchParams).thema);
   const published = await publishedArticles();
   // A topic whose article is not published falls back to the help index.
   const topicHref = (t: (typeof topics)[number]) =>
@@ -89,11 +92,10 @@ export default async function SupportPage() {
   return (
     <MarketingPageShell>
       <PageHeader
-        title="Wir helfen gern"
-        subtitle="So bekommen Sie schnell eine Antwort. Wählen Sie, was für Sie am besten passt."
+        title="Support"
       />
 
-      <section className="marketing-gutter grid grid-cols-1 gap-x-8 gap-y-10 pb-[72px] sm:grid-cols-3 lg:pb-32">
+      <section className="marketing-gutter grid grid-cols-1 gap-x-8 gap-y-10 pb-[72px] sm:grid-cols-2 lg:grid-cols-3 lg:pb-32">
         {channels.map(({ title, description, href, cta }) => (
           <Item key={title} title={title} as="h2">
             <p>{description}</p>
@@ -103,6 +105,14 @@ export default async function SupportPage() {
           </Item>
         ))}
       </section>
+
+      <Section
+        id="kontakt"
+        title={topic === "frage" ? "Schreiben Sie uns" : CONTACT_TOPICS[topic]}
+        className="scroll-mt-24"
+      >
+        <ContactForm topic={topic} />
+      </Section>
 
       <Section tinted title="Häufige Themen">
         <ul className="flex flex-col">

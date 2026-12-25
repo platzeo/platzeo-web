@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { PlatzeoLogo } from "@/components/platzeo-logo";
+import { SUPPORT_PHONE } from "./site";
 
 const columns = [
   {
@@ -23,6 +24,9 @@ const columns = [
     ],
   },
 ];
+
+const contactClass =
+  "flex min-h-11 items-center transition-colors hover:text-[var(--color-inverse-on-surface)]";
 
 const legalLinks = [
   { label: "Über uns", href: "/ueber-uns" },
@@ -49,8 +53,6 @@ const ENGLISH: Record<string, string> = {
   Impressum: "Imprint",
   Rechtliches: "Legal",
   "platzeo Startseite": "platzeo home page",
-  "Die moderne Reservierungsplattform für anspruchsvolle Gastronomen.":
-    "The modern reservation platform for ambitious restaurants.",
   "© 2026 platzeo.de. Alle Rechte vorbehalten.": "© 2026 platzeo.de. All rights reserved.",
 };
 
@@ -65,9 +67,14 @@ export function MarketingFooter({ lang }: { lang?: "de" | "en" }) {
           <Link href="/" prefetch={prefetch} aria-label={t("platzeo Startseite")} className="flex min-h-11 items-center">
             <PlatzeoLogo className="h-9 w-auto brightness-0 invert lg:h-10" />
           </Link>
-          <p className="max-w-[300px] leading-relaxed">
-            {t("Die moderne Reservierungsplattform für anspruchsvolle Gastronomen.")}
-          </p>
+          <div className="flex flex-col items-start">
+            <a href={SUPPORT_PHONE.href} className={contactClass}>
+              {SUPPORT_PHONE.text}
+            </a>
+            <a href="mailto:support@platzeo.de" className={contactClass}>
+              support@platzeo.de
+            </a>
+          </div>
         </div>
 
         {columns.map(({ heading, links }) => (

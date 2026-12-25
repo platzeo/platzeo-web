@@ -4,6 +4,7 @@ import { MarketingNav } from "@/components/marketing/nav";
 import { MarketingFooter } from "@/components/marketing/footer";
 import { SkipLink } from "@/components/marketing/page-shell";
 import { DEMO_NAME, DEMO_SLUG, marketingMetadata } from "@/components/marketing/site";
+import { contactHref } from "@/lib/contact/rules";
 import { restaurantOrigin, rootOrigin } from "@/lib/restaurant-url";
 import {
   FOUNDING_PARTNER_DISCOUNT,
@@ -15,7 +16,6 @@ import {
   VAT_INCLUDED,
 } from "@/lib/billing/plans";
 import {
-  FOUNDING_PARTNER_EMAIL,
   FOUNDING_PARTNER_OFFER,
   LOYALTY_PRICE,
   MAX_RESTAURANTS,
@@ -52,8 +52,15 @@ const organisationJsonLd = {
   email: "hallo@platzeo.de",
 };
 
+/** The smallest price, which stands in the first screen. */
+const FROM_PRICE = euroAmount(Math.min(...PLAN_LIST.map((plan) => plan.priceCents)));
+
 const terraceSrcSet =
   "/photos/terrace-900.webp 900w, /photos/terrace-1600.webp 1600w, /photos/terrace-2400.webp 2400w";
+
+/** A picture of the product: whole width, its top edge, a thin line around it. */
+const screenClass =
+  "w-full border border-[var(--color-surface-container-high)] object-cover object-left-top sm:object-top";
 
 const headingClass =
   "text-[clamp(1.875rem,3.3vw,2.875rem)] font-extrabold leading-[1.08] tracking-[-0.028em] text-[var(--color-on-surface)]";
@@ -81,7 +88,7 @@ function ArrowLink({
 /* ─── Hero ─────────────────────────────────────────────────────── */
 function Hero() {
   return (
-    <section className="relative flex min-h-[680px] flex-col justify-end bg-[var(--color-primary-hover)] pt-16 text-white lg:min-h-[780px] lg:pt-20">
+    <section className="relative flex min-h-[600px] flex-col justify-end bg-[var(--color-primary-hover)] pt-16 text-white lg:min-h-[680px] lg:pt-20">
       {/* eslint-disable-next-line @next/next/no-img-element -- sized WebP files with their own srcSet */}
       <img
         src="/photos/terrace-1600.webp"
@@ -91,27 +98,18 @@ function Hero() {
         fetchPriority="high"
         className="absolute inset-0 h-full w-full object-cover object-[42%_60%] lg:object-[50%_58%]"
       />
-      {/* Scrim so the nav and headline stay readable on the photo */}
-      <div
-        aria-hidden="true"
-        className="absolute inset-0"
-        style={{
-          background:
-            "linear-gradient(180deg, rgba(8,22,15,0.62) 0%, rgba(8,22,15,0.12) 32%, rgba(8,22,15,0.84) 82%, rgba(8,22,15,0.9) 100%)",
-        }}
-      />
+      {/* White text keeps 4.5:1 on the lightest part of the photo. */}
+      <div aria-hidden="true" className="absolute inset-0 bg-black/60" />
 
       <div className="marketing-gutter relative pb-10 pt-24 lg:pb-[72px] lg:pt-[120px]">
-        <h1 className="text-[clamp(2rem,10.4vw,2.5rem)] font-extrabold leading-[1.02] tracking-[-0.035em] sm:text-6xl lg:text-[clamp(4rem,6.2vw,5.75rem)] lg:leading-none">
-          Ihr Restaurant.
-          <br />
-          Jederzeit buchbar.
+        <h1 className="max-w-[900px] text-[clamp(2rem,10vw,2.5rem)] font-extrabold leading-[1.05] tracking-[-0.03em] sm:text-5xl lg:text-[clamp(3.5rem,5vw,4.5rem)]">
+          Online-Reservierung für Ihr Restaurant
         </h1>
 
         <div className="mt-5 grid grid-cols-1 gap-x-8 gap-y-7 lg:mt-9 lg:grid-cols-3 lg:items-end">
           <p className="max-w-[560px] text-lg font-medium leading-normal lg:col-span-2 lg:text-xl">
-            Die Reservierungslösung für Gastronomen: eigene Buchungsseite,
-            Tischlogik nach Schichten und Personenzahl, WordPress-Plugin.
+            Eigene Buchungsseite, Raumplan und Gästeliste. Ab {FROM_PRICE}&nbsp;€ im
+            Monat, keine Provision.
           </p>
           <div className="flex flex-col gap-1 lg:items-start">
             <Link
@@ -139,16 +137,14 @@ function Hero() {
 function FoundingPartners() {
   return (
     <section className="marketing-gutter grid grid-cols-1 items-start gap-x-8 gap-y-3.5 pb-[72px] pt-16 lg:grid-cols-3 lg:pb-[120px] lg:pt-[104px]">
-      <h2 className={headingClass}>Gründungspartner zahlen {FOUNDING_PARTNER_DISCOUNT} weniger.</h2>
+      <h2 className={headingClass}>Gründungspartner zahlen {FOUNDING_PARTNER_DISCOUNT} weniger</h2>
       <div className="flex flex-col items-start gap-3 lg:col-span-2 lg:gap-5">
         <p className="max-w-[640px] lg:text-xl lg:leading-[1.55]">
           platzeo.de ist neu, und wir suchen Restaurants, die es als Erste
           einsetzen und mitgestalten, was als Nächstes gebaut wird.{" "}
           {FOUNDING_PARTNER_OFFER}
         </p>
-        <ArrowLink href={`mailto:${FOUNDING_PARTNER_EMAIL}?subject=Gr%C3%BCndungspartner`}>
-          Als Gründungspartner bewerben
-        </ArrowLink>
+        <ArrowLink href={contactHref("gruendungspartner")}>Gründungspartner werden</ArrowLink>
       </div>
     </section>
   );
@@ -162,12 +158,11 @@ function BookingPage() {
     <section className="marketing-gutter grid grid-cols-1 items-center gap-x-8 gap-y-8 pb-[72px] lg:grid-cols-3 lg:pb-32">
       <div className="flex flex-col gap-3.5 lg:gap-[18px]">
         <h2 className={headingClass}>
-          Eine Buchungsseite, die nach Ihrem Restaurant aussieht.
+          Eine Buchungsseite, die nach Ihrem Restaurant aussieht
         </h2>
         <p>
-          Jedes Restaurant erhält eine eigene Subdomain. Logo, Farben,
-          Hero-Bild und Texte passen Sie im visuellen Editor per Klick an,
-          ganz ohne Code.
+          Unter eigener Adresse, mit Ihrem Logo, Ihren Farben, Bildern und
+          Texten.
         </p>
       </div>
 
@@ -182,8 +177,7 @@ function BookingPage() {
             src="/photos/booking-mobile.webp"
             alt={`Buchungsseite des Demo-Restaurants ${DEMO_NAME} mit Personenwahl und Kalender`}
             loading="lazy"
-            className="h-[500px] w-full rounded-l-[10px] object-cover object-left-top sm:object-top lg:h-[620px]"
-            style={{ boxShadow: "0px 32px 80px rgba(25,28,30,0.14)" }}
+            className={`${screenClass} rounded-l-[10px] border-r-0 max-sm:h-[560px] lg:h-[560px]`}
           />
         </picture>
         <p className="mt-4 text-[0.9375rem]">
@@ -197,6 +191,30 @@ function BookingPage() {
           .
         </p>
       </div>
+    </section>
+  );
+}
+
+/* ─── Admin ────────────────────────────────────────────────────── */
+function Admin() {
+  return (
+    <section className="marketing-gutter grid grid-cols-1 items-center gap-x-8 gap-y-8 pb-[72px] lg:grid-cols-3 lg:pb-32">
+      <div className="flex flex-col gap-3.5 lg:order-last lg:gap-[18px]">
+        <h2 className={headingClass}>Der Abend auf einen Blick</h2>
+        <p>
+          Wer kommt, wer sitzt schon, welcher Tisch ist frei. Telefon-Reservierungen
+          und Gäste ohne Reservierung tragen Sie an derselben Stelle ein.
+        </p>
+      </div>
+      <picture className="bleed-left block lg:col-span-2">
+        <source media="(min-width: 640px)" srcSet="/photos/admin-desktop.webp" />
+        <img
+          src="/photos/admin-mobile.webp"
+          alt="Verwaltung von platzeo.de mit den Reservierungen des Tages und dem Status der Tische"
+          loading="lazy"
+          className={`${screenClass} rounded-r-[10px] border-l-0 max-sm:h-[560px] lg:h-[560px]`}
+        />
+      </picture>
     </section>
   );
 }
@@ -239,11 +257,7 @@ function Features() {
   return (
     <section className="marketing-gutter grid grid-cols-1 items-start gap-x-8 gap-y-9 pb-[72px] lg:grid-cols-3 lg:pb-32">
       <div className="flex flex-col gap-3.5 lg:sticky lg:top-8 lg:gap-[18px]">
-        <h2 className={headingClass}>Eine Plattform. Alle Werkzeuge.</h2>
-        <p>
-          Kein Flickenteppich aus verschiedenen Tools. platzeo.de deckt den
-          gesamten Weg ab, von der Buchung bis zum Tisch.
-        </p>
+        <h2 className={headingClass}>Was alles dabei ist</h2>
       </div>
 
       <div className="grid grid-cols-1 gap-x-8 gap-y-9 sm:grid-cols-2 lg:col-span-2 lg:gap-y-[52px]">
@@ -281,27 +295,15 @@ const steps = [
 
 function HowItWorks() {
   return (
-    <section className="marketing-gutter grid grid-cols-1 items-center gap-x-8 gap-y-10 pb-[72px] lg:grid-cols-3 lg:pb-32">
-      <div className="bleed-left">
-        {/* eslint-disable-next-line @next/next/no-img-element -- sized WebP files with their own srcSet */}
-        <img
-          src="/photos/terrace-900.webp"
-          srcSet={terraceSrcSet}
-          sizes="(min-width: 1024px) 34vw, 100vw"
-          alt=""
-          loading="lazy"
-          className="h-[300px] w-full rounded-r-[10px] object-cover object-[30%_72%] lg:h-[620px]"
-        />
-      </div>
-
-      <div className="flex flex-col gap-7 lg:col-span-2 lg:gap-10">
-        <h2 className={headingClass}>In drei Schritten live</h2>
+    <section className="marketing-gutter flex flex-col gap-9 pb-[72px] lg:gap-12 lg:pb-32">
+      <h2 className={headingClass}>In drei Schritten online</h2>
+      <div className="grid grid-cols-1 gap-x-8 gap-y-7 lg:grid-cols-3">
         {steps.map(({ title, description }) => (
           <div key={title} className="flex flex-col gap-1.5">
-            <h3 className="text-[1.375rem] font-bold leading-tight tracking-[-0.015em] text-[var(--color-primary)] lg:text-[1.625rem]">
+            <h3 className="text-xl font-bold leading-tight tracking-[-0.01em] text-[var(--color-primary)] lg:text-[1.375rem]">
               {title}
             </h3>
-            <p className="max-w-[640px]">{description}</p>
+            <p>{description}</p>
           </div>
         ))}
       </div>
@@ -352,7 +354,7 @@ const integrations = [
 function Integrations() {
   return (
     <section className="marketing-gutter grid grid-cols-1 items-end gap-x-8 gap-y-6 pb-[72px] lg:grid-cols-3 lg:gap-y-14 lg:pb-32">
-      <h2 className={`${headingClass} lg:col-span-2`}>Überall erreichbar.</h2>
+      <h2 className={`${headingClass} lg:col-span-2`}>Anbindungen</h2>
       <ArrowLink
         href="/integrationen"
         className="order-last justify-self-start lg:order-none"
@@ -393,9 +395,9 @@ function Pricing() {
   return (
     <section className="marketing-gutter flex flex-col gap-10 bg-[var(--color-surface-container-low)] pb-[72px] pt-16 lg:gap-16 lg:py-28">
       <div className="flex flex-col gap-3 lg:gap-3.5">
-        <h2 className={headingClass}>Alle Funktionen in jedem Tarif.</h2>
+        <h2 className={headingClass}>Preise</h2>
         <p className="lg:text-lg">
-          Sie wählen nur, wie viele Reservierungen Sie pro Monat benötigen.
+          Alle Funktionen in jedem Tarif, keine Provision, monatlich kündbar.
         </p>
         <ArrowLink href="/tarif-finder" className="self-start">
           Welcher Tarif passt zu mir?
@@ -458,43 +460,6 @@ function Pricing() {
   );
 }
 
-/* ─── Closing ───────────────────────────────────────────────────── */
-function Closing() {
-  return (
-    <section className="marketing-gutter grid grid-cols-1 gap-x-8 bg-[var(--color-primary)] text-white lg:grid-cols-3">
-      <div className="order-last flex flex-col gap-4 pb-16 pt-14 lg:order-none lg:items-start lg:gap-5 lg:py-[120px]">
-        <h2 className="text-[2.5rem] font-extrabold leading-[1.02] tracking-[-0.035em] lg:text-[clamp(2.75rem,4.5vw,3.875rem)] lg:leading-none">
-          Bereit,
-          <br />
-          loszulegen?
-        </h2>
-        <p className="text-lg leading-normal text-white/85 lg:text-xl">
-          Richten Sie Ihr Restaurant in weniger als 10 Minuten ein. Keine
-          Kreditkarte erforderlich.
-        </p>
-        <Link
-          href="/signup"
-          className="mt-3 flex min-h-14 items-center justify-center rounded-md bg-white px-6 text-lg font-bold text-[var(--color-primary)] transition-colors hover:bg-white/90 lg:mt-4"
-        >
-          {TRIAL_DAYS} Tage kostenlos testen
-        </Link>
-      </div>
-
-      <div className="bleed-right relative min-h-[280px] max-lg:bleed-left lg:col-span-2 lg:min-h-[440px]">
-        {/* eslint-disable-next-line @next/next/no-img-element -- sized WebP files with their own srcSet */}
-        <img
-          src="/photos/terrace-1600.webp"
-          srcSet={terraceSrcSet}
-          sizes="(min-width: 1024px) 67vw, 100vw"
-          alt=""
-          loading="lazy"
-          className="absolute inset-0 h-full w-full object-cover object-[80%_42%]"
-        />
-      </div>
-    </section>
-  );
-}
-
 /* ─── Page ──────────────────────────────────────────────────────── */
 export default function HomePage() {
   return (
@@ -512,11 +477,11 @@ export default function HomePage() {
         <Hero />
         <FoundingPartners />
         <BookingPage />
+        <Admin />
         <Features />
         <HowItWorks />
         <Integrations />
         <Pricing />
-        <Closing />
       </main>
       <MarketingFooter />
     </div>

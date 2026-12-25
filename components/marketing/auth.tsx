@@ -21,7 +21,7 @@ export const authHeadingClass =
 export const authLinkClass =
   "inline-flex min-h-11 items-center font-medium text-[var(--color-primary)] underline underline-offset-4 transition-opacity hover:opacity-75";
 
-/** One centred column: logo, main heading, optional introduction, content. */
+/** One column for login, sign-up and the pages around them: logo, heading, content. */
 export function AuthShell({
   title,
   intro,
@@ -32,14 +32,14 @@ export function AuthShell({
   children: React.ReactNode;
 }) {
   return (
-    <main className={cn(authPageClass, "items-center px-5 py-10 sm:justify-center")}>
-      <div className="w-full max-w-[400px]">
-        <Link href="/" aria-label="platzeo Startseite" className="mb-8 flex min-h-11 items-center self-start">
+    <main className={cn(authPageClass, "items-center px-5 py-6 sm:py-16")}>
+      <div className="w-full max-w-[440px]">
+        <Link href="/" aria-label="platzeo Startseite" className="mb-6 flex min-h-11 items-center self-start sm:mb-8">
           <PlatzeoLogo className="h-9 w-auto" />
         </Link>
         <h1 className={authHeadingClass}>{title}</h1>
         {intro && <p className="mt-3 leading-relaxed">{intro}</p>}
-        <div className="mt-8">{children}</div>
+        <div className="mt-6 sm:mt-8">{children}</div>
       </div>
     </main>
   );
