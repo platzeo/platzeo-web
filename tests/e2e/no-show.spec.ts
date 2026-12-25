@@ -54,7 +54,17 @@ test("from the setting to the paid fee: a card, a no-show, the fee and its row u
   await context.request.post(`${TEST_ORIGIN}/api/platform/impersonate`, { data: { restaurantId: home.restaurant.id } });
 
   // The owner switches it on.
+  // The line about Stripe comes late here, and nothing moves for it.
+  await page.route("**/api/admin/payment-account", async (route) => {
+    await new Promise((later) => setTimeout(later, 1500));
+    await route.continue();
+  });
   await page.goto(`${TEST_ORIGIN}/admin/settings?tab=booking`);
+  const save = page.getByRole("button", { name: "Speichern" });
+  await expect(save).toBeVisible();
+  const place = (await save.boundingBox())!.y;
+  await expect(page.getByTestId("payment-account-state")).toBeVisible();
+  expect((await save.boundingBox())!.y).toBe(place);
   await page.getByLabel("No-Show-Schutz").selectOption("card");
   await page.getByLabel("Betrag pro Person (€)").fill("25");
   await page.getByLabel("Ab … Personen").fill("2");
