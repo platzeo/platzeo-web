@@ -142,7 +142,7 @@ async function buildReservation(row: OutboxRow, restaurant: NoticeRestaurant): P
 
   const kind = row.kind as RestaurantMailKind;
   // Would the mail still be true?
-  if (kind === "reservation.request" && r.status !== "pending") return { skip: "outdated" };
+  if (kind === "reservation.request" && (r.status !== "pending" || r.waitingFor === "payment")) return { skip: "outdated" };
   if (kind === "reservation.confirmed" && (r.status === "cancelled" || r.status === "no_show")) return { skip: "outdated" };
   if (kind === "reservation.cancelled" && r.status !== "cancelled") return { skip: "outdated" };
   if (kind === "reservation.changed" && r.status === "cancelled") return { skip: "outdated" };
@@ -316,7 +316,7 @@ async function buildActivityBooking(row: OutboxRow, restaurant: NoticeRestaurant
   const { booking, resource, guest } = found;
 
   const created = row.kind === "resource.booking";
-  if (created && booking.status === "cancelled") return { skip: "outdated" };
+  if (created && (booking.status === "cancelled" || booking.waitingFor === "payment")) return { skip: "outdated" };
   if (!created && booking.status !== "cancelled") return { skip: "outdated" };
 
   const person = noticeGuest(guest);

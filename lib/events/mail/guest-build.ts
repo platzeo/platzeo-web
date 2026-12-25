@@ -265,7 +265,7 @@ export async function loadReservationForMail(reservationId: string, conn: Databa
   return {
     ...found,
     openVerificationId: open?.id ?? null,
-    state: { status: found.reservation.status, about: reservationKey(found.reservation), awaitingGuest: !!open },
+    state: { status: found.reservation.status, about: reservationKey(found.reservation), awaitingGuest: !!open, awaitingPayment: found.reservation.waitingFor === "payment" },
   };
 }
 
@@ -790,7 +790,7 @@ async function buildActivity(row: GuestMailRow, now: Date): Promise<BuiltGuestMa
       .limit(1);
     if (!found) return { skip: "gone" };
     const { booking, resource, guest } = found;
-    const state = { status: booking.status, about: visitKey(booking.startsAt) };
+    const state = { status: booking.status, about: visitKey(booking.startsAt), awaitingPayment: booking.waitingFor === "payment" };
     const decision = decide(inQuestion(row, payload), state, await earlierMessages(row));
     if (!decision.send) return { skip: decision.reason };
     priceCents = booking.priceCents;
