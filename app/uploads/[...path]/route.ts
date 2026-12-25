@@ -6,7 +6,7 @@ import { ensureMailPng, webpForMailPng } from "@/lib/mail-logo-png";
 /**
  * GET /uploads/<restaurantId>/<file>
  *
- * Serves the images of app/api/admin/upload. Only files that were written
+ * Serves the files of app/api/admin/upload. Only files that were written
  * after the server started come through here: a file that was already on
  * disk at start is served by Next straight from public/, with
  * `Cache-Control: public, max-age=0` and an ETag. This route answers the same
@@ -30,6 +30,8 @@ const MIME_TYPES: Record<string, string> = {
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
   ".svg": "image/svg+xml",
+  // A menu (lib/menu-file.ts).
+  ".pdf": "application/pdf",
 };
 
 const SVG_HEADERS: Record<string, string> = {

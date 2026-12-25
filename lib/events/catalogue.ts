@@ -214,6 +214,7 @@ export const ACTIONS = {
   "settings.reviews.updated": a("settings", "E-Mail zu Bewertungen geändert", "settings"),
   "settings.image.uploaded": a("settings", "Bild hochgeladen", "settings"),
   "settings.image.removed": a("settings", "Bild entfernt", "settings"),
+  "settings.menu.uploaded": a("settings", "Speisekarte hochgeladen", "settings"),
   "settings.exported": a("settings", "Alle Daten des Restaurants exportiert"),
 
   // Team and roles
