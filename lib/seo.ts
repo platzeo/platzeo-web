@@ -50,8 +50,8 @@ export const NOT_IN_SITEMAP = [
 
 /**
  * Paths crawlers are asked to stay out of. Served on every host: the root
- * paths are harmless on a restaurant's host, and the last three exist only
- * there (app/[slug]/embed, /manage, /verify).
+ * paths are harmless on a restaurant's host, and the last five exist only
+ * there (app/[slug]/embed, /manage, /verify, /pay, /r).
  */
 export const ROBOTS_DISALLOW = [
   "/admin",
@@ -67,4 +67,7 @@ export const ROBOTS_DISALLOW = [
   "/embed",
   "/manage",
   "/verify",
+  "/pay",
+  // With the slash, or it would cover /restaurants.
+  "/r/",
 ] as const;

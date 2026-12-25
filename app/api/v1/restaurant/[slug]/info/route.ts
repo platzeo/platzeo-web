@@ -4,6 +4,7 @@ import { restaurants, shifts } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
 import { isPlausibleSlug, v1Error, v1Json, v1RestaurantNotFound } from "@/lib/api-v1";
 import { authorize } from "@/lib/permissions/authorize";
+import { cuisineNames } from "@/lib/directory/cuisines";
 import { displayClock } from "@/lib/resource-slots";
 import { resolveBookingLang, type BookingLang } from "@/lib/booking-errors";
 
@@ -23,13 +24,11 @@ const CLOSED: Record<BookingLang, string> = { de: "Geschlossen", en: "Closed" };
 /**
  * GET /api/v1/restaurant/[slug]/info?lang=de|en
  *
- * Name, address, phone and opening hours. `lang` sets the language of the
- * words the answer carries (a closed day is "Geschlossen" or "Closed");
+ * Name, address, phone, opening hours and kitchens. `lang` sets the language of the
+ * words the answer carries (a closed day is "Geschlossen" or "Closed", a
+ * kitchen "Italienisch" or "Italian");
  * without it they are in the restaurant's booking language. Any other
  * value is refused with 400, as the other v1 parameters are.
- *
- * `cuisine` is always an empty list: the restaurant has no field for it. The
- * key stays for plugins that read it (WordPress plugin 1.3.1 and older).
  */
 export async function GET(
   request: NextRequest,
@@ -105,7 +104,6 @@ export async function GET(
     address: restaurant.address ?? "",
     phone: restaurant.phone ?? "",
     hours,
-    // Kept, always empty, for plugins that read it (see above).
-    cuisine: [],
+    cuisine: cuisineNames(restaurant.cuisines, lang),
   });
 }

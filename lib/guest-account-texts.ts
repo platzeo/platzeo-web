@@ -163,12 +163,12 @@ const EN: GuestResetStrings = {
   forgotLink: "Forgot your password?",
 
   forgotTitle: "Reset your password",
-  forgotIntro: "Enter the e-mail address of your account. We will send you a link to set a new password.",
-  email: "E-mail",
+  forgotIntro: "Enter the email address of your account. We will send you a link to set a new password.",
+  email: "Email",
   emailPlaceholder: "name@example.com",
   send: "Send link",
   pleaseWait: "Please wait…",
-  sentTitle: "E-mail sent",
+  sentTitle: "Email sent",
   sentBody: (email) =>
     `If there is an account for ${email}, we have sent a reset link to that address. Please check your inbox.`,
   sentValidity: "The link is valid for one hour.",
@@ -199,13 +199,13 @@ const EN: GuestResetStrings = {
   changeDone: "Your new password works from now on. You have been signed out on other devices.",
   setTitle: "Set a password",
   setBody:
-    "Your account has no password: you sign in with a link by e-mail. If you would also like a password, we will send you a link to set one.",
+    "Your account has no password: you sign in with a link by email. If you would also like a password, we will send you a link to set one.",
   setSent: (email) => `We have sent a link to ${email} for setting your password. It is valid for one hour.`,
   errCurrentMissing: "Please enter your current password.",
   errCurrentWrong: "The current password is not correct.",
   errPasswordSame: "The new password must differ from the current one.",
 
-  errEmail: "Please enter a valid e-mail address.",
+  errEmail: "Please enter a valid email address.",
   errPasswordShort: "The password needs at least 8 characters.",
   errPasswordLong: "The password can have at most 200 characters.",
   errPasswordMismatch: "The two passwords do not match.",

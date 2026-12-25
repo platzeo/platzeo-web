@@ -22,6 +22,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
     title: `${t.findTable} | platzeo.de`,
     description: t.metaDescription,
     path: directoryPath("/restaurants", { lang: search.lang }),
+    lang: search.lang,
   });
   return {
     ...meta,

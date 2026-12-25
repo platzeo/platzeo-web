@@ -137,6 +137,7 @@ export const V1_ENDPOINTS: readonly V1Endpoint[] = [
       "OUTSIDE_OPENING_HOURS",
       "EVENT_BLOCKED",
       "CUSTOM_FIELD_REQUIRED",
+      "GUARANTEE_REQUIRED",
     ],
   },
   {
@@ -148,7 +149,7 @@ export const V1_ENDPOINTS: readonly V1Endpoint[] = [
     body: v1ChangeReservation,
     status: 200,
     answer: v1ChangedReservation,
-    errors: ["RESERVATION_CHANGED", "INVALID_STATUS_CHANGE", "NO_FREE_TABLE", "NO_CHANGES", "OFFER_WAITS_FOR_GUEST"],
+    errors: ["RESERVATION_CHANGED", "INVALID_STATUS_CHANGE", "NO_FREE_TABLE", "NO_CHANGES", "OFFER_WAITS_FOR_GUEST", "RESERVATION_LOCKED"],
   },
   {
     method: "POST",
@@ -207,7 +208,21 @@ export const V1_ENDPOINTS: readonly V1Endpoint[] = [
   },
 ];
 
+const PAYMENT_NAMES = new Set(["payment", "keepPayment", "GUARANTEE_REQUIRED", "RESERVATION_LOCKED"]);
+
+/** Fields, events and codes that exist only where guests can pay (lib/payments/config.ts). */
+export const aboutPayments = (name: string) => PAYMENT_NAMES.has(name) || name.startsWith("payment.");
+
 type Json = Record<string, unknown>;
+
+/** A JSON schema without the fields and events about payments. */
+function withoutPayments(value: unknown): unknown {
+  if (Array.isArray(value)) return value.filter((v) => typeof v !== "string" || !aboutPayments(v)).map(withoutPayments);
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.entries(value).filter(([name]) => !aboutPayments(name)).map(([name, v]) => [name, withoutPayments(v)]),
+  );
+}
 
 /** The schema without the dialect line, which belongs to a whole document. */
 function schemaOf(schema: z.ZodType, io: "input" | "output"): Json {
@@ -229,7 +244,10 @@ function operationId({ method, path }: V1Endpoint): string {
   return verb + (one ? name.replace(/s$/, "") : name);
 }
 
-export function openApiDocument(): Json {
+/** `payments`: guests can pay here. Without it the document does not name what comes with it. */
+export function openApiDocument({ payments }: { payments: boolean }): Json {
+  const shapeOf = (schema: z.ZodType, io: "input" | "output") =>
+    (payments ? schemaOf(schema, io) : withoutPayments(schemaOf(schema, io))) as Json;
   const paths: Record<string, Json> = {};
   for (const endpoint of V1_ENDPOINTS) {
     const parameters: Json[] = [...endpoint.path.matchAll(/\{(\w+)\}/g)].map(([, name]) => ({
@@ -246,18 +264,19 @@ export function openApiDocument(): Json {
       const { description, ...schema } = schemaOf(v1IdempotencyKey, "input");
       parameters.push({ name: "Idempotency-Key", in: "header", required: false, description, schema });
     }
+    const codes = endpoint.errors?.filter((code) => payments || !aboutPayments(code));
     (paths[endpoint.path] ??= {})[endpoint.method.toLowerCase()] = {
       operationId: operationId(endpoint),
       summary: endpoint.description.split(/(?<=[.:]) /)[0].replace(/[.:]$/, ""),
       description: `${endpoint.description} Berechtigung: ${endpoint.scope}.`,
       ...(parameters.length > 0 ? { parameters } : {}),
       ...(endpoint.body
-        ? { requestBody: { required: endpoint.body !== v1CancelReservation, content: json(schemaOf(endpoint.body, "input")) } }
+        ? { requestBody: { required: endpoint.body !== v1CancelReservation, content: json(shapeOf(endpoint.body, "input")) } }
         : {}),
       responses: {
-        [endpoint.status]: { description: "Erfolg", content: json(schemaOf(endpoint.answer, "output")) },
+        [endpoint.status]: { description: "Erfolg", content: json(shapeOf(endpoint.answer, "output")) },
         default: {
-          description: endpoint.errors ? `Fehler. Eigene Codes: ${endpoint.errors.join(", ")}` : "Fehler",
+          description: codes ? `Fehler. Eigene Codes: ${codes.join(", ")}` : "Fehler",
           content: json({ $ref: "#/components/schemas/Error" }),
         },
       },

@@ -17,7 +17,7 @@ export function beforeCancelText({ kind, cents }: Held, late: boolean, lang: Pay
   if (!late || kind !== "card") return cancelledText({ kind, cents, back: !late }, lang);
   const amount = formatCents(cents, lang);
   return lang === "en"
-    ? `The free cancellation period is over. The restaurant may charge up to ${amount}. Please cancel anyway so the table becomes free.`
+    ? `The free cancellation period is over. The restaurant may charge up to ${amount}. Please cancel anyway, so that someone else can have the table.`
     : `Die kostenlose Frist ist abgelaufen. Das Restaurant kann bis zu ${amount} berechnen. Bitte sagen Sie trotzdem ab, damit der Tisch frei wird.`;
 }
 
@@ -79,7 +79,7 @@ export function refundText(refund: { cents: number; reason: string; visit: Date;
   const [amount, visit] = [formatCents(refund.cents, lang), formatMoment(refund.visit, lang)];
   const { title } = refund;
   if (lang === "en") {
-    const what = title ? `booking of ${title} on` : "reservation for";
+    const what = title ? `booking for ${title} on` : "reservation for";
     const why = refund.reason === "late" ? `Your payment arrived when the ${what} ${visit} no longer existed. ` : "";
     return `${why}You get ${amount} back${why ? "" : title ? ` for ${title} on ${visit}` : ` for your reservation on ${visit}`}, usually within 5 to 10 days.`;
   }

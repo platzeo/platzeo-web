@@ -284,7 +284,8 @@ describe("the own account", () => {
 
     // The code of the setup is used up as well; a backup code works once.
     expect((await begin({ currentPassword: person.password })).json()).toMatchObject({ code: "TWO_FACTOR_ALREADY_ON" });
-    expect(signInCode(await secondStep((await firstStep(person)).jar, await appCode(person)))).toBe("second_step_used");
+    const used = totpCode(await secretOf(person.user.id), row.lastStep!);
+    expect(signInCode(await secondStep((await firstStep(person)).jar, used))).toBe("second_step_used");
     expect((await secondStep((await firstStep(person)).jar, codes[0].toUpperCase())).ok).toBe(true);
     expect(signInCode(await secondStep((await firstStep(person)).jar, codes[0]))).toBe("second_step_used");
     const mail = await waitForMail({ to: person.email, subject: "Anmeldung mit einem Ersatzcode" });

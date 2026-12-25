@@ -18,7 +18,7 @@ import { MyField, looksLikeEmail } from "../_components/field";
  */
 const CONFIRM_BY_MAIL: Record<GuestLang, string> = {
   de: "Für dieses Konto gab es sehr viele Anmeldeversuche. Wenn Ihr Passwort stimmt, haben wir Ihnen einen Anmeldelink per E-Mail gesendet.",
-  en: "There have been a great many sign-in attempts for this account. If your password is correct, we have sent you a sign-in link by e-mail.",
+  en: "There have been a great many sign-in attempts for this account. If your password is correct, we have sent you a sign-in link by email.",
 };
 
 /**

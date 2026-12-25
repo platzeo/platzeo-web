@@ -23,7 +23,7 @@ describe("what guests read about a card or a deposit", () => {
     [beforeCancelText(deposit, false, "de"), "Sie erhalten 160 € zurück, meist in 5 bis 10 Tagen."],
     [beforeCancelText(deposit, false, "en"), "You get €160 back, usually within 5 to 10 days."],
     [beforeCancelText(card, true, "de"), "Die kostenlose Frist ist abgelaufen. Das Restaurant kann bis zu 160 € berechnen. Bitte sagen Sie trotzdem ab, damit der Tisch frei wird."],
-    [beforeCancelText(card, true, "en"), "The free cancellation period is over. The restaurant may charge up to €160. Please cancel anyway so the table becomes free."],
+    [beforeCancelText(card, true, "en"), "The free cancellation period is over. The restaurant may charge up to €160. Please cancel anyway, so that someone else can have the table."],
     [beforeCancelText(deposit, true, "de"), "Die Anzahlung von 160 € wird nicht erstattet."],
     [beforeCancelText(deposit, true, "en"), "The €160 deposit is not refunded."],
   ])("%s", (text, wanted) => expect(plain(text)).toBe(wanted));
