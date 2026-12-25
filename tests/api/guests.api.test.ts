@@ -303,7 +303,8 @@ describe("export of a guest's data", () => {
       expect(lines, title).toContain(title);
     }
     const visit = lines.find((l) => l.includes("Fensterplatz"))!;
-    expect(visit.split(";").slice(1, 7)).toEqual(["19:00", "4", "90", "Abgeschlossen", world.a1.table.name, "Geburtstag"]);
+    // The empty one is the number given with the booking.
+    expect(visit.split(";").slice(1, 8)).toEqual(["19:00", "4", "90", "Abgeschlossen", world.a1.table.name, "", "Geburtstag"]);
     expect(res.body).toContain(p.email);
     expect(res.body).not.toMatch(/\d{2}:\d{2}:\d{2}/);
   });
