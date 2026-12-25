@@ -592,7 +592,7 @@ async function cancelResourceBooking(slug: string, token: string, requested: Boo
     return { before, updated: row };
   });
   if (!result) return bookingErrorResponse("ALREADY_CANCELLED", 400, lang);
-  if ("refusal" in result) return refusalResponse(result.refusal, lang, result.hours);
+  if (result.refusal) return refusalResponse(result.refusal, lang, result.hours);
 
   const { before, updated } = result;
   if (before.waitingFor !== "payment") dispatchActivityBooking(restaurant.id, { resource, guest }, before, updated, "guest");

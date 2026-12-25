@@ -58,7 +58,7 @@ import { sendMail } from "@/lib/email/transport";
 import { reportError } from "@/lib/error-report";
 import { isDeletedGuestEmail, isPlaceholderEmail } from "@/lib/guest-placeholder";
 import { buildDisputeMail, buildFeeDueMail, buildRefundFailedMail, queueFeeDueMails } from "@/lib/payments/owner-mails";
-import { ticketMoney } from "./guest-money";
+import { stillPaid } from "./guest-money";
 import type { SeriesOutcome } from "@/lib/series/make";
 import { paymentOf } from "@/lib/payments/store";
 import { aboutPayment, adminTarget } from "@/lib/payments/subjects";
@@ -294,7 +294,7 @@ async function buildEventSignup(row: OutboxRow, restaurant: NoticeRestaurant): P
       date: dateStrInTz(event.startsAt),
       time: timeStrInTz(event.startsAt),
       partySize: signup.partySize,
-      paid: (await ticketMoney({ type: "signup", id: signup.id }, false, "de")).paid,
+      paid: await stillPaid({ type: "signup", id: signup.id }, "de"),
       notes: signup.notes,
       seatsTaken: taken,
       capacity: event.signupCapacity,
@@ -331,7 +331,7 @@ async function buildActivityBooking(row: OutboxRow, restaurant: NoticeRestaurant
       time: timeStrInTz(booking.startsAt),
       endTime: timeStrInTz(booking.endsAt),
       partySize: booking.partySize,
-      paid: (await ticketMoney({ type: "activity", id: booking.id }, false, "de")).paid,
+      paid: await stillPaid({ type: "activity", id: booking.id }, "de"),
       notes: booking.notes,
       adminUrl: adminOpenUrl(row.restaurantId, { activity: booking.id }),
     }),

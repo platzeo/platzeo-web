@@ -43,13 +43,19 @@ export async function moneyMail(
   return () => paymentLinkMail({ ...common, kind: which === "invited" ? "invited" : "hold", until, terms: accepted.terms, url });
 }
 
+/** What was paid for a sign-up or an activity and not given back, "90 €"; null: nothing. */
+export async function stillPaid(about: About, lang: PaymentLang): Promise<string | null> {
+  const payment = paymentsConfigured() ? await paymentOf(about.type, about.id) : null;
+  const rest = payment ? payment.paid - payment.refunded : 0;
+  return rest > 0 ? formatCents(rest, lang) : null;
+}
+
 /** What a mail about a sign-up or an activity says about its payment; nothing where it is paid on the spot. `dated`: null once it is cancelled. */
 export async function ticketMoney(about: About, dated: Dated | null, lang: PaymentLang): Promise<{ paid: string | null; note: string | null }> {
   const payment = paymentsConfigured() ? await paymentOf(about.type, about.id) : null;
   if (!payment || payment.paid === 0) return { paid: null, note: null };
   if (!dated) return { paid: null, note: cancelledPaymentText(payment, lang) };
-  const rest = payment.paid - payment.refunded;
-  if (rest <= 0) return { paid: null, note: null };
-  const accepted = await termsOf(db, payment.id);
-  return { paid: formatCents(rest, lang), note: accepted && termsNow(accepted, dated, lang) };
+  const paid = await stillPaid(about, lang);
+  const accepted = paid && (await termsOf(db, payment.id));
+  return { paid, note: accepted ? termsNow(accepted, dated, lang) : null };
 }

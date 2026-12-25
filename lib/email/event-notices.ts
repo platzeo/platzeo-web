@@ -122,7 +122,7 @@ function details(rows: [string, string][]): string {
 </div>`;
 }
 
-type Moved = { previous: string | null; manageUrl: string };
+type Moved = { previous: string | null; manageUrl: string | null };
 
 function noticeHtml(kind: "signupCancelled" | "eventMoved" | "eventCancelled", params: EventNoticeParams, lang: EmailLang, moved?: Moved): string {
   const c = COPY[lang];
@@ -153,7 +153,7 @@ function noticeHtml(kind: "signupCancelled" | "eventMoved" | "eventCancelled", p
       [c.persons, h(params.partySize)],
     ])}
     ${params.note ? paragraph(h(params.note)) : moved ? paragraph(c.eventMoved.cancel) : ""}
-    ${moved ? primaryButton(moved.manageUrl, c.manage) : ""}
+    ${moved?.manageUrl ? primaryButton(moved.manageUrl, c.manage) : ""}
     ${contact}
   `,
     "event",
