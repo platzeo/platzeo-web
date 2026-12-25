@@ -9,11 +9,7 @@ import { useAccess } from "@/components/access-provider";
 import { adminErrorMessage } from "@/lib/admin-errors";
 import { cn } from "@/lib/utils";
 
-interface AreaManagementProps {
-  variant?: "card" | "flush";
-}
-
-export function AreaManagement({ variant = "card" }: AreaManagementProps) {
+export function AreaManagement() {
   const { areas, tables, createArea, updateArea, deleteArea, showNotice } = useAdminStore();
   // Areas belong to table management; without it the list is for reading.
   const canManage = useAccess().can("tables.manage");
@@ -98,21 +94,13 @@ export function AreaManagement({ variant = "card" }: AreaManagementProps) {
     }).length;
   }
 
-  const container =
-    variant === "card"
-      ? "bg-[var(--color-surface-container-lowest)] rounded-lg border border-[var(--color-surface-container)]"
-      : "";
-
   return (
-    <div className={container}>
-      <div className="flex items-center justify-between px-4 pt-4 pb-2">
+    <div>
+      <div className="flex items-center justify-between pb-2">
         <div>
           <h3 className="font-display text-sm font-semibold text-[var(--color-on-surface)]">
             Bereiche
           </h3>
-          <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">
-            {areas.length} {areas.length === 1 ? "Bereich" : "Bereiche"} · {tables.length} Tische
-          </p>
         </div>
         {canManage && (
           <button
@@ -126,7 +114,7 @@ export function AreaManagement({ variant = "card" }: AreaManagementProps) {
       </div>
 
       {creating && (
-        <div className="px-4 py-3 border-t border-[var(--color-surface-container)] bg-[var(--color-surface-container-low)]/40">
+        <div className="py-3 border-t border-[var(--color-surface-container)] bg-[var(--color-surface-container-low)]/40">
           <AreaInlineForm
             value={formName}
             onChange={setFormName}
@@ -141,7 +129,7 @@ export function AreaManagement({ variant = "card" }: AreaManagementProps) {
 
       <ul className="flex flex-col divide-y divide-[var(--color-surface-container)] border-t border-[var(--color-surface-container)]">
         {areas.length === 0 && !creating && (
-          <li className="px-4 py-6 flex flex-col items-center gap-2 text-center">
+          <li className="py-6 flex flex-col items-center gap-2 text-center">
             <LayoutDashboard className="w-6 h-6 text-[var(--color-outline-variant)]" />
             <p className="text-xs text-[var(--color-on-surface-variant)]">
               Noch keine Bereiche angelegt
@@ -162,7 +150,7 @@ export function AreaManagement({ variant = "card" }: AreaManagementProps) {
           return (
             <li
               key={area.id}
-              className="px-4 py-2.5 flex items-center gap-2 group hover:bg-[var(--color-surface-container-low)]/50 transition-colors"
+              className="-mx-3 px-3 py-2.5 rounded-md flex items-center gap-2 group hover:bg-[var(--color-surface-container-low)]/50 transition-colors"
             >
               {isEditing ? (
                 <div className="flex-1">

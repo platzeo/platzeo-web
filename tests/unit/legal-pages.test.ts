@@ -157,9 +157,9 @@ describe("the mail footer", () => {
 
   it("names the country in the mail's language", () => {
     const de = htmlToText(bookingConfirmedHtml({ ...mail, lang: "de" })).replace(/\s+/g, " ");
-    expect(de).toContain("31134 Hildesheim · Deutschland");
+    expect(de).toContain("31134 Hildesheim, Deutschland");
     expect(de).not.toContain("Germany");
     const en = htmlToText(bookingConfirmedHtml({ ...mail, lang: "en" })).replace(/\s+/g, " ");
-    expect(en).toContain("31134 Hildesheim · Germany");
+    expect(en).toContain("31134 Hildesheim, Germany");
   });
 });

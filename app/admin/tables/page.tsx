@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect } from "react";
 import Link from "next/link";
-import { Armchair, ChevronDown, Globe, LayoutGrid, Link2, Map, Plus, Settings } from "lucide-react";
+import { ChevronDown, Globe, LayoutGrid, Link2, Map, Plus, Settings } from "lucide-react";
 import { AdminHeader, QuickAddButton, QuickWalkInButton } from "@/components/admin/header";
 import { Button } from "@/components/ui/button";
 import { useAccess } from "@/components/access-provider";
@@ -359,7 +359,7 @@ export default function TablesPage() {
               <div
                 key={s}
                 className={cn(
-                  "bg-[var(--color-surface-container-lowest)] rounded-lg px-4 py-3 flex items-center gap-3",
+                  "flex items-center gap-3",
                   viewMode === "floorplan" && COMPACT_TILES.tile,
                 )}
               >
@@ -378,7 +378,7 @@ export default function TablesPage() {
                     {activities > 0 && (
                       <span data-testid={`tile-activities-${s}`}>
                         {" "}
-                        · {activities} {activities === 1 ? "Aktivität" : "Aktivitäten"}
+                        und {activities} {activities === 1 ? "Aktivität" : "Aktivitäten"}
                       </span>
                     )}
                   </p>
@@ -482,20 +482,10 @@ export default function TablesPage() {
                         setInfoTable(table);
                       }
                     }}
-                    className="rounded-lg p-3 relative cursor-pointer border text-left flex flex-col gap-2 min-w-0"
-                    style={{
-                      backgroundColor: statusTint(table.status),
-                      borderColor: STATUS_COLOR_VARS[table.status],
-                    }}
+                    className="rounded-md p-4 relative cursor-pointer text-left flex flex-col gap-2 min-w-0"
+                    style={{ backgroundColor: statusTint(table.status) }}
                   >
                     <div className="flex items-start gap-2 min-w-0">
-                      <div className="w-8 h-8 rounded-md bg-[var(--color-surface-container-low)] flex items-center justify-center shrink-0">
-                        {table.shape === "round" ? (
-                          <div className="w-4 h-4 rounded-full border-2 border-[var(--color-on-surface-variant)] opacity-50" />
-                        ) : (
-                          <Armchair className="w-4 h-4 text-[var(--color-on-surface-variant)]" />
-                        )}
-                      </div>
                       <div className="flex-1 min-w-0">
                         <p className="font-display text-sm font-semibold text-[var(--color-on-surface)] leading-tight truncate">
                           {table.name}
@@ -508,17 +498,17 @@ export default function TablesPage() {
                         {table.isOnlineBookable && (
                           <span
                             title="Online buchbar"
-                            className="w-5 h-5 rounded-sm bg-[var(--color-primary)]/10 text-[var(--color-primary)] flex items-center justify-center"
+                            className="text-[var(--color-on-surface-variant)]"
                           >
-                            <Globe className="w-3 h-3" />
+                            <Globe className="w-4 h-4" />
                           </span>
                         )}
                         {(table.isCombinable || hasCombinable) && (
                           <span
                             title={combinableNames ? `Kombinierbar mit ${combinableNames}` : "Kombinierbar"}
-                            className="w-5 h-5 rounded-sm bg-[var(--color-primary)]/10 text-[var(--color-primary)] flex items-center justify-center"
+                            className="text-[var(--color-on-surface-variant)]"
                           >
-                            <Link2 className="w-3 h-3" />
+                            <Link2 className="w-4 h-4" />
                           </span>
                         )}
                       </div>
@@ -546,7 +536,7 @@ export default function TablesPage() {
                       </p>
                     )}
 
-                    <div className="pt-2 border-t border-[var(--color-surface-container)]">
+                    <div className="mt-auto pt-1">
                       <StatusDropdown
                         tableId={table.id}
                         tableName={table.name}
@@ -572,7 +562,7 @@ export default function TablesPage() {
                 <button
                   type="button"
                   onClick={() => openTableForm()}
-                  className="rounded-lg p-3 border-2 border-dashed border-[var(--color-outline-variant)] flex flex-col items-center justify-center gap-1.5 text-[var(--color-on-surface-variant)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] transition-colors min-h-[104px]"
+                  className="rounded-md p-4 border border-dashed border-[var(--color-outline-variant)] flex flex-col items-center justify-center gap-1.5 text-[var(--color-on-surface-variant)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] transition-colors min-h-[104px]"
                 >
                   <Plus className="w-5 h-5" />
                   <span className="text-sm font-medium">Neuer Tisch</span>

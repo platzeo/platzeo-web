@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { CopyPlus, Plus, Pencil, Armchair, Trash2, ChevronLeft, LayoutGrid, Map } from "lucide-react";
+import { CopyPlus, Plus, Pencil, Trash2, ChevronLeft, LayoutGrid, Map } from "lucide-react";
 import { AdminHeader } from "@/components/admin/header";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
@@ -193,15 +193,15 @@ function TableEditor() {
                   ))}
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-x-8 gap-y-1">
                   {filteredTables.map((table) => {
                     const hasCombinable = table.combinableWith.length > 0;
                     return (
                       <div
                         key={table.id}
                         className={cn(
-                          "bg-[var(--color-surface-container-lowest)] rounded-lg border border-[var(--color-surface-container)] p-4 relative transition-colors group",
-                          canManage && "cursor-pointer hover:border-[var(--color-outline-variant)]",
+                          "-mx-3 px-3 py-3 rounded-md relative transition-colors group",
+                          canManage && "cursor-pointer hover:bg-[var(--color-surface-container-low)]",
                         )}
                         onClick={canManage ? () => openTableForm(table) : undefined}
                         title={canManage ? "Klicken zum Bearbeiten" : undefined}
@@ -232,35 +232,26 @@ function TableEditor() {
                           </div>
                         )}
 
-                        <div className="flex items-start gap-3">
-                          <div className="w-9 h-9 rounded-md bg-[var(--color-surface-container-low)] flex items-center justify-center flex-shrink-0">
-                            {table.shape === "round" ? (
-                              <div className="w-5 h-5 rounded-full border-2 border-[var(--color-on-surface-variant)] opacity-50" />
-                            ) : (
-                              <Armchair className="w-4 h-4 text-[var(--color-on-surface-variant)]" />
-                            )}
-                          </div>
-                          <div className={cn("min-w-0 flex-1", canManage && "pointer-coarse:pr-20")}>
-                            <p className="font-display text-sm font-semibold text-[var(--color-on-surface)] leading-tight truncate">
-                              {table.name}
-                            </p>
-                            <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5 truncate">
-                              {table.area}
-                            </p>
-                          </div>
+                        <div className={cn("min-w-0", canManage && "pointer-coarse:pr-20")}>
+                          <p className="font-display text-sm font-semibold text-[var(--color-on-surface)] leading-tight truncate">
+                            {table.name}
+                          </p>
+                          <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5 truncate">
+                            {table.area}
+                          </p>
                         </div>
 
                         {/* Plain text, as on the "Tische" page: no pills. The
                             capacity stands here, where the buttons of a touch
                             screen do not cut it off. */}
-                        <p className="text-xs text-[var(--color-on-surface-variant)] mt-3">
+                        <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">
                           {[
                             `${table.minCapacity}–${table.maxCapacity} Personen`,
                             table.isOnlineBookable ? "Online buchbar" : null,
                             table.isCombinable || hasCombinable ? "Kombinierbar" : null,
                           ]
                             .filter(Boolean)
-                            .join(" · ")}
+                            .join(", ")}
                         </p>
                         {table.tags.some((id) => tagNameById[id]) && (
                           <p className="text-xs text-[var(--color-on-surface-variant)] mt-1 break-words">
@@ -285,7 +276,7 @@ function TableEditor() {
             )}
           </div>
 
-          <aside className="xl:sticky xl:top-4 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-1 gap-4 items-start">
+          <aside className="xl:sticky xl:top-4 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-1 gap-10 items-start">
             <AreaManagement />
             <TagManagement />
           </aside>

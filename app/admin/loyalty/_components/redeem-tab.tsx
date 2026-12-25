@@ -215,7 +215,7 @@ export function RedeemTab({
 
       {suggestions && suggestions.cards.length > 0 && (
         <ul
-          className="bg-[var(--color-surface-container-lowest)] rounded-xl overflow-hidden"
+          className="-mx-4 divide-y divide-[var(--color-surface-container)]"
           data-testid="loyalty-suggestions"
         >
           {suggestions.cards.map((c) => {
