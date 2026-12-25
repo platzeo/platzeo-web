@@ -81,9 +81,11 @@ test("axe finds nothing on the way from the booking to the changed visit, whatev
   try {
     await stripeInBrowser(context, stripe);
     const paying = await payingRestaurant(stripe, "card", { primaryColor: "#ffd400" });
-    const booked = await request(`/api/booking/${paying.restaurant.slug}/reserve`, {
-      json: { date: addDaysStr(todayStr(), 3), time: "18:00", partySize: 2, firstName: "Greta", lastName: "Zahlt", email: uniqueEmail("axe-pay"), acceptGuarantee: true },
-    });
+    // The first answer names the terms, the second one accepts them.
+    const booking = { date: addDaysStr(todayStr(), 3), time: "18:00", partySize: 2, firstName: "Greta", lastName: "Zahlt", email: uniqueEmail("axe-pay") };
+    const reserve = (more = {}) => request(`/api/booking/${paying.restaurant.slug}/reserve`, { json: { ...booking, ...more } });
+    const { guarantee } = (await reserve()).json<{ guarantee: { id: string } }>();
+    const booked = await reserve({ guarantee: guarantee.id });
     const url = booked.json<{ payment?: { url?: string } }>().payment?.url;
     if (url) {
       await page.goto(toTestUrl(url));
