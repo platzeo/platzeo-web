@@ -53,7 +53,7 @@ export function ReservationPayment({
   const begun = !!collect && Date.parse(collect.from) <= now;
   /** A part was collected: more is possible, and rarely wanted. */
   const further = payment.paid > payment.refunded;
-  const holds = payment.state === "card" || payment.state === "deposit";
+  const holds = payment.state === "card" || payment.state === "deposit" || payment.state === "ticket";
 
   function ask(what: "collect" | "refund", cents: number) {
     action.clearError();
@@ -103,7 +103,7 @@ export function ReservationPayment({
         .map((r) => (
           <p key={r.at} className={small}>{`${euro(r.amount)} ${REFUND_WORDS[r.state]} am ${at(r.at)}${r.note ? `: ${r.note}` : ""}`}</p>
         ))}
-      {payment.state !== "missing" && payment.state !== "paying" && (
+      {payment.state !== "missing" && payment.state !== "paying" && payment.state !== "invited" && (
         <p className={small}>
           Akzeptiert am {at(payment.accepted.at)}: „{payment.accepted.text}“
         </p>

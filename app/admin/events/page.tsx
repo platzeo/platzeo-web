@@ -12,7 +12,10 @@ import {
   Loader2,
   Lock,
   CalendarClock,
+  CalendarX2,
+  ScanLine,
 } from "lucide-react";
+import Link from "next/link";
 import { AdminHeader } from "@/components/admin/header";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
@@ -121,6 +124,7 @@ export default function EventsPage() {
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [publishing, setPublishing] = useState<string | null>(null);
+  const [callingOff, setCallingOff] = useState<EventRow | null>(null);
 
   const load = useCallback(async () => {
     const initial = !loadedRef.current;
@@ -168,6 +172,25 @@ export default function EventsPage() {
       showNotice({ tone: "error", text: adminErrorMessage(err) });
     } finally {
       setPublishing(null);
+    }
+  }
+
+  async function confirmCallOff() {
+    if (!callingOff) return;
+    setDeleteBusy(true);
+    setDeleteError(null);
+    try {
+      const done = await api.admin.cancelEvent(callingOff.id);
+      const event = callingOff;
+      setCallingOff(null);
+      showNotice({ text: `„${event.title}“ ist abgesagt. ${done.guestsNotified} von ${signupsWord(done.signups)} per E-Mail benachrichtigt.` });
+      await load();
+      // The list shows how far the money is.
+      if (done.refunds.total > 0) setSignupsFor(event);
+    } catch (err) {
+      setDeleteError(adminErrorMessage(err));
+    } finally {
+      setDeleteBusy(false);
     }
   }
 
@@ -243,7 +266,9 @@ export default function EventsPage() {
           </p>
           <div className="mt-3 mb-3 space-y-1 text-sm text-[var(--color-on-surface-variant)]">
             <p data-testid="event-state">
-              {over ? (
+              {ev.cancelledAt ? (
+                <span className="text-[var(--color-error)]">Abgesagt</span>
+              ) : over ? (
                 "Vorbei"
               ) : ev.published ? (
                 <span className="text-[var(--color-on-surface)]">Veröffentlicht</span>
@@ -280,7 +305,7 @@ export default function EventsPage() {
             </p>
           )}
           <div className="flex flex-wrap items-center gap-1 mt-auto">
-            {ev.signupEnabled && canReadSignups && (
+            {(ev.signupEnabled || ev.cancelledAt) && canReadSignups && (
               <Button
                 size="sm"
                 variant="secondary"
@@ -291,7 +316,7 @@ export default function EventsPage() {
                 Anmeldungen
               </Button>
             )}
-            {canManage && (
+            {canManage && !ev.cancelledAt && (
               <>
                 <Button
                   size="sm"
@@ -314,6 +339,25 @@ export default function EventsPage() {
                 >
                   <Pencil className="w-4 h-4" />
                 </Button>
+                {!over && (ev.signupCount ?? 0) > 0 && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className={ICON_BUTTON}
+                    onClick={() => {
+                      setDeleteError(null);
+                      setCallingOff(ev);
+                    }}
+                    aria-label={`Absagen: ${ev.title}`}
+                    title="Absagen"
+                  >
+                    <CalendarX2 className="w-4 h-4" />
+                  </Button>
+                )}
+              </>
+            )}
+            {canManage && (
+              <>
                 <Button
                   size="sm"
                   variant="ghost"
@@ -337,7 +381,18 @@ export default function EventsPage() {
       <AdminHeader
         title="Veranstaltungen"
         action={
-          canManage ? (
+          <div className="flex items-center gap-2">
+          {canManageSignups && events.some((ev) => ev.paymentMode === "online" && !ev.cancelledAt) && (
+            <Link
+              href="/admin/events/checkin"
+              className="inline-flex h-8 pointer-coarse:h-11 pointer-coarse:min-w-11 items-center justify-center gap-2 rounded-md px-3 text-sm font-medium bg-[var(--color-surface-container-high)] text-[var(--color-on-surface)]"
+              aria-label="Einlass"
+            >
+              <ScanLine className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Einlass</span>
+            </Link>
+          )}
+          {canManage && (
             <Button
               size="sm"
               variant="primary"
@@ -348,7 +403,8 @@ export default function EventsPage() {
               <Plus className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Veranstaltung</span>
             </Button>
-          ) : undefined
+          )}
+          </div>
         }
       />
       <main className="flex-1 px-4 sm:px-8 py-6 overflow-y-auto">
@@ -455,6 +511,37 @@ export default function EventsPage() {
           onChanged={load}
         />
       )}
+
+      <Modal
+        open={!!callingOff}
+        onClose={() => setCallingOff(null)}
+        title="Veranstaltung absagen?"
+        className="max-w-md"
+        footer={
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <Button type="button" variant="ghost" size="sm" className="pointer-coarse:h-11" disabled={deleteBusy} onClick={() => setCallingOff(null)}>
+              Zurück
+            </Button>
+            <Button type="button" variant="destructive" size="sm" className="pointer-coarse:h-11" disabled={deleteBusy} onClick={confirmCallOff}>
+              {deleteBusy && <Loader2 className="w-4 h-4 animate-spin" />}
+              Absagen
+            </Button>
+          </div>
+        }
+      >
+        {callingOff && (
+          <div className="space-y-3 text-sm text-[var(--color-on-surface)] [overflow-wrap:anywhere]">
+            <p>
+              <strong>{callingOff.title}</strong> am {formatDateTime(callingOff.startsAt)} findet dann nicht statt.{" "}
+              {signupsWord(callingOff.signupCount ?? 0)} mit {persons(callingOff.signupPersons ?? 0)} werden storniert, und die Gäste
+              bekommen eine E-Mail.
+            </p>
+            {callingOff.paymentMode === "online" && <p>Wer bezahlt hat, bekommt sein Geld zurück.</p>}
+            <p>Das lässt sich nicht rückgängig machen.</p>
+            {deleteError && <p role="alert" className="text-[var(--color-error)]">{deleteError}</p>}
+          </div>
+        )}
+      </Modal>
 
       <Modal
         open={!!deleting}

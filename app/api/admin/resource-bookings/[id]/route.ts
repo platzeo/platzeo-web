@@ -17,6 +17,9 @@ import {
   noUnitFree,
 } from "@/lib/resource-admin";
 import { inHouseBlock, loadHouseBlocks } from "@/lib/resource-event-blocks";
+import { wasInvited } from "@/lib/payments/store";
+import { activityInvitation, inviteToPay } from "@/lib/tickets/activity";
+import { holdsMoney, ticketCancelled, ticketSmaller } from "@/lib/tickets/cancel";
 import { dispatchActivityBooking } from "@/lib/webhooks";
 
 const NOT_FOUND = { error: "Buchung nicht gefunden" };
@@ -59,6 +62,8 @@ const patchSchema = z.object({
   partySize: z.number().int("Bitte eine ganze Zahl angeben.").min(1, "Mindestens 1 Person").max(500).optional(),
   /** false: change the status without a mail to the guest. */
   notifyGuest: z.boolean().optional(),
+  /** After the deadline: the restaurant keeps what the guest has paid. */
+  keepPayment: z.boolean().optional(),
   /** true: bring a booking back although no unit is free in its time. */
   force: z.boolean().optional(),
 });
@@ -78,6 +83,12 @@ const HOLDS_A_UNIT: ReadonlySet<Booking["status"]> = new Set(["pending", "confir
  *   told that its confirmation does not hold yet. Nothing is sent for other changes, for a
  *   guest without an address, or with `notifyGuest: false`. `guestNotified`
  *   in the answer says what happened.
+ * - A request for an activity that is paid online: the yes sends the guest a
+ *   link to pay and the booking stays open, `waitingFor: "payment"`, until
+ *   that is done or the time for it is over. Then only a cancellation is
+ *   possible. Cancelling a paid booking, or fewer persons where the price is
+ *   per person, gives the money back; after the deadline `keepPayment` keeps
+ *   it. More persons on a paid booking are refused.
  * - A booking that becomes open or confirmed (a request is accepted, a
  *   cancelled one is brought back) while an event takes the whole house in
  *   its time is accepted and reported in `warnings` (`EVENT_WHOLE_HOUSE`),
@@ -110,13 +121,19 @@ export async function PATCH(
     });
   }
 
-  const updates: Partial<typeof resourceBookings.$inferInsert> = { updatedAt: new Date() };
+  const now = new Date();
+  const updates: Partial<typeof resourceBookings.$inferInsert> = { updatedAt: now };
   if (data.notes !== undefined) updates.notes = data.notes;
   if (data.status !== undefined) updates.status = data.status;
   if (data.partySize !== undefined) updates.partySize = data.partySize;
 
   class Full extends Error {}
-  let result: { before: Booking; updated: Booking; takesUnitAgain: boolean; guestNotified: boolean } | null;
+  class Refused extends Error {
+    constructor(readonly code: "GUEST_IS_PAYING" | "PAID_PARTY_LARGER" | "TICKETS_NEED_ACCOUNT") {
+      super(code);
+    }
+  }
+  let result: { before: Booking; updated: Booking; takesUnitAgain: boolean; known: boolean; guestNotified: boolean } | null;
   try {
     result = await db.transaction(async (tx) => {
       // Who takes a unit waits for the others who do, then reads the booking
@@ -136,14 +153,32 @@ export async function PATCH(
       if (takesUnitAgain && resource && !data.force && (await noUnitFree(tx, resource, before, before.id))) {
         throw new Full();
       }
+      const paying = before.status === "pending" && before.waitingFor === "payment";
+      if (paying && data.status !== "cancelled" && (data.status !== undefined || data.partySize !== undefined)) throw new Refused("GUEST_IS_PAYING");
+      if (data.partySize !== undefined && data.partySize > before.partySize && (await holdsMoney(tx, "activity", before.id))) {
+        throw new Refused("PAID_PARTY_LARGER");
+      }
+      const subject = resource && { type: "activity" as const, row: before, resource };
+      const asks = subject && before.status === "pending" && data.status === "confirmed" && (await activityInvitation(tx, subject, data.partySize ?? before.partySize, guest, now));
+      if (asks === "no_account") throw new Refused("TICKETS_NEED_ACCOUNT");
+      if (data.status !== undefined) updates.waitingFor = null;
+      if (asks) Object.assign(updates, { status: "pending", waitingFor: "payment" });
       const [updated] = await tx
         .update(resourceBookings)
         .set(updates)
         .where(and(eq(resourceBookings.id, id), eq(resourceBookings.restaurantId, restaurantId)))
         .returning();
-      const mail = data.notifyGuest !== false && hasMailAddress(guest) ? mailFor(before, updated) : null;
+      if (asks) await inviteToPay(tx, asks, updated, ctx, now);
+      else if (subject && updated.status === "cancelled" && before.status !== "cancelled") {
+        await ticketCancelled(tx, subject, { by: ctx, keep: data.keepPayment, now });
+      } else if (subject && updated.partySize < before.partySize) {
+        await ticketSmaller(tx, subject, updated.partySize, { by: ctx, keep: data.keepPayment, now });
+      }
+      // Of a booking that was still being paid the guest has heard only after a yes.
+      const known = !paying || (await wasInvited(tx, "activity", before.id));
+      const mail = known && data.notifyGuest !== false && hasMailAddress(guest) ? mailFor(before, updated) : null;
       if (mail) await queueActivityMail(tx, mail, updated, { declined: before.status === "pending" });
-      return { before, updated, takesUnitAgain, guestNotified: mail !== null };
+      return { before, updated, takesUnitAgain, known, guestNotified: mail !== null };
     });
   } catch (err) {
     if (err instanceof Full) {
@@ -152,12 +187,13 @@ export async function PATCH(
           "In dieser Zeit ist die Aktivität inzwischen ausgebucht. Die Buchung würde sie überbuchen.",
       });
     }
+    if (err instanceof Refused) return apiError(err.code);
     console.error("updating a resource booking failed", err);
     return apiError("INTERNAL_ERROR");
   }
   if (!result) return apiError("NOT_FOUND", NOT_FOUND);
   const { before, updated, takesUnitAgain, guestNotified } = result;
-  dispatchActivityBooking(restaurantId, { resource, guest }, before, updated);
+  if (result.known) dispatchActivityBooking(restaurantId, { resource, guest }, before, updated);
 
   // Notes can hold personal data: that they changed is recorded, not what they say.
   const changes = [
@@ -226,6 +262,7 @@ export async function DELETE(
 
   let guestNotified = false;
   const deleted = await db.transaction(async (tx) => {
+    if (found.booking.endsAt > new Date() && (await holdsMoney(tx, "activity", id))) return "paid" as const;
     await keepWaitingActivityMails(tx, eq(resourceBookings.id, id));
     const [row] = await tx
       .delete(resourceBookings)
@@ -257,6 +294,7 @@ export async function DELETE(
     return row;
   });
   if (!deleted) return apiError("NOT_FOUND", NOT_FOUND);
+  if (deleted === "paid") return apiError("BOOKING_HAS_PAYMENT");
   if (isComing(deleted)) dispatchActivityBooking(restaurantId, found, deleted, { ...deleted, status: "cancelled" });
 
   return Response.json({ success: true, guestNotified });

@@ -84,6 +84,8 @@ export interface ResourceBookingCancelledMail {
    * never had a booking, so the mail does not speak of a cancellation.
    */
   declined?: boolean;
+  /** What becomes of the money of a guest who has paid. */
+  note?: string | null;
 }
 
 function detail(label: string, value: string): string {
@@ -110,6 +112,7 @@ export function resourceBookingCancelledByRestaurantHtml(data: ResourceBookingCa
       ${detail(c.dateTime, `${h(date)}, ${c.time(range)}`)}
       ${detail(c.persons, h(data.partySize))}
     </div>
+    ${data.note ? paragraph(h(data.note)) : ""}
     ${contact}
   `,
     "activity",

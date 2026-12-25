@@ -19,6 +19,7 @@ import {
   openingHoursProblems,
 } from "@/lib/resource-slots";
 import { cn } from "@/lib/utils";
+import { PaymentModeSelect } from "@/components/admin/payment-mode";
 import { PictureField } from "@/components/admin/picture-field";
 import {
   CHECK_ROW,
@@ -49,6 +50,8 @@ const EMPTY: FormState = {
   priceCents: 0,
   taxRate: 19,
   cancellationHours: 24,
+  paymentMode: "on_site",
+  payWithinHours: 24,
   confirmationMode: "instant",
   isOnlineBookable: true,
   isActive: true,
@@ -74,6 +77,8 @@ function formOf(r: ResourceRow): FormState {
     priceCents: r.priceCents,
     taxRate: r.taxRate,
     cancellationHours: r.cancellationHours,
+    paymentMode: r.paymentMode,
+    payWithinHours: r.payWithinHours,
     confirmationMode: r.confirmationMode,
     isOnlineBookable: r.isOnlineBookable,
     isActive: r.isActive,
@@ -198,6 +203,7 @@ export function ResourceForm({
       onProblem={numbers.report(key)}
     />
   );
+  const online = form.paymentMode === "online" && form.priceMode !== "free";
   // A refused number is typed input too: closing asks before it is lost.
   const dirty = changed || numbers.invalid;
   const setRow = (idx: number, patch: Partial<HoursRow>) => {
@@ -380,8 +386,16 @@ export function ResourceForm({
               />
             )}
             {numberField("taxRate", "MwSt. (%)", 0, 50)}
+            {form.priceMode !== "free" && (
+              <PaymentModeSelect value={form.paymentMode} error={fieldErrors.paymentMode || undefined} onChange={(mode) => set("paymentMode", mode)} />
+            )}
+            {online && form.confirmationMode === "request" && numberField("payWithinHours", "Zeit zum Bezahlen nach Zusage (Std.)", 1, 336)}
           </div>
-          <p className={HINT}>Der Preis wird dem Gast angezeigt. Bezahlt wird vor Ort.</p>
+          <p className={HINT}>
+            {online
+              ? `Bis ${form.cancellationHours} Stunden vorher können Gäste stornieren und bekommen ihr Geld zurück.`
+              : "Der Preis wird dem Gast angezeigt. Bezahlt wird vor Ort."}
+          </p>
         </section>
 
         <section className={SECTION}>

@@ -1,5 +1,7 @@
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
+import { smallestPrice } from "@/lib/tickets/activity";
+import { refuseOnline } from "@/lib/tickets/settings";
 import { resources, resourceBookings, resourceCategories } from "@/lib/db/schema";
 import { and, eq, gt, inArray } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
@@ -114,6 +116,13 @@ export async function POST(request: NextRequest) {
     return validationError({ categoryId: "Diese Kategorie gibt es nicht mehr." });
   }
 
+  const refused = await refuseOnline(restaurantId, {
+    paymentMode: data.paymentMode,
+    cents: smallestPrice({ priceMode: data.priceMode ?? "free", priceCents: data.priceCents ?? 0, minDurationMinutes: data.minDurationMinutes ?? 60 }),
+    priceField: "priceCents",
+  });
+  if (refused) return refused;
+
   let created: typeof resources.$inferSelect;
   try {
     created = await db.transaction(async (tx) => {
@@ -137,6 +146,8 @@ export async function POST(request: NextRequest) {
           priceCents: data.priceCents ?? 0,
           taxRate: data.taxRate ?? 19,
           cancellationHours: data.cancellationHours ?? 24,
+          paymentMode: data.paymentMode ?? "on_site",
+          payWithinHours: data.payWithinHours ?? 24,
           confirmationMode: data.confirmationMode ?? "instant",
           isOnlineBookable: data.isOnlineBookable ?? true,
           isActive: data.isActive ?? true,

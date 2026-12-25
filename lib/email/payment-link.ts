@@ -1,19 +1,21 @@
 /**
  * The mails to a guest that are about money:
- *  - hold: the link to a booking whose table is held while the card or
- *    deposit is missing, asked for again from another browser;
+ *  - hold: the link to a booking whose place is held while the payment is
+ *    missing, asked for again from another browser;
+ *  - invited: the restaurant said yes to a request that has to be paid;
+ *  - unpaid: that was not paid in time;
  *  - fee: the link to a fee for a missed visit that the bank did not approve;
  *  - charged: a fee was collected;
  *  - refund: money goes back.
  */
 import { escapeHtml as h } from "@/lib/security";
-import { feeTexts, formatMoment } from "@/lib/payments/guarantee";
+import { feeTexts, formatCents, formatMoment, type PaymentKind } from "@/lib/payments/guarantee";
 import { collectedTexts, refundText } from "@/lib/payments/guest-texts";
 import { withRestaurantBrand } from "./brand";
 import type { MailMessage } from "./transport";
 import { headline, layout, linkFallback, paragraph, primaryButton, restaurantContactLine, type EmailLang } from "./templates";
 
-type Common = {
+export type PaymentMailCommon = {
   restaurantId: string;
   to: string;
   guestName: string;
@@ -22,11 +24,16 @@ type Common = {
   restaurantEmail?: string | null;
   lang: EmailLang;
   visit: Date;
+  /** The event or the activity; a reservation has none. */
+  title?: string | null;
 };
 
-export type PaymentLinkMail = Common &
+type Terms = { kind: PaymentKind; amount: number; text: string; button: string };
+
+export type PaymentLinkMail = PaymentMailCommon &
   (
-    | { kind: "hold"; url: string; heldUntil: Date; terms: { text: string } }
+    | { kind: "hold" | "invited"; url: string; until: Date; terms: Terms }
+    | { kind: "unpaid" }
     | { kind: "fee"; url: string; cents: number; cancelled: boolean; until: Date }
     | {
         kind: "charged";
@@ -73,15 +80,68 @@ function copyOf(data: PaymentLinkMail) {
       contact: en ? "If you see it differently, please contact" : "Wenn Sie das anders sehen, wenden Sie sich bitte an",
     };
   }
-  const [visit, held] = [formatMoment(data.visit, lang), formatMoment(data.heldUntil, lang)];
+  const visit = formatMoment(data.visit, lang);
+  const contact = en ? "For questions, please contact" : "Bei Fragen erreichen Sie";
+  const { title } = data;
+  if (data.kind === "unpaid") {
+    return {
+      subject: en ? `No longer reserved for you – ${title ?? name}` : `Nicht mehr für Sie reserviert – ${title ?? name}`,
+      title: title ? (en ? "Your booking has lapsed" : "Ihre Buchung ist verfallen") : en ? "Your reservation has lapsed" : "Ihre Reservierung ist verfallen",
+      paragraphs: title
+        ? [
+            en
+              ? `No payment for ${title} on ${visit} arrived in time, so the slot is free again. If you still want to come, please send a new request.`
+              : `Für ${title} am ${visit} ist nicht rechtzeitig bezahlt worden, deshalb ist die Zeit wieder frei. Wenn Sie noch kommen möchten, fragen Sie bitte neu an.`,
+          ]
+        : [
+            en
+              ? `The card or deposit for your table on ${visit} was not left in time, so it is free again. If you still want to come, please send a new request.`
+              : `Für Ihren Tisch am ${visit} fehlte bis zuletzt die Karte oder die Anzahlung, deshalb ist er wieder frei. Wenn Sie noch kommen möchten, fragen Sie bitte neu an.`,
+          ],
+      button: "",
+      contact,
+    };
+  }
+  const { terms } = data;
+  const until = formatMoment(data.until, lang);
+  if (data.kind === "invited") {
+    const amount = formatCents(terms.amount, lang);
+    const what = title
+      ? en
+        ? `${name} has accepted your request for ${title} on ${visit}. Please pay ${amount} by ${until}, after that the slot is free again.`
+        : `${name} hat Ihre Anfrage für ${title} am ${visit} angenommen. Bitte bezahlen Sie ${amount} bis ${until}, danach wird die Zeit wieder frei.`
+      : en
+        ? `${name} has accepted your request for ${visit}. ${terms.kind === "card" ? "To hold the table we still need a card" : `To hold the table we still need a deposit of ${amount}`} by ${until}, after that it is free again.`
+        : `${name} hat Ihre Anfrage für ${visit} angenommen. Damit der Tisch Ihnen gehört, fehlt noch ${terms.kind === "card" ? "eine Karte" : `eine Anzahlung von ${amount}`}, bis ${until}. Danach wird er wieder frei.`;
+    return {
+      subject: en ? `Accepted, one step left – ${title ?? name}` : `Zugesagt, ein Schritt fehlt noch – ${title ?? name}`,
+      title: en ? "The restaurant said yes" : "Das Restaurant hat zugesagt",
+      paragraphs: [what, terms.text],
+      button: terms.button,
+      contact,
+    };
+  }
+  if (title) {
+    return {
+      subject: en ? `Complete your sign-up – ${title}` : `Anmeldung abschließen – ${title}`,
+      title: en ? "Your sign-up is not complete yet" : "Ihre Anmeldung ist noch nicht abgeschlossen",
+      paragraphs: [
+        en
+          ? `We are holding your places for ${title} on ${visit} until ${until}. ${terms.text}`
+          : `Ihre Plätze für ${title} am ${visit} sind bis ${until} für Sie gehalten. ${terms.text}`,
+      ],
+      button: terms.button,
+      contact,
+    };
+  }
   return {
     subject: en ? `Complete your reservation – ${name}` : `Reservierung abschließen – ${name}`,
     title: en ? "Your reservation is not complete yet" : "Ihre Reservierung ist noch nicht abgeschlossen",
     paragraphs: en
-      ? [`We are holding your table at ${name} for ${visit} until ${held}. ${data.terms.text}`]
-      : [`Ihr Tisch bei ${name} für ${visit} ist bis ${held} für Sie gehalten. ${data.terms.text}`],
+      ? [`We are holding your table at ${name} for ${visit} until ${until}. ${terms.text}`]
+      : [`Ihr Tisch bei ${name} für ${visit} ist bis ${until} für Sie gehalten. ${terms.text}`],
     button: en ? "Complete reservation" : "Reservierung abschließen",
-    contact: en ? "For questions, please contact" : "Bei Fragen erreichen Sie",
+    contact,
   };
 }
 
@@ -92,11 +152,11 @@ export async function paymentLinkMail(data: PaymentLinkMail): Promise<MailMessag
     ${headline(c.title)}
     ${paragraph(data.lang === "en" ? `Dear ${h(data.guestName)},` : `Guten Tag ${h(data.guestName)},`)}
     ${c.paragraphs.map((p) => paragraph(h(p))).join("\n")}
-    ${data.kind === "refund" || data.kind === "charged" ? "" : `${primaryButton(data.url, c.button)}
+    ${data.kind === "refund" || data.kind === "charged" || data.kind === "unpaid" ? "" : `${primaryButton(data.url, c.button)}
     ${linkFallback(data.url, data.lang)}`}
     ${restaurantContactLine(data, c.contact)}
   `,
-    "reservation",
+    data.title ? "event" : "reservation",
     data.lang,
   );
   return {

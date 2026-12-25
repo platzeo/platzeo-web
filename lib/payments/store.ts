@@ -1,11 +1,11 @@
 /**
  * Reading and locking payments. A payment is only changed while the
- * reservation it belongs to and then its own row are locked, in this order,
+ * reservation, sign-up or booking it is for and then its own row are locked, in this order,
  * and nothing here ever calls Stripe. Attempts and refunds are changed after
  * their payment is locked, or two of us wait for each other: the triggers
  * that count them lock it.
  */
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { db, type Database } from "@/lib/db";
 import {
   guestPayments,
@@ -13,12 +13,13 @@ import {
   paymentDisputes,
   paymentRefunds,
   paymentTerms,
-  reservations,
+  type reservations,
 } from "@/lib/db/schema";
 import { EVENTS_CHANNEL, type NotifyPayload } from "@/lib/events/channel";
 import type { Tx } from "@/lib/events";
 import { listenForQueues } from "@/lib/events/wake";
-import type { AcceptedTerms } from "./guarantee";
+import type { AcceptedTerms, PaymentSubject } from "./guarantee";
+import { lockSubject, type Subject } from "./subjects";
 
 export type Conn = Database | Tx;
 export type Payment = typeof guestPayments.$inferSelect;
@@ -34,23 +35,36 @@ export const OPEN_REFUNDS = ["requested", "pending"] as const;
 export const OPEN_DISPUTES = ["needs_response", "under_review", "warning_needs_response", "warning_under_review"];
 /** Those that hold a refund back. An inquiry (`warning_`) does not: a refund is a way to settle it. */
 export const DECIDING_DISPUTES = ["needs_response", "under_review"];
-/** Payments that still mean something for their reservation. */
+/** Payments that still mean something for what they are for. */
 export const LIVE_PAYMENTS = ["open", "secured", "paid"] as const;
 
-/** The payment with its reservation, both locked until the end of the transaction. */
+/**
+ * The payment with what it is for, both locked until the end of the
+ * transaction. `reservation`: for what only a reservation has, a fee.
+ */
 export async function lockPayment(
   tx: Tx,
   paymentId: string,
-): Promise<{ payment: Payment; reservation: Reservation | null } | null> {
+): Promise<{ payment: Payment; subject: Subject | null; reservation: Reservation | null } | null> {
   const [seen] = await tx
-    .select({ subjectId: guestPayments.subjectId })
+    .select({ type: guestPayments.subjectType, id: guestPayments.subjectId })
     .from(guestPayments)
     .where(eq(guestPayments.id, paymentId))
     .limit(1);
   if (!seen) return null;
-  const [reservation] = await tx.select().from(reservations).where(eq(reservations.id, seen.subjectId)).for("update");
+  const subject = await lockSubject(tx, seen.type, seen.id);
   const [payment] = await tx.select().from(guestPayments).where(eq(guestPayments.id, paymentId)).for("update");
-  return payment ? { payment, reservation: reservation ?? null } : null;
+  return payment ? { payment, subject, reservation: subject?.type === "reservation" ? subject.row : null } : null;
+}
+
+/** The live payment of a subject the caller has locked already, locked after it. */
+export async function lockLivePayment(tx: Tx, type: PaymentSubject, id: string): Promise<Payment | null> {
+  const [payment] = await tx
+    .select()
+    .from(guestPayments)
+    .where(and(eq(guestPayments.subjectType, type), eq(guestPayments.subjectId, id), inArray(guestPayments.status, [...LIVE_PAYMENTS])))
+    .for("update");
+  return payment ?? null;
 }
 
 export async function setPayment(tx: Tx, id: string, set: Partial<typeof guestPayments.$inferInsert>): Promise<void> {
@@ -80,14 +94,26 @@ export async function termsOf(conn: Conn, paymentId: string): Promise<{ terms: A
   return row ?? null;
 }
 
-/** The payment that counts for a reservation: the live one, else the last. */
-export async function paymentOfReservation(reservationId: string, conn: Conn = db): Promise<Payment | null> {
+/** The payment that counts for a subject: the live one, else the last. */
+export async function paymentOf(type: PaymentSubject, id: string, conn: Conn = db): Promise<Payment | null> {
   const rows = await conn
     .select()
     .from(guestPayments)
-    .where(and(eq(guestPayments.subjectType, "reservation"), eq(guestPayments.subjectId, reservationId)))
+    .where(and(eq(guestPayments.subjectType, type), eq(guestPayments.subjectId, id)))
     .orderBy(desc(guestPayments.createdAt));
   return rows.find((p) => (LIVE_PAYMENTS as readonly string[]).includes(p.status)) ?? rows[0] ?? null;
+}
+
+export const paymentOfReservation = (reservationId: string, conn: Conn = db) => paymentOf("reservation", reservationId, conn);
+
+/** The restaurant had said yes to it: both sides know of it, although it is not paid. */
+export async function wasInvited(conn: Conn, type: PaymentSubject, id: string): Promise<boolean> {
+  const [row] = await conn
+    .select({ id: guestPayments.id })
+    .from(guestPayments)
+    .where(and(eq(guestPayments.subjectType, type), eq(guestPayments.subjectId, id), isNotNull(guestPayments.invitedAt)))
+    .limit(1);
+  return !!row;
 }
 
 export const newKey = () => crypto.randomUUID();
@@ -158,7 +184,7 @@ export async function requestRefund(
   payment: Payment,
   request: {
     amount: number;
-    reason: "staff" | "cancelled" | "declined" | "late" | "corrected";
+    reason: "staff" | "cancelled" | "declined" | "late" | "corrected" | "fewer";
     attemptId?: string;
     note?: string | null;
     createdBy?: string | null;

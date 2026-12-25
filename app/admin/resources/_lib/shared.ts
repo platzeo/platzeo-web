@@ -10,6 +10,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { DEFAULT_TIMEZONE } from "@/lib/dates";
+import type { PaymentMode } from "@/lib/payments/guarantee";
+import type { PaymentBrief } from "@/lib/payments/words";
 import type { ResourcePriceMode } from "@/lib/resource-pricing";
 
 export interface Category {
@@ -40,6 +42,8 @@ export interface ResourceRow {
   priceCents: number;
   taxRate: number;
   cancellationHours: number;
+  paymentMode: PaymentMode;
+  payWithinHours: number;
   confirmationMode: "instant" | "request";
   isOnlineBookable: boolean;
   isActive: boolean;
@@ -69,6 +73,9 @@ export interface BookingRow {
   endsAt: string;
   partySize: number;
   status: BookingStatus;
+  /** "payment": the guest is paying, or got the link after a yes. */
+  waitingFor: "payment" | null;
+  payment?: PaymentBrief | null;
   priceCents: number;
   notes: string | null;
   resource: { id: string; name: string; maxPartySize: number; isActive: boolean } | null;

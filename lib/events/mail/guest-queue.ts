@@ -339,11 +339,11 @@ type Booking = Pick<typeof resourceBookings.$inferSelect, "id" | "restaurantId" 
 
 export function queueSignupMail(
   conn: DbOrTx,
-  kind: Extract<GuestMailKind, `signup.${string}`>,
+  kind: Extract<GuestMailKind, `signup.${string}`> | "event.cancelled",
   restaurantId: string,
   event: { startsAt: Date },
   signup: Signup,
-  options: { lang?: string | null; repeated?: boolean; now?: Date } = {},
+  options: { lang?: string | null; repeated?: boolean; moment?: string; refundId?: string; now?: Date } = {},
 ): Promise<number | null> {
   const now = options.now ?? new Date();
   return queueGuestMail(conn, {
@@ -351,10 +351,11 @@ export function queueSignupMail(
     restaurantId,
     entityId: signup.id,
     visit: event.startsAt,
-    moment: options.repeated ? now : signup.updatedAt,
+    moment: options.moment ?? (options.repeated ? now : signup.updatedAt),
     payload: {
       ...(options.lang ? { lang: options.lang } : {}),
       ...(options.repeated ? { again: true } : {}),
+      ...(options.refundId ? { refundId: options.refundId } : {}),
     },
     now,
   });
@@ -369,6 +370,8 @@ export function queueActivityMail(
     declined?: boolean;
     /** The booking is deleted in the same step: what the mail needs to know. */
     snapshot?: ActivitySnapshot;
+    moment?: string;
+    refundId?: string;
     now?: Date;
   } = {},
 ): Promise<number | null> {
@@ -377,8 +380,9 @@ export function queueActivityMail(
     restaurantId: booking.restaurantId,
     entityId: booking.id,
     visit: booking.startsAt,
-    moment: booking.updatedAt,
+    moment: options.moment ?? booking.updatedAt,
     payload: {
+      ...(options.refundId ? { refundId: options.refundId } : {}),
       ...(options.declined ? { declined: true } : {}),
       ...(options.snapshot ? { snapshot: options.snapshot } : {}),
     },

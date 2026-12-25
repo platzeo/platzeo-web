@@ -6,11 +6,24 @@ import { EVENT_SLUG_TAKEN_MESSAGE, suggestEventSlug } from "@/lib/event-rules";
 import { zonedParts } from "@/lib/dates";
 import { isPlaceholderEmail } from "@/lib/guest-placeholder";
 import type { Tx } from "@/lib/events";
+import type { Arrival } from "@/lib/tickets/arrival";
 
 type Queryable = Database | Tx;
 
 export const eventNotFound = () => apiError("NOT_FOUND", { error: "Veranstaltung nicht gefunden" });
 export const signupNotFound = () => apiError("NOT_FOUND", { error: "Anmeldung nicht gefunden" });
+
+const ARRIVAL_CODES = { unknown: "TICKET_UNKNOWN", cancelled: "TICKET_CANCELLED", unpaid: "TICKET_UNPAID", other_day: "TICKET_OTHER_DAY" } as const;
+
+/** Why a party cannot be ticked off, with who it is where that is known. */
+export function arrivalRefused(refused: Extract<Arrival, { ok: false }>): Response {
+  return apiError(ARRIVAL_CODES[refused.reason], refused.reason === "unknown" ? {} : arrivalFacts(refused));
+}
+
+export const arrivalFacts = ({ signup, event }: { signup: typeof eventSignups.$inferSelect; event: typeof events.$inferSelect }) => ({
+  signup: { id: signup.id, firstName: signup.firstName, lastName: signup.lastName, partySize: signup.partySize, status: signup.status, notes: signup.notes, arrivedAt: signup.arrivedAt },
+  event: { id: event.id, title: event.title, startsAt: event.startsAt },
+});
 
 /**
  * The event with this id in the caller's restaurant. An id that cannot be

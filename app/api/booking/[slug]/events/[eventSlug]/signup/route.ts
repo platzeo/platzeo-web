@@ -14,6 +14,11 @@ import { loadBookingGate } from "@/lib/billing/gate";
 import { recordEvent, initial, shortGuestName } from "@/lib/events";
 import { signupClosesAtOf } from "@/lib/event-signup-deadline";
 import { dispatchSignup } from "@/lib/webhooks";
+import { accountForPayment } from "@/lib/payments/account";
+import { accountStillThere, guestPayment, openPayment, paymentFromSameBrowser } from "@/lib/payments/booking";
+import { paymentsConfigured } from "@/lib/payments/config";
+import { bookingLink, type PaymentLink } from "@/lib/payments/token";
+import { ticketTerms } from "@/lib/tickets/terms";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -141,7 +146,13 @@ export async function POST(
     );
   }
 
+  // Paid with the sign-up: only while the restaurant's account takes money.
+  const online = event.paymentMode === "online" && !!event.signupPriceCents;
+  const { account, usable } = online && paymentsConfigured() ? await accountForPayment(restaurant.orgId) : { account: null, usable: false };
+  if (online && !usable) return bookingErrorResponse("TICKETS_UNAVAILABLE", 409, lang, undefined, CORS);
+
   const startedAt = Date.now();
+  let paymentLink: PaymentLink | null = null;
   let signup: typeof eventSignups.$inferSelect;
   let repeated = false;
   // What a first sign-up of this size would be told now. A repeated one gets
@@ -154,6 +165,11 @@ export async function POST(
       await tx.execute(
         bookingLock(restaurant.id, event.id, dateStrInTz(event.startsAt)),
       );
+      // As it is now: it may have been called off or changed meanwhile.
+      const [current] = await tx.select().from(events).where(eq(events.id, event.id));
+      if (!current?.published || current.cancelledAt || current.paymentMode !== event.paymentMode) {
+        throw BookingConflictError.code("EVENT_SIGNUP_CLOSED", lang);
+      }
 
       // One sign-up per address and event. A second one changes nothing and
       // is answered like a first one would be at this moment, in status,
@@ -171,7 +187,7 @@ export async function POST(
         )
         .limit(1);
 
-      if (event.signupCapacity != null) {
+      if (current.signupCapacity != null) {
         const [{ count }] = await tx
           .select({
             count: sql<number>`COALESCE(SUM(${eventSignups.partySize}), 0)::int`,
@@ -183,7 +199,7 @@ export async function POST(
               sql`${eventSignups.status} != 'cancelled'`,
             ),
           );
-        const seats = event.signupCapacity - count;
+        const seats = current.signupCapacity - count;
         if (seats <= 0) {
           conflict = BookingConflictError.code("EVENT_SOLD_OUT", lang);
         } else if (partySize > seats) {
@@ -207,10 +223,29 @@ export async function POST(
           phone: data.phone ?? "",
           partySize,
           notes: data.notes ?? null,
-          status: "confirmed",
+          ...(online ? { status: "pending", waitingFor: "payment" } : { status: "confirmed" }),
           lang: formLang,
         })
         .returning();
+      if (online) {
+        // Disconnected in this very moment.
+        if (!account || !(await accountStillThere(tx, account))) throw BookingConflictError.code("TICKETS_UNAVAILABLE", lang);
+        const centsPerPerson = current.signupPriceCents!;
+        const terms = ticketTerms(
+          { title: current.title, start: current.startsAt, refundHours: current.refundHours, partySize, cents: centsPerPerson * partySize, centsPerPerson, lang },
+          now,
+        );
+        paymentLink = await openPayment(tx, {
+          restaurantId: restaurant.id,
+          subject: { type: "signup", id: row.id },
+          guestId: null,
+          terms,
+          account,
+          usable: true,
+          browserKey: data.browserKey,
+          now,
+        });
+      }
       await recordEvent(
         { guest: { firstName: row.firstName, lastName: row.lastName } },
         {
@@ -223,10 +258,12 @@ export async function POST(
             label: `${shortGuestName(row)}, ${event.title}`,
           },
           changes: initial(row, ["partySize", "status"]),
+          // The restaurant hears of it when it is paid (lib/tickets/settle.ts).
+          ...(online ? { summary: `Anmeldung angelegt, wartet auf die Zahlung: ${shortGuestName(row)}, ${event.title}`, mail: null } : {}),
         },
         tx,
       );
-      await queueSignupMail(tx, "signup.confirmed", restaurant.id, event, row);
+      if (!online) await queueSignupMail(tx, "signup.confirmed", restaurant.id, event, row);
       return row;
     });
   } catch (err) {
@@ -237,6 +274,26 @@ export async function POST(
     throw err;
   }
 
+  const answer = {
+    success: true,
+    signup: { id: signup.id, firstName: data.firstName, lastName: data.lastName, partySize },
+  };
+  const link = paymentLink as PaymentLink | null;
+  if (link) {
+    const payment = await guestPayment(link, slug);
+    await notBefore(startedAt);
+    return Response.json({ ...answer, signup: { ...answer.signup, status: "pending" }, payment }, { headers: CORS });
+  }
+  if (online) {
+    // The browser that made it goes on with its payment, everybody else is
+    // told to look into the mailbox, whatever stands there.
+    const own = await paymentFromSameBrowser(signup.id, data.browserKey, "signup");
+    const payment = own && (await guestPayment(bookingLink(own), slug));
+    if (payment) {
+      await notBefore(startedAt);
+      return Response.json({ ...answer, signup: { ...answer.signup, status: payment.reservation.status }, payment }, { headers: CORS });
+    }
+  }
   if (!repeated) dispatchSignup(restaurant.id, event, null, signup, "guest");
 
   // A repeated sign-up: the mail tells the address that the first one stands
@@ -248,7 +305,8 @@ export async function POST(
     void (async () => {
       if (!(await rateLimitDb(`event-signup:again:${signup.id}`, 1, 3_600_000)).ok) return;
       // In the language of this request, else in the one the sign-up was made in.
-      await queueSignupMail(db, "signup.confirmed", restaurant.id, event, signup, { lang: formLang, repeated: true });
+      const kind = signup.waitingFor === "payment" ? "signup.pay" : "signup.confirmed";
+      await queueSignupMail(db, kind, restaurant.id, event, signup, { lang: formLang, repeated: true });
     })().catch((err) => {
       console.error("repeated event sign-up mail failed", err);
     });
@@ -260,22 +318,17 @@ export async function POST(
   const full = conflict as BookingConflictError | null;
   if (full) return bookingErrorResponse(full.code, full.status, lang, full.params, CORS);
 
+  if (online) return Response.json({ ...answer, signup: { ...answer.signup, status: "pending" }, repeated: true }, { headers: CORS });
   return Response.json(
     {
-      success: true,
+      ...answer,
       // What the caller sent, and the id of the sign-up that stands for the
       // address: a random uuid in both cases, which opens nothing without a
       // staff login (the manage link is signed and only in the mail). A
       // repeat used to answer `id: null` and told so who was on the list
       // (S2CD-1). Party size and names stored for the address stay in the
       // mail, which only the address reads.
-      signup: {
-        id: signup.id,
-        firstName: data.firstName,
-        lastName: data.lastName,
-        partySize,
-        status: "confirmed",
-      },
+      signup: { ...answer.signup, status: "confirmed" },
     },
     { headers: CORS },
   );

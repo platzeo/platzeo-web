@@ -28,8 +28,8 @@ import { zonedDateTime } from "@/lib/dates";
 import type { EventBy, Tx } from "@/lib/events";
 import { chargeableUntil } from "./guarantee";
 import {
-  LIVE_PAYMENTS,
   OPEN_ATTEMPTS,
+  lockLivePayment,
   mostToReturn,
   requestRefund,
   setPayment,
@@ -54,17 +54,7 @@ export async function paymentFollows(
   const feeEnds = allowsFee(before.status) && !allowsFee(after.status);
   if (!cancelled && !moved && !feeEnds && after.partySize >= before.partySize) return;
 
-  const [payment] = await tx
-    .select()
-    .from(guestPayments)
-    .where(
-      and(
-        eq(guestPayments.subjectType, "reservation"),
-        eq(guestPayments.subjectId, after.id),
-        inArray(guestPayments.status, [...LIVE_PAYMENTS]),
-      ),
-    )
-    .for("update");
+  const payment = await lockLivePayment(tx, "reservation", after.id);
   if (!payment) return;
 
   if (!cancelled) {
@@ -84,19 +74,38 @@ export async function paymentFollows(
     return;
   }
 
+  const accepted = await termsOf(tx, payment.id);
+  await paymentAfterCancel(tx, payment, {
+    late: !!accepted && now.getTime() > Date.parse(accepted.terms.deadline),
+    byGuest: "guest" in change.by,
+    keep: change.keep,
+    refundFee: change.refundFee,
+    declined: before.status === "pending",
+    now,
+  });
+}
+
+/**
+ * What was booked is cancelled, whatever it was: an open payment ends, a card
+ * is removed and money goes back, unless it is `late` and the guest cancels
+ * or the restaurant keeps it.
+ */
+export async function paymentAfterCancel(
+  tx: Tx,
+  payment: Payment,
+  { late, byGuest, keep, refundFee, declined, now }: { late: boolean; byGuest: boolean; keep?: boolean; refundFee?: boolean; declined: boolean; now: Date },
+): Promise<void> {
   if (payment.status === "open") {
     await setPayment(tx, payment.id, { status: "cancelled", endedAt: now });
     await wakePaymentWork(tx);
     return;
   }
 
-  const accepted = await termsOf(tx, payment.id);
-  const late = !!accepted && now.getTime() > Date.parse(accepted.terms.deadline);
-  if (late && ("guest" in change.by || change.keep)) return;
+  if (late && (byGuest || keep)) return;
 
   const rest = await mostToReturn(tx, payment.id);
-  if (rest > 0 && (payment.kind === "deposit" || change.refundFee)) {
-    await requestRefund(tx, payment, { amount: rest, reason: before.status === "pending" ? "declined" : "cancelled" });
+  if (rest > 0 && (payment.kind !== "card" || refundFee)) {
+    await requestRefund(tx, payment, { amount: rest, reason: declined ? "declined" : "cancelled" });
   }
   if (payment.kind === "card") {
     await withdrawCollection(tx, payment.id, now);
@@ -115,7 +124,7 @@ async function refundFee(tx: Tx, payment: Payment, { after, by, now }: { after: 
     .set({ withdrawnAt: now, updatedAt: now })
     .where(and(eq(paymentAttempts.paymentId, payment.id), eq(paymentAttempts.purpose, "collect"), eq(paymentAttempts.state, "succeeded")));
   if (!payment.endedAt && !payment.cardRemovedAt) await setPayment(tx, payment.id, { status: "secured" });
-  await recordPayment(tx, by, "payment.refund_requested", payment, after, rest);
+  await recordPayment(tx, by, "payment.refund_requested", payment, { type: "reservation", row: after }, rest);
 }
 
 /** The worker cancels it at Stripe. */

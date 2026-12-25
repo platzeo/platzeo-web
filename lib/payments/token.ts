@@ -22,11 +22,11 @@ function mac(signed: string): Buffer {
   return createHmac("sha256", key).update(signed).digest();
 }
 
-/** For the booking: while the table is held for it, and a day to look at what became of it. */
-export const bookingLink = (payment: { id: string; createdAt: Date }): PaymentLink => ({
+/** For the booking: while the place is held for it, and a day to look at what became of it. */
+export const bookingLink = (payment: { id: string; createdAt: Date; invitedAt?: Date | null; holdUntil?: Date | null }): PaymentLink => ({
   paymentId: payment.id,
   collection: null,
-  until: new Date(payment.createdAt.getTime() + DAY),
+  until: new Date(((payment.invitedAt && payment.holdUntil) || payment.createdAt).getTime() + DAY),
 });
 
 /** For one collection: until the guest's time is over, and a day to look at what became of it. */
@@ -53,7 +53,7 @@ export function readPaymentToken(token: unknown): PaymentLink | null {
 }
 
 /** `origin`: where guests find the restaurant (lib/custom-domain/active.ts). */
-export function paymentPageUrl(origin: string, link: PaymentLink, lang: string): string {
+export function paymentPageUrl(origin: string, link: PaymentLink, lang: string, what?: string): string {
   // `for` is for the title of the page only.
-  return `${origin}/pay?token=${encodeURIComponent(paymentToken(link))}&lang=${lang}${link.collection ? "&for=fee" : ""}`;
+  return `${origin}/pay?token=${encodeURIComponent(paymentToken(link))}&lang=${lang}${link.collection ? "&for=fee" : what === "ticket" ? "&for=ticket" : ""}`;
 }

@@ -144,8 +144,19 @@ const nextConfig: NextConfig = {
         has: [{ type: "host", value: TENANT_HOST }],
         headers: paymentHeaders,
       },
-      // The same two pages under a restaurant's own name.
-      ...["/", "/pay"].map((source) => ({
+      // The offer from a waitlist asks for the card on its own page.
+      {
+        source: "/manage/waitlist",
+        has: [{ type: "host", value: TENANT_HOST }],
+        headers: paymentHeaders,
+      },
+      // The door: the page reads codes with the camera.
+      {
+        source: "/admin/events/checkin",
+        headers: [{ key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=()" }],
+      },
+      // The same pages under a restaurant's own name.
+      ...["/", "/pay", "/manage/waitlist"].map((source) => ({
         source,
         missing: [{ type: "host" as const, value: OWN_HOSTS }],
         headers: paymentHeaders,

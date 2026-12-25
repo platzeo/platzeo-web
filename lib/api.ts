@@ -9,6 +9,7 @@ import type { ImportKind, Mapping } from "@/lib/import/columns";
 import type { DescribedImport as ImportState, ImportCheck } from "@/lib/import/job";
 import type { AccountView } from "@/lib/payments/account";
 import type { PaymentDetail } from "@/lib/payments/summary";
+import type { RefundProgress } from "@/lib/tickets/call-off";
 import type { LedgerAnswer } from "@/app/api/admin/payments/route";
 import type { PaymentView } from "@/lib/payments/booking";
 import type {
@@ -106,6 +107,16 @@ export type FailedGuestMail = {
   reason: "refused" | "late";
   /** Null without the right to see contact data. */
   address: string | null;
+};
+
+/** Whose code was read at the door (POST /api/admin/events/check-in). */
+export type CheckedIn = {
+  signup: { id: string; firstName: string; lastName: string; partySize: number; status: string; notes: string | null; arrivedAt: string | null };
+  event: { id: string; title: string; startsAt: string };
+  /** The code was used before, then. */
+  already: string | null;
+  /** "90 € bezahlt" */
+  payment: string | null;
 };
 
 /** What a restaurant asks for a booking (GET /api/booking/[slug]/guarantee). */
@@ -221,6 +232,7 @@ export const api = {
       request<{ paid: number; waitsForGuestUntil: string | null }>(`/api/admin/payments/${paymentId}/collect`, { method: "POST", body: JSON.stringify(data) }),
     refundPayment: (paymentId: string, data: { amount: number; refunded: number; reason?: string }) =>
       request<{ paid: number; refunded: number }>(`/api/admin/payments/${paymentId}/refund`, { method: "POST", body: JSON.stringify(data) }),
+    getPayment: (paymentId: string) => request<{ payment: PaymentDetail }>(`/api/admin/payments/${paymentId}`),
     getPayments: (month: string) => request<LedgerAnswer>(`/api/admin/payments?month=${month}`),
     getPaymentAccount: () => request<AccountView>("/api/platform/my-organisation/payments"),
     openPaymentAccount: (action: "setup" | "dashboard") =>
@@ -584,6 +596,12 @@ export const api = {
       }),
     deleteEvent: (id: string, options?: { force?: boolean }) =>
       request<Done & { signupsCancelled: number; personsCancelled: number; guestsNotified: number }>(`/api/admin/events/${id}${options?.force ? "?force=1" : ""}`, { method: "DELETE" }),
+    /** Calls the event off: everybody is told and paid back. */
+    cancelEvent: (id: string) =>
+      request<{ signups: number; persons: number; guestsNotified: number; refunds: RefundProgress }>(`/api/admin/events/${id}/cancel`, { method: "POST", body: "{}" }),
+    getEventRefunds: (id: string) => request<RefundProgress>(`/api/admin/events/${id}/cancel`),
+    checkIn: (code: string, undo = false) =>
+      request<CheckedIn>("/api/admin/events/check-in", { method: "POST", body: JSON.stringify({ code, undo }) }),
     listEventSignups: (id: string) =>
       request<EventSignupRow[]>(`/api/admin/events/${id}/signups`),
     updateEventSignup: (

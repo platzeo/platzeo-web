@@ -13,12 +13,15 @@ import { keepWaitingSignupMails, queueSignupMail } from "@/lib/events/mail/guest
 import { deletedOf, guestsOfSignups } from "@/lib/guests/deleted-bookings";
 import { recordEvent, diff, touched, shortGuestName } from "@/lib/events";
 import {
+  arrivalRefused,
   eventNotFound,
   loadEvent,
   mailableAddress,
   seatUsage,
   signupNotFound,
 } from "../../../_lib/shared";
+import { setArrived } from "@/lib/tickets/arrival";
+import { holdsMoney, ticketCancelled, ticketSmaller } from "@/lib/tickets/cancel";
 import { dispatchSignup } from "@/lib/webhooks";
 
 // Signups carry no restaurant id of their own: the event is loaded with the
@@ -47,6 +50,10 @@ const updateSchema = eventSignupUpdateSchema.extend({
     .min(1, "Mindestens 1 Person.")
     .max(500, "Höchstens 500 Personen in einer Anmeldung.")
     .optional(),
+  /** The party is there, or not after all. */
+  arrived: z.boolean().optional(),
+  /** After the deadline: fewer people or a cancellation, and the restaurant keeps the money. */
+  keepPayment: z.boolean().optional(),
 });
 
 /**
@@ -64,6 +71,11 @@ const updateSchema = eventSignupUpdateSchema.extend({
  * `force: true`. Fewer persons and a cancellation always go through. A
  * changed number of persons sends no mail: staff change it because the
  * guest told them.
+ *
+ * A sign-up that is paid online: cancelling it, or fewer persons, gives the
+ * money back, with a mail that says so. After the deadline `keepPayment`
+ * keeps it. More persons need a sign-up of their own. While the guest is
+ * still paying it can only be cancelled.
  */
 export async function PUT(
   request: NextRequest,
@@ -83,22 +95,37 @@ export async function PUT(
   if (!parsed.success) return validationError(parsed.error);
   const data = parsed.data;
 
-  const updates: Partial<typeof eventSignups.$inferInsert> = { updatedAt: new Date() };
-  if (data.status !== undefined) updates.status = data.status;
+  if (data.arrived !== undefined) {
+    const arrival = await setArrived(ctx.restaurantId, signupId, data.arrived, ctx);
+    if (!arrival.ok) return arrivalRefused(arrival);
+  }
+  if (data.status === undefined && data.notes === undefined && data.partySize === undefined && data.arrived !== undefined) {
+    const [row] = await db.select().from(eventSignups).where(eq(eventSignups.id, signupId));
+    return Response.json({ ...row, guestNotified: false });
+  }
+
+  const now = new Date();
+  const updates: Partial<typeof eventSignups.$inferInsert> = { updatedAt: now };
+  if (data.status !== undefined) Object.assign(updates, { status: data.status, waitingFor: null });
   if (data.notes !== undefined) updates.notes = data.notes;
   if (data.partySize !== undefined) updates.partySize = data.partySize;
 
   const mine = and(eq(eventSignups.id, signupId), eq(eventSignups.eventId, event.id));
 
   type Signup = typeof eventSignups.$inferSelect;
-  let result: { before: Signup; updated: Signup; guestNotified: boolean } | null;
+  let result: { before: Signup; updated: Signup; guestNotified: boolean } | { refused: "GUEST_IS_PAYING" | "PAID_PARTY_LARGER" } | null;
   try {
     result = await db.transaction(async (tx) => {
       await tx.execute(bookingLock(ctx.restaurantId, event.id, dateStrInTz(event.startsAt)));
 
       // The row as it was, for the capacity check and the audit diff.
-      const [before] = await tx.select().from(eventSignups).where(mine).limit(1);
+      const [before] = await tx.select().from(eventSignups).where(mine).for("update");
       if (!before) return null;
+      const paying = before.status === "pending" && before.waitingFor === "payment";
+      if (paying && data.status !== "cancelled") return { refused: "GUEST_IS_PAYING" as const };
+      if (data.partySize !== undefined && data.partySize > before.partySize && (await holdsMoney(tx, "signup", before.id))) {
+        return { refused: "PAID_PARTY_LARGER" as const };
+      }
 
       // Persons this sign-up takes of the capacity, before and after. A
       // cancelled one takes none.
@@ -115,6 +142,11 @@ export async function PUT(
 
       const [updated] = await tx.update(eventSignups).set(updates).where(mine).returning();
       if (!updated) return null;
+      const subject = { type: "signup" as const, row: before, event };
+      const money = { by: ctx, keep: data.keepPayment, now };
+      if (updated.status === "cancelled") {
+        if (before.status !== "cancelled") await ticketCancelled(tx, subject, money);
+      } else if (updated.partySize < before.partySize) await ticketSmaller(tx, subject, updated.partySize, money);
 
       await recordEvent(
         ctx,
@@ -134,7 +166,7 @@ export async function PUT(
       // Confirmed, cancelled, or a confirmation taken back (S2CE-1): the
       // guest holds a mail that says otherwise and is told.
       const mail =
-        before.status === updated.status || data.notifyGuest === false || !mailableAddress(updated.email)
+        before.status === updated.status || paying || data.notifyGuest === false || !mailableAddress(updated.email)
           ? null
           : updated.status === "confirmed"
             ? "signup.confirmed"
@@ -161,7 +193,9 @@ export async function PUT(
   }
 
   if (!result) return signupNotFound();
-  dispatchSignup(ctx.restaurantId, event, result.before, result.updated);
+  if ("refused" in result) return apiError(result.refused);
+  // Nobody has heard of one that was still being paid.
+  if (result.before.waitingFor !== "payment") dispatchSignup(ctx.restaurantId, event, result.before, result.updated);
   return Response.json({ ...result.updated, guestNotified: result.guestNotified });
 }
 
@@ -183,6 +217,7 @@ export async function DELETE(
 
   const mine = and(eq(eventSignups.id, signupId), eq(eventSignups.eventId, event.id));
   const deleted = await db.transaction(async (tx) => {
+    if (event.endsAt > new Date() && (await holdsMoney(tx, "signup", signupId))) return "paid" as const;
     const meta = deletedOf(await guestsOfSignups(tx, ctx.restaurantId, mine));
     // Cancelled a moment ago, and the mail about it still waits.
     await keepWaitingSignupMails(tx, eq(eventSignups.id, signupId));
@@ -202,6 +237,7 @@ export async function DELETE(
   });
 
   if (!deleted) return signupNotFound();
+  if (deleted === "paid") return apiError("BOOKING_HAS_PAYMENT");
   if (event.endsAt > new Date()) dispatchSignup(ctx.restaurantId, event, deleted, { ...deleted, status: "cancelled" });
 
   return Response.json({ success: true });

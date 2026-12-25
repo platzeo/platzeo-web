@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Loader2, Pencil, Plus, Trash2 } from "lucide-react";
+import { Check, Loader2, Pencil, Plus, Printer, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { Input, Select } from "@/components/ui/input";
@@ -11,12 +11,18 @@ import { api, ApiError } from "@/lib/api";
 import { adminErrorMessage } from "@/lib/admin-errors";
 import { useAdminStore } from "@/lib/store";
 import { StaleLine } from "@/components/admin/stale-line";
+import { PaymentModal } from "@/components/admin/payment-modal";
+import { useAccess } from "@/components/access-provider";
+import { formatCents } from "@/lib/payments/guarantee";
+import { paymentWords } from "@/lib/payments/words";
+import type { RefundProgress } from "@/lib/tickets/call-off";
 import { signedUpPersons } from "@/lib/event-rules";
 import {
   type EventRow,
   type SignupRow,
   SIGNUP_STATUS_LABEL,
   formatEventTime,
+  formatTime,
   persons,
   seatsLine,
   signupsWord,
@@ -26,12 +32,18 @@ type Status = SignupRow["status"];
 
 /** A question the dialog asks before it changes something. */
 type Question =
-  | { kind: "cancel"; signup: SignupRow; notify: boolean }
+  | { kind: "cancel"; signup: SignupRow; notify: boolean; keep: boolean }
   | { kind: "delete"; signup: SignupRow }
   | { kind: "overCapacity"; signup: SignupRow; status: Status; total: number; capacity: number };
 
 const fullName = (s: Pick<SignupRow, "firstName" | "lastName">) => `${s.firstName} ${s.lastName}`.trim();
 const hasAddress = (s: Pick<SignupRow, "email">) => s.email.trim().includes("@");
+
+const isPaying = (s: SignupRow) => s.status === "pending" && s.waitingFor === "payment";
+/** Paid online and not given back in full. */
+const paidOf = (s: SignupRow) => (s.payment?.kind === "ticket" ? s.payment.paid - s.payment.refunded : 0);
+/** After the deadline the restaurant decides whether the money goes back. */
+const isLate = (s: SignupRow) => !!s.payment?.deadline && Date.parse(s.payment.deadline) < Date.now();
 
 /** Persons of one sign-up, as the server takes them (eventStaffSignupSchema). */
 const PARTY_RULE = { min: 1, max: 500, required: true } as const;
@@ -45,6 +57,13 @@ const EMPTY_ENTRY = {
   notes: "",
   notifyGuest: true,
 };
+
+const keepMoney = (keep: boolean, onChange: (keep: boolean) => void) => (
+  <label className="flex items-start gap-2 text-sm cursor-pointer min-h-11 pointer-fine:min-h-0 py-2 pointer-fine:py-0">
+    <input type="checkbox" className="mt-0.5" checked={keep} onChange={(e) => onChange(e.target.checked)} />
+    <span>Das Geld behalten</span>
+  </label>
+);
 
 /**
  * The sign-ups of one event: who comes with how many persons, against the
@@ -68,6 +87,8 @@ export function SignupsDialog({
   onChanged: () => void;
 }) {
   const { showNotice } = useAdminStore();
+  const { can, overview } = useAccess();
+  const mayPay = can("payments.manage") && overview.via !== "impersonation";
   const [signups, setSignups] = useState<SignupRow[]>([]);
   const [loading, setLoading] = useState(true);
   // `loadError`: the list never arrived. `staleError`: a refresh failed and
@@ -89,13 +110,20 @@ export function SignupsDialog({
   const entryFormId = useId();
 
   /** The sign-up whose number of persons is being changed, with the text of the field. */
-  const [party, setParty] = useState<{ signup: SignupRow; text: string; full: string | null } | null>(null);
+  const [party, setParty] = useState<{ signup: SignupRow; text: string; full: string | null; keep: boolean } | null>(null);
+  const [payment, setPayment] = useState<SignupRow | null>(null);
+  const [refunds, setRefunds] = useState<RefundProgress | null>(null);
   const [partyError, setPartyError] = useState<string | null>(null);
   const partyFormId = useId();
 
   const load = useCallback(async () => {
     try {
-      setSignups(await api.admin.listEventSignups(event.id));
+      const [rows, progress] = await Promise.all([
+        api.admin.listEventSignups(event.id),
+        event.cancelledAt ? api.admin.getEventRefunds(event.id) : null,
+      ]);
+      setSignups(rows);
+      setRefunds(progress);
       loadedRef.current = true;
       setLoadError(null);
       setStaleError(null);
@@ -108,11 +136,43 @@ export function SignupsDialog({
     } finally {
       setLoading(false);
     }
-  }, [event.id]);
+  }, [event.id, event.cancelledAt]);
 
   useEffect(() => {
     load();
   }, [load]);
+
+  // Called off: Stripe takes the refunds one after the other.
+  const sending = !!refunds && refunds.done + refunds.failed.length < refunds.total;
+  useEffect(() => {
+    if (!sending) return;
+    const timer = setInterval(() => void load(), 5000);
+    return () => clearInterval(timer);
+  }, [sending, load]);
+
+  async function sendAgain(row: RefundProgress["failed"][number]) {
+    setBusy(true);
+    try {
+      await api.admin.refundPayment(row.paymentId, { amount: row.amount, refunded: row.refunded });
+    } catch (err) {
+      showNotice({ tone: "error", text: adminErrorMessage(err) });
+    } finally {
+      setBusy(false);
+      await load();
+    }
+  }
+
+  async function setArrived(s: SignupRow, arrived: boolean) {
+    setBusy(true);
+    try {
+      await api.admin.updateEventSignup(event.id, s.id, { arrived });
+      await load();
+    } catch (err) {
+      showNotice({ tone: "error", text: adminErrorMessage(err) });
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const refresh = useCallback(async () => {
     await load();
@@ -127,7 +187,7 @@ export function SignupsDialog({
   async function changeStatus(
     s: SignupRow,
     status: Status,
-    options: { force?: boolean; notifyGuest?: boolean } = {},
+    options: { force?: boolean; notifyGuest?: boolean; keepPayment?: boolean } = {},
   ) {
     setBusy(true);
     setQuestionError(null);
@@ -164,7 +224,7 @@ export function SignupsDialog({
     // Cancelling is the one change a guest has to hear about: ask first.
     if (status === "cancelled") {
       setQuestionError(null);
-      setQuestion({ kind: "cancel", signup: s, notify: true });
+      setQuestion({ kind: "cancel", signup: s, notify: true, keep: false });
       return;
     }
     void changeStatus(s, status);
@@ -202,7 +262,11 @@ export function SignupsDialog({
     setBusy(true);
     setPartyError(null);
     try {
-      await api.admin.updateEventSignup(event.id, party.signup.id, { partySize, ...(force ? { force: true } : {}) });
+      await api.admin.updateEventSignup(event.id, party.signup.id, {
+        partySize,
+        ...(force ? { force: true } : {}),
+        ...(party.keep ? { keepPayment: true } : {}),
+      });
       setParty(null);
       showNotice({ text: `Anmeldung von ${fullName(party.signup)} auf ${persons(partySize)} geändert.` });
       await refresh();
@@ -322,13 +386,52 @@ export function SignupsDialog({
               </p>
             )}
           </div>
-          {canManage && !archived && !loading && !loadError && (
-            <Button size="sm" variant="secondary" onClick={openEntry} className="pointer-coarse:h-11">
-              <Plus className="w-3.5 h-3.5" />
-              Anmeldung eintragen
-            </Button>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {active.length > 0 && (
+              <a
+                href={`/admin/events/${event.id}/print`}
+                target="_blank"
+                rel="noopener"
+                className="inline-flex h-8 pointer-coarse:h-11 items-center gap-2 rounded-md px-3 text-sm font-medium text-[var(--color-primary)] hover:bg-[var(--color-surface-container-low)]"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                Liste drucken
+              </a>
+            )}
+            {canManage && !archived && !event.cancelledAt && !loading && !loadError && (
+              <Button size="sm" variant="secondary" onClick={openEntry} className="pointer-coarse:h-11">
+                <Plus className="w-3.5 h-3.5" />
+                Anmeldung eintragen
+              </Button>
+            )}
+          </div>
         </div>
+
+        {refunds && refunds.total > 0 && (
+          <div className="mb-4 space-y-2 text-sm text-[var(--color-on-surface)]" data-testid="event-refunds" aria-live="polite">
+            <p className="flex items-center gap-2 font-medium">
+              {sending && <Loader2 className="w-4 h-4 animate-spin" />}
+              {`Erstattet: ${refunds.done} von ${refunds.total} Gästen`}
+            </p>
+            {refunds.failed.length > 0 && (
+              <>
+                <p className="text-[var(--color-error)]">Diese Erstattungen sind nicht durchgegangen:</p>
+                <ul>
+                  {refunds.failed.map((row) => (
+                    <li key={row.paymentId} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-1">
+                      <span className="min-w-0 [overflow-wrap:anywhere]">{`${row.name}, ${formatCents(row.amount, "de")}`}</span>
+                      {mayPay && (
+                        <Button size="sm" variant="secondary" className="pointer-coarse:h-11" disabled={busy} onClick={() => void sendAgain(row)}>
+                          Noch einmal erstatten
+                        </Button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </div>
+        )}
 
         {loading ? (
           <div className="flex items-center justify-center py-10 text-[var(--color-on-surface-variant)]">
@@ -385,6 +488,18 @@ export function SignupsDialog({
                     {fullName(s)}
                   </p>
                   <p className="text-sm text-[var(--color-on-surface)]">{persons(s.partySize)}</p>
+                  {s.payment ? (
+                    <button
+                      type="button"
+                      onClick={() => setPayment(s)}
+                      className="block text-left text-sm text-[var(--color-primary)] underline underline-offset-2 pointer-coarse:min-h-11"
+                    >
+                      {paymentWords(s.payment)}
+                    </button>
+                  ) : (
+                    event.paymentMode === "online" &&
+                    s.status !== "cancelled" && <p className="text-sm text-[var(--color-on-surface-variant)]">Zahlt vor Ort</p>
+                  )}
                   <p className="text-xs text-[var(--color-on-surface-variant)] [overflow-wrap:anywhere]">
                     {[hasAddress(s) ? s.email : null, s.phone || null].filter(Boolean).join(" · ") ||
                       "Keine Kontaktdaten"}
@@ -397,15 +512,29 @@ export function SignupsDialog({
                 </div>
                 {canManage ? (
                   <div className="flex items-center gap-1 shrink-0">
+                    {s.status !== "cancelled" && !isPaying(s) && !event.cancelledAt && (
+                      <Button
+                        size="sm"
+                        variant={s.arrivedAt ? "tertiary" : "secondary"}
+                        className="h-11 pointer-fine:h-9"
+                        aria-pressed={s.arrivedAt !== null}
+                        aria-label={`${fullName(s)} ist da`}
+                        disabled={busy}
+                        onClick={() => void setArrived(s, s.arrivedAt === null)}
+                      >
+                        <Check className={`w-4 h-4${s.arrivedAt ? "" : " opacity-40"}`} />
+                        {s.arrivedAt ? `Da seit ${formatTime(s.arrivedAt)}` : "Ist da"}
+                      </Button>
+                    )}
                     <Select
                       aria-label={`Status der Anmeldung von ${fullName(s)}`}
                       className="h-11 pointer-fine:h-9 pr-2"
                       value={s.status}
-                      disabled={busy}
+                      disabled={busy || !!event.cancelledAt}
                       onChange={(e) => requestStatus(s, e.target.value as Status)}
                       options={[
-                        { value: "confirmed", label: SIGNUP_STATUS_LABEL.confirmed },
-                        { value: "pending", label: SIGNUP_STATUS_LABEL.pending },
+                        ...(isPaying(s) ? [] : [{ value: "confirmed", label: SIGNUP_STATUS_LABEL.confirmed }]),
+                        { value: "pending", label: isPaying(s) ? "Zahlt gerade" : SIGNUP_STATUS_LABEL.pending },
                         { value: "cancelled", label: SIGNUP_STATUS_LABEL.cancelled },
                       ]}
                     />
@@ -415,10 +544,10 @@ export function SignupsDialog({
                       aria-label={`Personenzahl der Anmeldung von ${fullName(s)} ändern`}
                       title="Personenzahl ändern"
                       className="w-11 h-11 px-0 pointer-fine:w-9 pointer-fine:h-8"
-                      disabled={busy}
+                      disabled={busy || isPaying(s) || !!event.cancelledAt}
                       onClick={() => {
                         setPartyError(null);
-                        setParty({ signup: s, text: String(s.partySize), full: null });
+                        setParty({ signup: s, text: String(s.partySize), full: null, keep: false });
                       }}
                     >
                       <Pencil className="w-4 h-4" />
@@ -440,7 +569,7 @@ export function SignupsDialog({
                   </div>
                 ) : (
                   <p className="text-sm text-[var(--color-on-surface-variant)] shrink-0">
-                    {SIGNUP_STATUS_LABEL[s.status]}
+                    {isPaying(s) ? "Zahlt gerade" : SIGNUP_STATUS_LABEL[s.status]}
                   </p>
                 )}
               </li>
@@ -654,9 +783,19 @@ export function SignupsDialog({
                 setParty({ ...party, text, full: null });
               }}
             />
-            <p className="text-xs text-[var(--color-on-surface-variant)]">
-              Der Gast erhält dabei keine Nachricht.
-            </p>
+            {paidOf(party.signup) > 0 ? (
+              <>
+                <p className="text-xs text-[var(--color-on-surface-variant)]">
+                  Bezahlt ist für {persons(party.signup.partySize)}. Was für weniger Personen zu viel bezahlt ist, geht zurück, und der
+                  Gast bekommt eine E-Mail. Für mehr Personen tragen Sie bitte eine eigene Anmeldung ein.
+                </p>
+                {isLate(party.signup) && keepMoney(party.keep, (keep) => setParty({ ...party, keep }))}
+              </>
+            ) : (
+              <p className="text-xs text-[var(--color-on-surface-variant)]">
+                Der Gast erhält dabei keine Nachricht.
+              </p>
+            )}
           </form>
         )}
       </Modal>
@@ -694,7 +833,7 @@ export function SignupsDialog({
                   className="pointer-coarse:h-11"
                   disabled={busy}
                   onClick={() =>
-                    void changeStatus(question.signup, "cancelled", { notifyGuest: question.notify })
+                    void changeStatus(question.signup, "cancelled", { notifyGuest: question.notify, ...(question.keep ? { keepPayment: true } : {}) })
                   }
                 >
                   {busy && <Loader2 className="w-4 h-4 animate-spin" />}
@@ -735,8 +874,21 @@ export function SignupsDialog({
             <p>
               Die Anmeldung von <strong>{fullName(question.signup)}</strong> ({persons(question.signup.partySize)})
               wird storniert, die Plätze werden wieder frei.
+              {isPaying(question.signup) && " Der Gast bezahlt gerade. Was schon bezahlt ist, geht zurück."}
+              {paidOf(question.signup) > 0 &&
+                !isLate(question.signup) &&
+                ` Der Gast bekommt ${formatCents(paidOf(question.signup), "de")} zurück.`}
             </p>
-            {hasAddress(question.signup) ? (
+            {paidOf(question.signup) > 0 && isLate(question.signup) && (
+              <>
+                <p>
+                  Die Frist für eine Erstattung ist vorbei. {formatCents(paidOf(question.signup), "de")} gehen trotzdem zurück, wenn Sie
+                  sie nicht behalten.
+                </p>
+                {keepMoney(question.keep, (keep) => setQuestion({ ...question, keep }))}
+              </>
+            )}
+            {isPaying(question.signup) ? null : hasAddress(question.signup) ? (
               <label className="flex items-start gap-2 cursor-pointer min-h-11 pointer-fine:min-h-0 py-2 pointer-fine:py-0">
                 <input
                   type="checkbox"
@@ -784,6 +936,10 @@ export function SignupsDialog({
           </p>
         )}
       </Modal>
+
+      {payment?.payment && (
+        <PaymentModal paymentId={payment.payment.id} title={fullName(payment)} onClose={() => setPayment(null)} onChanged={() => void refresh()} />
+      )}
     </>
   );
 }

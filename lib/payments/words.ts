@@ -4,14 +4,18 @@
  * assistants. Pure: the server computes the state (summary.ts), the screens
  * use the words.
  */
-import { formatCents, formatMoment } from "./guarantee";
+import { formatCents, formatMoment, type PaymentKind } from "./guarantee";
 
 export const PAYMENT_STATES = [
   // The guest is paying right now.
   "paying",
+  // The restaurant said yes and the guest has a link to pay.
+  "invited",
   "card",
   "deposit",
-  // A deposit of a visit that did not happen, not given back.
+  // An event or an activity, paid.
+  "ticket",
+  // A deposit or a ticket of a visit that did not happen, not given back.
   "kept",
   "collecting",
   "waits_for_guest",
@@ -29,10 +33,10 @@ export const PAYMENT_STATES = [
 ] as const;
 export type PaymentState = (typeof PAYMENT_STATES)[number];
 
-/** What every list of reservations says about a payment. Cents. */
+/** What every list says about the payment of a reservation, a sign-up or an activity. Cents. */
 export type PaymentBrief = {
   id: string;
-  kind: "card" | "deposit";
+  kind: PaymentKind;
   state: PaymentState;
   /** The most that can be charged, or the deposit. */
   amount: number;
@@ -40,7 +44,7 @@ export type PaymentBrief = {
   refunded: number;
   /** What the state is about: the fee, the refund, the disputed sum. */
   stateAmount: number;
-  /** The guest has until then to finish a fee. */
+  /** The guest has until then to pay, after a yes or for a fee. */
   until: string | null;
   /** Free to cancel until then. */
   deadline: string | null;
@@ -52,13 +56,20 @@ export function paymentWords(p: PaymentBrief): string {
   const [amount, of] = [formatCents(p.amount, "de"), formatCents(p.stateAmount, "de")];
   switch (p.state) {
     case "paying":
+      if (p.kind === "ticket") return `Der Gast bezahlt gerade ${amount}`;
       return p.kind === "card" ? "Der Gast hinterlegt gerade eine Karte" : `Der Gast zahlt gerade ${amount} an`;
+    case "invited": {
+      const until = p.until ? `, Zeit bis ${formatMoment(new Date(p.until), "de")}` : "";
+      return p.kind === "card" ? `Wartet auf die Karte des Gastes${until}` : `Wartet auf ${amount} vom Gast${until}`;
+    }
     case "card":
       return `Karte hinterlegt, bis ${amount}`;
     case "deposit":
       return p.deducted ? `${of} angezahlt, von der Rechnung abgezogen` : `${of} angezahlt, bei der Rechnung abziehen`;
+    case "ticket":
+      return `${of} bezahlt`;
     case "kept":
-      return `Anzahlung von ${of} einbehalten`;
+      return p.kind === "ticket" ? `${of} bezahlt, nicht erstattet` : `Anzahlung von ${of} einbehalten`;
     case "collecting":
       return `Gebühr von ${of} wird eingezogen`;
     case "waits_for_guest":
@@ -91,6 +102,8 @@ export function paymentShort(p: PaymentBrief): string | null {
       return `Karte bis ${formatCents(p.amount, "de")}`;
     case "deposit":
       return p.deducted ? "Anzahlung abgezogen" : `${formatCents(p.stateAmount, "de")} angezahlt`;
+    case "invited":
+      return p.kind === "card" ? "Karte fehlt noch" : `${formatCents(p.amount, "de")} noch nicht bezahlt`;
     case "waits_for_guest":
       return `Gebühr von ${formatCents(p.stateAmount, "de")} noch nicht bezahlt`;
     case "paying":

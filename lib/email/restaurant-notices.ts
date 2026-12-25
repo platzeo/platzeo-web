@@ -330,6 +330,8 @@ export type EventSignupNotice = {
   time: string;
   partySize: number;
   notes?: string | null;
+  /** Paid online with the sign-up: "90 €". */
+  paid?: string | null;
   /** Seats taken by all sign-ups after this one, and the limit when there is one. */
   seatsTaken?: number | null;
   capacity?: number | null;
@@ -345,6 +347,7 @@ export function eventSignupNotice(data: EventSignupNotice): NoticeMail {
     row("Veranstaltung", h(data.eventTitle)),
     row("Datum und Uhrzeit", `${h(formatEmailDate(data.date, "de"))}, ${h(data.time)} Uhr`),
     row("Personen", h(data.partySize)),
+    ...(data.paid ? [row("Bezahlt", h(data.paid))] : []),
     ...guestRows(data.guest),
   ];
   if (typeof data.seatsTaken === "number") {
@@ -390,6 +393,8 @@ export type ActivityBookingNotice = {
   time: string;
   endTime: string;
   partySize: number;
+  /** Paid online with the booking: "90 €". */
+  paid?: string | null;
   notes?: string | null;
   adminUrl: string;
 };
@@ -428,6 +433,7 @@ export function activityBookingNotice(data: ActivityBookingNotice): NoticeMail {
       `${h(formatEmailDate(data.date, "de"))}, ${h(data.time)}–${h(data.endTime)} Uhr`,
     ),
     row("Personen", h(data.partySize)),
+    ...(data.paid ? [row("Bezahlt", h(data.paid))] : []),
     ...guestRows(data.guest),
   ];
   const notes = data.notes?.trim();
@@ -442,6 +448,43 @@ export function activityBookingNotice(data: ActivityBookingNotice): NoticeMail {
     ${paragraph(c.intro)}
     ${block(rows)}
     ${primaryButton(data.adminUrl, c.button)}
+    ${replyHint(data.guest)}
+  `,
+      data.restaurant,
+    ),
+  };
+}
+
+/** The restaurant said yes, and the guest did not pay in time. */
+export function unpaidNotice(data: {
+  restaurant: NoticeRestaurant;
+  guest: NoticeGuest;
+  /** The activity; a table has none. */
+  title: string | null;
+  date: string;
+  time: string;
+  partySize: number;
+  adminUrl: string;
+}): NoticeMail {
+  const what = data.title ?? "Tisch";
+  return {
+    subject: subjectLine(`Zusage verfallen: ${what}, ${shortDay(data.date)}, ${data.time} Uhr – ${data.guest.name || "Gast"}`),
+    html: wrap(
+      `
+    ${headline("Eine Zusage ist verfallen", TEXT_PRIMARY)}
+    ${paragraph("Guten Tag,")}
+    ${paragraph(
+      data.title
+        ? "der Gast hat nicht rechtzeitig bezahlt. Die Zeit ist wieder frei, der Gast wei&szlig; Bescheid."
+        : "der Gast hat Karte oder Anzahlung nicht rechtzeitig hinterlegt. Der Tisch ist wieder frei, der Gast wei&szlig; Bescheid.",
+    )}
+    ${block([
+      ...(data.title ? [row("Aktivit&auml;t", h(data.title))] : []),
+      row("Datum und Uhrzeit", `${h(formatEmailDate(data.date, "de"))}, ${h(data.time)} Uhr`),
+      row("Personen", h(data.partySize)),
+      ...guestRows(data.guest),
+    ])}
+    ${primaryButton(data.adminUrl, data.title ? "Buchungen öffnen" : "Reservierung öffnen")}
     ${replyHint(data.guest)}
   `,
       data.restaurant,

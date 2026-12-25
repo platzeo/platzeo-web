@@ -23,7 +23,11 @@ import {
 } from "@/lib/resource-pricing";
 import { DEFAULT_TIMEZONE, addDaysStr, todayStr, zonedDateTime } from "@/lib/dates";
 import { offeredDurations } from "@/lib/resource-slots";
+import { browserKey, forgetBrowserKey } from "@/components/booking/payment/browser-key";
+import { TicketCheckout } from "@/components/booking/payment/ticket-checkout";
+import { api } from "@/lib/api";
 import { translateBookingError } from "@/lib/booking-i18n";
+import type { PaymentView } from "@/lib/payments/booking";
 import { ownImagePath } from "@/lib/own-image";
 import { DIALOG_INPUT_CLASS, DIALOG_LABEL_CLASS, GuestDialog } from "@/components/booking/guest-dialog";
 import { useHistoryDepth } from "@/components/booking/history-depth";
@@ -54,6 +58,8 @@ interface PublicResource {
   priceCents: number;
   cancellationHours: number;
   confirmationMode: "instant" | "request";
+  /** Paid with the booking, or after the restaurant's yes to a request. */
+  paidOnline?: boolean;
 }
 
 interface Slot {
@@ -79,7 +85,7 @@ const CATEGORY_ICONS: Record<string, LucideIcon> = {
   DoorOpen,
 };
 
-type Step = "configure" | "form" | "done";
+type Step = "configure" | "form" | "pay" | "done";
 
 export type ActivitiesLang = "de" | "en";
 
@@ -117,6 +123,8 @@ const STRINGS = {
     notes: "Notiz (optional)",
     bookingFailed: "Die Buchung hat nicht geklappt. Bitte versuchen Sie es erneut.",
     submit: "Buchung absenden",
+    toPayment: (total: string) => `Weiter zur Zahlung, ${total}`,
+    payAfterYes: "Bezahlt wird erst, wenn das Restaurant zugesagt hat. Den Link dafür erhalten Sie per E-Mail.",
     submitRequest: "Anfrage absenden",
     requestSent: "Anfrage gesendet",
     bookingConfirmed: "Buchung bestätigt",
@@ -158,6 +166,8 @@ const STRINGS = {
     notes: "Note (optional)",
     bookingFailed: "The booking did not go through. Please try again.",
     submit: "Submit booking",
+    toPayment: (total: string) => `Continue to payment, ${total}`,
+    payAfterYes: "You only pay once the restaurant has said yes. The link for it comes by email.",
     submitRequest: "Send request",
     requestSent: "Request sent",
     bookingConfirmed: "Booking confirmed",
@@ -350,6 +360,16 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, rest
     }
   }, [open, step, selected, fetchSlots]);
 
+  /** The time is held and the guest pays. */
+  const [payment, setPayment] = useState<PaymentView | null>(null);
+  const paymentOver = useRef(false);
+  /** Closed before it was paid: the time is free again at once. */
+  function letGo() {
+    if (payment && !paymentOver.current && !embedded) void api.booking.leavePayment(slug, payment.token).catch(() => {});
+    setPayment(null);
+  }
+  const paysNow = !!selected?.paidOnline && selected.confirmationMode === "instant";
+
   // Back walks the dialog: from the contact form to the time, from there to
   // the page. After a booking there is nothing to go back to.
   const stepRef = useRef(step);
@@ -360,10 +380,12 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, rest
     !open ? 0 : step === "configure" ? 1 : 2,
     (depth) => {
       if (depth === 0 || stepRef.current === "done") {
+        letGo();
         setOpen(false);
         return;
       }
       if (depth === 1) {
+        letGo();
         setStep("configure");
         return;
       }
@@ -382,7 +404,10 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, rest
     setOpen(true);
   }
 
-  const close = () => setOpen(false);
+  const close = () => {
+    letGo();
+    setOpen(false);
+  };
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -406,11 +431,18 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, rest
           notes: form.notes,
           // The language of this form: the mails follow it.
           lang: resolvedLang,
+          browserKey: paysNow ? browserKey(slug) : undefined,
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setSubmitError(data && (data.code || data.error) ? translateBookingError(data, resolvedLang) : t.bookingFailed);
+        return;
+      }
+      if (data.payment) {
+        paymentOver.current = false;
+        setPayment(data.payment as PaymentView);
+        setStep("pay");
         return;
       }
       setStep("done");
@@ -825,10 +857,36 @@ export function ActivitiesSection({ slug, heading, lang = "de", privacyUrl, rest
                 className="w-full mt-2 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-md bg-[var(--color-primary)] primary-edge text-[var(--color-on-primary)] text-sm font-semibold disabled:opacity-50 cursor-pointer"
               >
                 {submitting && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
-                {selected.confirmationMode === "request" ? t.submitRequest : t.submit}
+                {selected.confirmationMode === "request"
+                  ? t.submitRequest
+                  : paysNow && previewPrice > 0
+                    ? t.toPayment(formatPriceCents(previewPrice, locale))
+                    : t.submit}
               </button>
+              {selected.paidOnline && !paysNow && (
+                <p className="text-sm text-[var(--color-on-surface-variant)]">{t.payAfterYes}</p>
+              )}
               <PrivacyNote lang={lang} purpose="booking" restaurantName={restaurantName} privacyUrl={privacyUrl} />
             </form>
+          )}
+
+          {step === "pay" && payment && (
+            <TicketCheckout
+              key={payment.token}
+              slug={slug}
+              payment={payment}
+              lang={resolvedLang}
+              place={embedded ? "window" : "page"}
+              onOver={() => {
+                paymentOver.current = true;
+                forgetBrowserKey(slug);
+              }}
+              onAgain={() => {
+                setPayment(null);
+                setSlot(null);
+                setStep("configure");
+              }}
+            />
           )}
 
           {step === "done" && (

@@ -436,6 +436,12 @@ export async function eventSignupConfirmedMail(params: {
   partySize: number;
   /** Price per person in cents, when the event has one. */
   priceCents?: number | null;
+  /** Paid with the sign-up, "90 €": stands in place of the price. */
+  paid?: string | null;
+  /** What became of a payment, or what holds for it. */
+  note?: string | null;
+  /** The picture of the code for the door. */
+  codeUrl?: string | null;
   restaurantAddress?: string;
   /** Link to look at the sign-up and cancel it. */
   manageUrl?: string | null;
@@ -461,6 +467,9 @@ export async function eventSignupConfirmedMail(params: {
       time,
       partySize: params.partySize,
       priceCents: params.priceCents,
+      paid: params.paid,
+      note: params.note,
+      codeUrl: params.codeUrl,
       restaurantAddress: params.restaurantAddress,
       manageUrl: params.manageUrl,
       repeated: params.repeated,
@@ -488,6 +497,8 @@ export async function eventSignupCancelledMail(params: MailLangParam & {
   /** When the event ends; shown as in the confirmation when given (S2CB-02). */
   eventEndsAt?: Date | null;
   partySize: number;
+  /** What became of a payment, or what holds for it. */
+  note?: string | null;
 }): Promise<MailMessage> {
   const mailLang = emailLang(params.lang);
   return {
@@ -503,6 +514,7 @@ export async function eventSignupCancelledMail(params: MailLangParam & {
       date: formatEmailDate(dateStrInTz(params.eventStartsAt), mailLang),
       time: eventTimeRange(params.eventStartsAt, params.eventEndsAt),
       partySize: params.partySize,
+      note: params.note,
     }), params),
     fromName: params.restaurantName,
     replyTo: params.restaurantEmail,
@@ -519,6 +531,8 @@ export async function resourceBookingCancelledMail(params: MailLangParam & {
   startsAt: Date;
   endsAt: Date;
   partySize: number;
+  /** What became of a payment, or what holds for it. */
+  note?: string | null;
 }): Promise<MailMessage> {
   const mailLang = emailLang(params.lang);
   return {
@@ -535,6 +549,7 @@ export async function resourceBookingCancelledMail(params: MailLangParam & {
       time: timeStrInTz(params.startsAt),
       endTime: timeStrInTz(params.endsAt),
       partySize: params.partySize,
+      note: params.note,
     }), params),
     fromName: params.restaurantName,
     replyTo: params.restaurantEmail,
@@ -552,6 +567,10 @@ export async function resourceBookingConfirmedMail(params: {
   endsAt: Date;
   partySize: number;
   priceCents: number;
+  /** Paid with the booking, "90 €": stands in place of the price. */
+  paid?: string | null;
+  /** What became of a payment, or what holds for it. */
+  note?: string | null;
   manageUrl: string;
   pending?: boolean;
   restaurantEmail?: string | null;
@@ -579,6 +598,8 @@ export async function resourceBookingConfirmedMail(params: {
       endTime,
       partySize: params.partySize,
       priceCents: params.priceCents,
+      paid: params.paid,
+      note: params.note,
       manageUrl: params.manageUrl,
       pending: !!params.pending,
     }), params),

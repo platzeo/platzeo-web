@@ -659,7 +659,7 @@ const BOOKINGS: McpTool[] = [
     name: "set_reservation_status",
     title: "Status setzen",
     description:
-      "Moves a reservation on: confirmed (a request is accepted; the guest is told), seated, completed, no_show, or pending (back to an open request). A pending reservation with offeredUntil is a table offered to a guest on the waitlist: only the guest can accept it. Cancelling or declining is cancel_reservation.",
+      "Moves a reservation on: confirmed (a request is accepted; the guest is told. A group that has to leave a card or a deposit first stays pending with waitingFor \"payment\" and gets a link for it), seated, completed, no_show, or pending (back to an open request). A pending reservation with offeredUntil is a table offered to a guest on the waitlist: only the guest can accept it. Cancelling or declining is cancel_reservation.",
     needs: ["reservations.status"],
     input: z.object({
       id: uuidField("reservation"),

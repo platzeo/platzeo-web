@@ -4,12 +4,14 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { guestTexts } from "@/components/booking/guest-texts";
+import { PayClient } from "@/components/booking/payment/pay-client";
 import { translateBookingError, type BookingLang } from "@/lib/booking-i18n";
 
 export type WaitlistView =
   | { state: "over" }
   | { state: "waiting"; date: string; partySize: number; from: string; to: string }
-  | { state: "offered"; date: string; partySize: number; time: string; until: { date: string; time: string; today: boolean } }
+  | { state: "offered"; date: string; partySize: number; time: string; until: { date: string; time: string; today: boolean }; terms: string | null }
+  | { state: "paying"; date: string; partySize: number; time: string; payToken: string }
   | { state: "booked"; date: string; partySize: number; time: string };
 
 const TEXTS = {
@@ -26,6 +28,7 @@ const TEXTS = {
     leftText: "Ihre Angaben sind gelöscht.",
     offeredTitle: "Ein Tisch ist für Sie frei",
     until: (until: string) => `Er wird bis ${until} für Sie gehalten.`,
+    payingTitle: "Noch ein Schritt",
     accept: "Tisch nehmen",
     decline: "Passt nicht",
     bookedTitle: "Ihr Tisch ist reserviert",
@@ -46,6 +49,7 @@ const TEXTS = {
     leftText: "Your details have been deleted.",
     offeredTitle: "A table is free for you",
     until: (until: string) => `It is held for you until ${until}.`,
+    payingTitle: "One step left",
     accept: "Take the table",
     decline: "Does not suit me",
     bookedTitle: "Your table is reserved",
@@ -102,7 +106,17 @@ export function WaitlistClient({
   const over = left || view.state === "over";
   const title = left
     ? t.left
-    : { over: t.overTitle, waiting: t.waitingTitle, offered: t.offeredTitle, booked: t.bookedTitle }[view.state];
+    : { over: t.overTitle, waiting: t.waitingTitle, offered: t.offeredTitle, paying: t.payingTitle, booked: t.bookedTitle }[view.state];
+
+  // The table is theirs once the card or the deposit is there.
+  if (!left && view.state === "paying") {
+    return (
+      <div className="max-w-xl mx-auto px-6 py-8 space-y-6">
+        <h2 className="font-display text-xl font-semibold text-[var(--color-on-surface)]">{title}</h2>
+        <PayClient slug={slug} token={view.payToken} lang={lang} />
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-xl mx-auto px-4 sm:px-6 py-8 space-y-6">
@@ -125,6 +139,7 @@ export function WaitlistClient({
                 ? t.until(`${view.until.today ? "" : `${day(view.until.date)}, `}${t.uhr(view.until.time)}`)
                 : t.bookedText}
           </p>
+          {view.state === "offered" && view.terms && <p className="text-sm text-[var(--color-on-surface)]">{view.terms}</p>}
         </>
       )}
 

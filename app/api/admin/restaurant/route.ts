@@ -69,6 +69,7 @@ const PERMISSION_BY_FIELD: Record<keyof RestaurantUpdate, RestaurantPermission> 
   guaranteeCentsPerPerson: "settings.booking_rules",
   guaranteeFromPartySize: "settings.booking_rules",
   guaranteeDeadlineHours: "settings.booking_rules",
+  guaranteePayHours: "settings.booking_rules",
 
   // Whose public holidays the opening hours offer
   federalState: "settings.hours",

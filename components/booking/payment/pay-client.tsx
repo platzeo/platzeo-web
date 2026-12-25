@@ -7,26 +7,37 @@ import { Button } from "@/components/ui/button";
 import { api, ApiError } from "@/lib/api";
 import type { BookingLang } from "@/lib/booking-errors";
 import { formatBookingDate, getBookingStrings, translateBookingError } from "@/lib/booking-i18n";
-import { formatCents } from "@/lib/payments/guarantee";
+import { formatCents, formatMoment } from "@/lib/payments/guarantee";
 import type { PaymentView } from "@/lib/payments/booking";
 import { PaymentFields, type PaymentFieldsHandle } from "./payment-fields";
 import { paymentTexts } from "./payment-texts";
+import { TicketCode } from "./ticket-code";
 
 /** How often the page asks again while Stripe is still working on the payment. */
 const ASK_AGAIN_MS = 3000;
 
-function PickAgain({ lang }: { lang: BookingLang }) {
-  return (
-    <Link
-      href={`/?lang=${lang}`}
-      className="gradient-primary primary-edge flex h-12 items-center justify-center rounded-[6px] text-base font-medium text-[var(--color-on-primary)]"
-    >
-      {paymentTexts(lang).pickAgain}
-    </Link>
-  );
-}
+const AGAIN_CLASS =
+  "gradient-primary primary-edge flex h-12 w-full items-center justify-center rounded-[6px] text-base font-medium text-[var(--color-on-primary)]";
 
-export function PayClient({ slug, token, lang }: { slug: string; token: string | null; lang: BookingLang }) {
+/**
+ * How a payment stands, and the card fields while it is open. The payment
+ * page, the waitlist page and the last step of an event or an activity.
+ * `onOver`: paid or ended. `onAgain`: start over in place, else a link to
+ * the booking page does.
+ */
+export function PayClient({
+  slug,
+  token,
+  lang,
+  onOver,
+  onAgain,
+}: {
+  slug: string;
+  token: string | null;
+  lang: BookingLang;
+  onOver?: () => void;
+  onAgain?: () => void;
+}) {
   const t = paymentTexts(lang);
   const b = getBookingStrings(lang);
   const fields = useRef<PaymentFieldsHandle>(null);
@@ -35,6 +46,14 @@ export function PayClient({ slug, token, lang }: { slug: string; token: string |
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
+  const tellOver = useRef(onOver);
+  useEffect(() => {
+    tellOver.current = onOver;
+  });
+  const ended = view !== null && view.state !== "open";
+  useEffect(() => {
+    if (ended) tellOver.current?.();
+  }, [ended]);
 
   const look = useCallback(async () => {
     if (!token) {
@@ -74,15 +93,21 @@ export function PayClient({ slug, token, lang }: { slug: string; token: string |
     setBusy(true);
     const refused = await fields.current.confirm(view.stripe.clientSecret, view.url);
     const next = await look();
-    if (next?.state === "open") setProblem(refused ?? (next.purpose === "fee" ? t.awayNoTable : t.away));
+    if (next?.state === "open") setProblem(refused ?? (next.purpose === "fee" ? t.awayNoTable : next.ticket ? t.ticket.away : t.away));
     setBusy(false);
   }
 
+  const ticket = view?.ticket ?? null;
+  const again = onAgain ? (
+    <button type="button" onClick={onAgain} className={AGAIN_CLASS}>{ticket ? t.ticket.again : t.pickAgain}</button>
+  ) : (
+    <Link href={`/?lang=${lang}`} className={AGAIN_CLASS}>{ticket ? t.ticket.again : t.pickAgain}</Link>
+  );
   if (failed) {
     return (
       <div className="space-y-6">
         <p role="alert" className="text-sm">{failed}</p>
-        <PickAgain lang={lang} />
+        {again}
       </div>
     );
   }
@@ -109,9 +134,14 @@ export function PayClient({ slug, token, lang }: { slug: string; token: string |
   if (view.state === "done") {
     return (
       <div role="status" className="space-y-2">
-        <h2 className="font-display text-xl font-semibold">{r.status === "pending" ? t.doneRequest : t.doneConfirmed}</h2>
+        <h2 className="font-display text-xl font-semibold">{ticket ? t.ticket.done : r.status === "pending" ? t.doneRequest : t.doneConfirmed}</h2>
+        {ticket && <p className="text-sm font-medium">{ticket.title}</p>}
         <p className="text-sm font-medium">{visit}</p>
-        <p className="text-sm text-[var(--color-on-surface-variant)]">{t.mailComes}</p>
+        {ticket?.code ? (
+          <TicketCode key={ticket.code} slug={slug} code={ticket.code} lang={lang} />
+        ) : (
+          <p className="text-sm text-[var(--color-on-surface-variant)]">{t.mailComes}</p>
+        )}
       </div>
     );
   }
@@ -119,20 +149,40 @@ export function PayClient({ slug, token, lang }: { slug: string; token: string |
     return (
       <div className="space-y-6">
         <p role="alert" className="text-sm">
-          {view.state === "expired" ? t.timeUp : t.cancelled} {view.refund && t.refund(view.refund)}
+          {ticket ? (view.state === "expired" ? t.ticket.timeUp : t.ticket.cancelled) : view.state === "expired" ? t.timeUp : t.cancelled} {view.refund && t.refund(view.refund)}
         </p>
-        <PickAgain lang={lang} />
+        {again}
       </div>
     );
   }
   return (
     <div className="space-y-6">
       {/* What a fee is for comes first, a booking is known. */}
-      {view.purpose === "fee" ? terms : <p className="text-sm font-medium">{visit}</p>}
+      {view.purpose === "fee" ? (
+        terms
+      ) : (
+        <div className="space-y-1 text-sm">
+          {ticket && <p className="font-display text-base font-semibold [overflow-wrap:anywhere]">{ticket.title}</p>}
+          <p className="font-medium">{visit}</p>
+          {view.keptUntil && <p className="text-[var(--color-on-surface-variant)]">{t.keptUntil(formatMoment(new Date(view.keptUntil), lang))}</p>}
+          {ticket && (
+            <dl className="space-y-1 pt-3">
+              <div className="flex justify-between gap-4 font-semibold">
+                <dt>{t.total}</dt>
+                <dd data-testid="payment-total">{formatCents(view.amount, lang)}</dd>
+              </div>
+              <div className="flex justify-between gap-4 text-[var(--color-on-surface-variant)]">
+                <dt className="flex-shrink-0">{t.seller}</dt>
+                <dd className="text-right [overflow-wrap:anywhere]">{ticket.seller}</dd>
+              </div>
+            </dl>
+          )}
+        </div>
+      )}
       {view.stripe ? (
         <PaymentFields ref={fields} kind={view.kind} amount={view.amount} stripe={view.stripe} lang={lang} onReady={setReady} />
       ) : (
-        <p role="status" className="text-sm text-[var(--color-on-surface-variant)]">{view.purpose === "fee" ? t.awayNoTable : t.away}</p>
+        <p role="status" className="text-sm text-[var(--color-on-surface-variant)]">{view.purpose === "fee" ? t.awayNoTable : ticket ? t.ticket.away : t.away}</p>
       )}
       {view.purpose === "booking" && terms}
       {problem && <p role="alert" className="text-sm text-[var(--color-error)]">{problem}</p>}

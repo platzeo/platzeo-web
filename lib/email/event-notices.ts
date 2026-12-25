@@ -83,6 +83,8 @@ export interface EventNoticeParams {
   /** When the event ends; the mail then shows "19:00–22:00" like the confirmation (S2CB-02). */
   eventEndsAt?: Date | null;
   partySize: number;
+  /** What becomes of the money of a guest who has paid. */
+  note?: string | null;
   /** `restaurants.bookingLanguage`; anything but "en" is German. */
   lang?: EmailLang | string | null;
 }
@@ -126,6 +128,7 @@ function noticeHtml(kind: "signupCancelled" | "eventCancelled", params: EventNot
       [c.dateTime, `${h(date)}, ${h(time)}`],
       [c.persons, h(params.partySize)],
     ])}
+    ${params.note ? paragraph(h(params.note)) : ""}
     ${contact}
   `,
     "event",

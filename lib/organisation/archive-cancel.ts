@@ -21,6 +21,8 @@
  * and the report follow after the commit (`announceCancelledAhead`).
  */
 import { and, eq, gt, gte, inArray } from "drizzle-orm";
+import { wasInvited } from "@/lib/payments/store";
+import { ticketCancelled } from "@/lib/tickets/cancel";
 import {
   eventSignups,
   events,
@@ -176,6 +178,9 @@ export async function cancelBookingsAhead(
     for (const signup of rows) {
       const found = eventOf.get(signup.id);
       if (!found) continue;
+      await ticketCancelled(tx, { type: "signup", row: found.signup, event: found.event }, { by, now });
+      // Whoever was still paying has heard of nothing.
+      if (found.signup.waitingFor === "payment") continue;
       await recordEvent(
         by,
         {
@@ -194,7 +199,7 @@ export async function cancelBookingsAhead(
 
   // ── Activity bookings ──
   const bookingRows = await tx
-    .select({ booking: resourceBookings, guest: guests, resourceName: resources.name })
+    .select({ booking: resourceBookings, guest: guests, resource: resources, resourceName: resources.name })
     .from(resourceBookings)
     .leftJoin(resources, eq(resourceBookings.resourceId, resources.id))
     .leftJoin(
@@ -226,6 +231,9 @@ export async function cancelBookingsAhead(
       const was = found.get(booking.id);
       if (!was) continue;
       const resourceName = was.resourceName ?? "Aktivität";
+      if (was.resource) await ticketCancelled(tx, { type: "activity", row: was.booking, resource: was.resource }, { by, now });
+      // Whoever was still paying has heard of nothing, unless the restaurant had said yes.
+      if (was.booking.waitingFor === "payment" && !(await wasInvited(tx, "activity", booking.id))) continue;
       await recordEvent(
         by,
         {

@@ -23,7 +23,7 @@ import {
 import { relations, sql } from "drizzle-orm";
 import type { ImpressumData } from "../legal/impressum";
 import type { SpecialHours } from "../calendar-closures";
-import type { AcceptedTerms } from "../payments/guarantee";
+import type { AcceptedTerms, PaymentKind, PaymentMode, PaymentSubject } from "../payments/guarantee";
 
 // ─── Enums ──────────────────────────────────────────────────────────
 
@@ -264,6 +264,8 @@ export const restaurants = pgTable(
     guaranteeCentsPerPerson: integer("guarantee_cents_per_person").notNull().default(2000),
     guaranteeFromPartySize: smallint("guarantee_from_party_size").notNull().default(6),
     guaranteeDeadlineHours: smallint("guarantee_deadline_hours").notNull().default(24),
+    /** How long a group has to pay or to leave a card once the restaurant said yes (0088). */
+    guaranteePayHours: smallint("guarantee_pay_hours").notNull().default(24),
     tableWarningMinutes: smallint("table_warning_minutes").notNull().default(30),
     /** From this many no-shows on staff see a warning at the guest (0086, lib/no-shows). */
     noShowWarnAfter: smallint("no_show_warn_after").notNull().default(2),
@@ -363,6 +365,7 @@ export const restaurants = pgTable(
         AND ${t.guaranteeFromPartySize} >= 1
         AND ${t.guaranteeDeadlineHours} BETWEEN 0 AND 336`,
     ),
+    check("restaurants_guarantee_pay", sql`${t.guaranteePayHours} BETWEEN 1 AND 336`),
     index("restaurants_directory_idx").on(t.name).where(sql`${t.directoryListed}`),
   ]
 );
@@ -2333,6 +2336,12 @@ export const events = pgTable(
     signupCapacity: smallint("signup_capacity"),
     signupClosesAt: timestamp("signup_closes_at", { withTimezone: true }),
     signupPriceCents: integer("signup_price_cents"),
+    /** "online": paid with the sign-up (0088, lib/tickets). */
+    paymentMode: varchar("payment_mode", { length: 8 }).$type<PaymentMode>().notNull().default("on_site"),
+    /** Until so many hours before the start a guest who cancels gets the money back. */
+    refundHours: smallint("refund_hours").notNull().default(48),
+    /** Called off: not on the booking page any more, everybody who paid gets it back. */
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
     // Block mode
     blockEnabled: boolean("block_enabled").notNull().default(false),
     blockWholeHouse: boolean("block_whole_house").notNull().default(false),
@@ -2344,6 +2353,7 @@ export const events = pgTable(
     index("events_restaurant_starts_idx").on(t.restaurantId, t.startsAt),
     uniqueIndex("events_restaurant_slug_idx").on(t.restaurantId, t.slug),
     index("events_published_idx").on(t.restaurantId, t.published),
+    check("events_payment", sql`${t.paymentMode} IN ('on_site', 'online') AND ${t.refundHours} BETWEEN 0 AND 2160`),
   ],
 );
 
@@ -2372,6 +2382,10 @@ export const eventSignups = pgTable(
     partySize: smallint("party_size").notNull().default(1),
     notes: text("notes"),
     status: eventSignupStatusEnum("status").notNull().default("confirmed"),
+    /** "payment": a pending one whose guest is still paying (0088). */
+    waitingFor: varchar("waiting_for", { length: 16 }).$type<"payment">(),
+    /** The party is there: the code was read, or somebody ticked it off. */
+    arrivedAt: timestamp("arrived_at", { withTimezone: true }),
     // The language the guest signed up in ("de" | "en"), sent by the form. NULL
     // (staff entered it, or an older row): the restaurant's booking language.
     lang: varchar("lang", { length: 5 }),
@@ -2463,6 +2477,10 @@ export const resources = pgTable(
     priceCents: integer("price_cents").notNull().default(0),
     taxRate: smallint("tax_rate").notNull().default(19),
     cancellationHours: smallint("cancellation_hours").notNull().default(24),
+    /** "online": paid with the booking, or after the yes to a request (0088, lib/tickets). */
+    paymentMode: varchar("payment_mode", { length: 8 }).$type<PaymentMode>().notNull().default("on_site"),
+    /** How long a guest has to pay once a request was accepted. */
+    payWithinHours: smallint("pay_within_hours").notNull().default(24),
     confirmationMode: confirmationModeEnum("confirmation_mode").notNull().default("instant"),
     isOnlineBookable: boolean("is_online_bookable").notNull().default(true),
     isActive: boolean("is_active").notNull().default(true),
@@ -2482,6 +2500,7 @@ export const resources = pgTable(
   (t) => [
     index("resources_restaurant_idx").on(t.restaurantId),
     index("resources_category_idx").on(t.categoryId),
+    check("resources_payment", sql`${t.paymentMode} IN ('on_site', 'online') AND ${t.payWithinHours} BETWEEN 1 AND 336`),
   ],
 );
 
@@ -2541,6 +2560,8 @@ export const resourceBookings = pgTable(
     endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
     partySize: smallint("party_size").notNull().default(1),
     status: resourceBookingStatusEnum("status").notNull().default("pending"),
+    /** "payment": a pending one whose guest has to pay (0088). Else it waits for the restaurant. */
+    waitingFor: varchar("waiting_for", { length: 16 }).$type<"payment">(),
     priceCents: integer("price_cents").notNull().default(0),
     notes: text("notes"),
     source: bookingSourceEnum("source").notNull().default("online"),
@@ -3213,8 +3234,9 @@ export const guestPayments = pgTable(
     accountId: uuid("account_id")
       .notNull()
       .references(() => paymentAccounts.id, { onDelete: "restrict" }),
-    kind: varchar("kind", { length: 16 }).$type<"card" | "deposit">().notNull(),
-    subjectType: varchar("subject_type", { length: 16 }).$type<"reservation">().notNull(),
+    kind: varchar("kind", { length: 16 }).$type<PaymentKind>().notNull(),
+    /** What it is for: a reservation, an event sign-up or an activity booking (lib/payments/subjects.ts). */
+    subjectType: varchar("subject_type", { length: 16 }).$type<PaymentSubject>().notNull(),
     subjectId: uuid("subject_id").notNull(),
     guestId: uuid("guest_id").references(() => guests.id, { onDelete: "set null" }),
     currency: varchar("currency", { length: 3 }).notNull().default("eur"),
@@ -3236,6 +3258,8 @@ export const guestPayments = pgTable(
     /** From then on the table goes, whatever Stripe says. */
     giveUpAt: timestamp("give_up_at", { withTimezone: true }),
     overdueReportedAt: timestamp("overdue_reported_at", { withTimezone: true }),
+    /** The restaurant said yes and the guest got a link: paid until `hold_until`, or the place is free again (0088). */
+    invitedAt: timestamp("invited_at", { withTimezone: true }),
     /** Of the random key the booking form sent: only the same browser gets the payment again. */
     browserKeyHash: varchar("browser_key_hash", { length: 64 }),
     /** One customer per payment, made before the first intent: a lost intent is found through it. */
@@ -3265,7 +3289,7 @@ export const guestPayments = pgTable(
     index("guest_payments_guest_idx").on(t.guestId),
     index("guest_payments_deducted_by_idx").on(t.deductedBy),
     index("guest_payments_open_idx").on(t.holdUntil).where(sql`${t.status} = 'open'`),
-    check("guest_payments_kind", sql`${t.kind} IN ('card', 'deposit')`),
+    check("guest_payments_kind", sql`${t.kind} IN ('card', 'deposit', 'ticket')`),
     check(
       "guest_payments_status",
       sql`${t.status} IN ('open', 'secured', 'paid', 'expired', 'cancelled', 'released', 'skipped')`,

@@ -178,7 +178,7 @@ export type WebhookResourceBooking = {
 
 export type WebhookPayment = {
   id: string;
-  /** card: a card on file. deposit: money paid ahead. */
+  /** card: a card on file. deposit: money paid ahead. ticket: an event or an activity, paid in full. */
   kind: string;
   /** open | secured | paid | expired | cancelled | released | skipped */
   status: string;
@@ -187,7 +187,10 @@ export type WebhookPayment = {
   paid: number;
   refunded: number;
   currency: string;
+  /** What it is for: one of the three. */
   reservationId: string | null;
+  signupId: string | null;
+  bookingId: string | null;
 };
 
 type CancelledBy = "guest" | "restaurant" | "expired";
@@ -458,6 +461,15 @@ function bookingPayload(row: Row): WebhookResourceBooking {
   };
 }
 
+/** Who signs up for an event is not in the guest list. */
+function paymentGuest(row: Row | null): WebhookGuest | Omit<WebhookGuest, "id"> | null {
+  const guest = guestPayload(row);
+  if (!guest || guest.id) return guest;
+  const { id: _none, ...person } = guest;
+  void _none;
+  return person;
+}
+
 function paymentPayload(row: Row): WebhookPayment {
   return {
     id: String(row.id ?? ""),
@@ -468,6 +480,8 @@ function paymentPayload(row: Row): WebhookPayment {
     refunded: int(row.refunded),
     currency: String(row.currency ?? "eur"),
     reservationId: row.subjectType === "reservation" ? text(row.subjectId) : null,
+    signupId: row.subjectType === "signup" ? text(row.subjectId) : null,
+    bookingId: row.subjectType === "activity" ? text(row.subjectId) : null,
   };
 }
 
@@ -547,7 +561,7 @@ export function webhookData(
     return {
       payment: paymentPayload(isRow(raw.payment) ? raw.payment : {}),
       amount: int(raw.amount),
-      guest: guestPayload(isRow(raw.guest) ? raw.guest : null),
+      guest: paymentGuest(isRow(raw.guest) ? raw.guest : null),
     };
   }
   if (event.startsWith("guest.")) {

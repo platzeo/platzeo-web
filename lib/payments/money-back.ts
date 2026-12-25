@@ -7,11 +7,11 @@ import { and, eq } from "drizzle-orm";
 import type Stripe from "stripe";
 import { guestPayments, paymentAccounts, paymentAttempts, paymentDisputes, paymentRefunds } from "@/lib/db/schema";
 import type { Tx } from "@/lib/events";
-import { queueReservationMail } from "@/lib/events/mail/guest-queue";
 import { announce, type AfterCommit } from "./announce";
 import { recordPayment } from "./settle";
 import { shareChanged } from "./our-share";
 import { OPEN_DISPUTES, lockPayment, newKey, wakePaymentWork, type Attempt, type Refund } from "./store";
+import { queueRefundMail } from "./subjects";
 
 const RANK: Record<Refund["state"], number> = { requested: 0, pending: 1, succeeded: 2, failed: 3, canceled: 3 };
 
@@ -42,17 +42,17 @@ export async function applyRefund(
     })
     .where(eq(paymentRefunds.id, refundId));
   await shareChanged(tx, refund.attemptId);
-  // Stripe has it: now it is true. A cancelled reservation has a mail of its
+  // Stripe has it: now it is true. A cancelled booking has a mail of its
   // own that says so, and what the restaurant sent from Stripe's pages it
   // tells the guest itself.
-  if (refund.state === "requested" && (state === "pending" || state === "succeeded") && ["staff", "late", "corrected"].includes(refund.reason) && locked.reservation) {
-    await queueReservationMail(tx, "reservation.refund", locked.reservation, { moment: refund.id, refundId: refund.id });
+  if (refund.state === "requested" && (state === "pending" || state === "succeeded") && ["staff", "late", "corrected", "fewer"].includes(refund.reason) && locked.subject) {
+    await queueRefundMail(tx, locked.subject, refund.id);
   }
   if (state === "succeeded") {
     announce(after, "payment.refunded", refund.paymentId, refund.amount);
-    await recordPayment(tx, { system: "stripe" }, "payment.refunded", locked.payment, locked.reservation, refund.amount);
+    await recordPayment(tx, { system: "stripe" }, "payment.refunded", locked.payment, locked.subject, refund.amount);
   } else if (state !== "pending") {
-    await recordPayment(tx, { system: "stripe" }, "payment.refund_failed", locked.payment, locked.reservation, refund.amount, { kind: "payment.refund_failed", entityId: refund.id });
+    await recordPayment(tx, { system: "stripe" }, "payment.refund_failed", locked.payment, locked.subject, refund.amount, { kind: "payment.refund_failed", entityId: refund.id });
   }
 }
 
@@ -145,7 +145,7 @@ export async function disputeReported(tx: Tx, stripeAccount: string, dispute: St
       .values({ paymentId: attempt.paymentId, attemptId: attempt.id, stripeDisputeId: dispute.id, ...said })
       .returning({ id: paymentDisputes.id });
     announce(after, "payment.disputed", attempt.paymentId, dispute.amount);
-    await recordPayment(tx, { system: "stripe" }, "payment.disputed", locked.payment, locked.reservation, dispute.amount, { kind: "payment.dispute", entityId: row.id });
+    await recordPayment(tx, { system: "stripe" }, "payment.disputed", locked.payment, locked.subject, dispute.amount, { kind: "payment.dispute", entityId: row.id });
   } else if (OPEN_DISPUTES.includes(known.state)) {
     await tx.update(paymentDisputes).set(said).where(eq(paymentDisputes.id, known.id));
   }

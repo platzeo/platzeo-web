@@ -27,6 +27,11 @@ import { dateStrInTz, zonedDateTime } from "@/lib/dates";
 import { recordEvent, recordReservationCreated, type EventBy, type Tx } from "@/lib/events";
 import { shortDate } from "@/lib/events/diff";
 import { queueReservationMail, queueWaitlistMail } from "@/lib/events/mail/guest-queue";
+import { guestLangOf } from "@/lib/guest-language";
+import { guaranteeOf, holdForPayment, type Guarantee } from "@/lib/payments/booking";
+import { paymentAfterCancel } from "@/lib/payments/follow";
+import { lockLivePayment, paymentOfReservation } from "@/lib/payments/store";
+import { bookingLink, type PaymentLink } from "@/lib/payments/token";
 import { changeReservationIn, type Reservation } from "@/lib/reservation-change";
 import { dispatchWebhook, type WebhookEvent } from "@/lib/webhooks";
 import { entryLabel } from "./label";
@@ -146,6 +151,9 @@ async function lockEntry(tx: Tx, restaurantId: string, entryId: string): Promise
  */
 async function deleteOffer(tx: Tx, entry: WaitlistEntry, now: Date): Promise<void> {
   if (!entry.reservationId) return;
+  // The guest had begun to pay for it: the payment ends, and what arrives all the same goes back.
+  const payment = await lockLivePayment(tx, "reservation", entry.reservationId);
+  if (payment) await paymentAfterCancel(tx, payment, { late: false, byGuest: false, declined: true, now });
   await releaseReservationQuota(tx, entry.reservationId, { now });
   await deleteOffers(tx, and(eq(reservations.id, entry.reservationId), eq(reservations.status, "pending"))!);
 }
@@ -280,10 +288,10 @@ export async function endOffer(
     if (!entry?.reservationId || entry.status !== "offered") return false;
     if (options.expiredBy) {
       const [offer] = await tx
-        .select({ until: reservations.offeredUntil })
+        .select({ until: reservations.offeredUntil, waitingFor: reservations.waitingFor })
         .from(reservations)
         .where(eq(reservations.id, entry.reservationId));
-      if (!offer?.until || offer.until > options.expiredBy) return false;
+      if (!offer?.until || offer.until > options.expiredBy || offer.waitingFor === "payment") return false;
     }
     await tx
       .update(waitlistEntries)
@@ -302,11 +310,15 @@ export async function endOffer(
   });
 }
 
-export type AcceptResult = { ok: true; reservation: Reservation } | { ok: false; reason: "gone" | "expired" };
+/** `payment`: the table is theirs once that is done. */
+export type AcceptResult = { ok: true; reservation: Reservation; payment?: PaymentLink } | { ok: false; reason: "gone" | "expired" };
 
 /**
  * The guest takes the offered table, or staff do it for a guest on the phone
- * (`by`). It is held for them, so nothing can be in the way.
+ * (`by`). It is held for them, so nothing can be in the way. Where no-show
+ * protection asks for a card or a deposit, the guest is asked for it first,
+ * within the time of the offer and at least a quarter of an hour. Staff
+ * have the guest on the phone and decide themselves.
  */
 export async function acceptOffer(
   restaurantId: string,
@@ -321,6 +333,8 @@ export async function acceptOffer(
   if (!entry) return { ok: false, reason: "gone" };
   if (entry.status === "waiting" || !entry.reservationId) return { ok: false, reason: "expired" };
   const reservationId = entry.reservationId;
+  const guarantee = by ? null : await guaranteeOfOffer(entry, now);
+  if (guarantee?.usable) return payForOffer(entry, reservationId, guarantee, now);
 
   const result = await db.transaction(async (tx) => {
     const change = await changeReservationIn(tx, {
@@ -336,6 +350,8 @@ export async function acceptOffer(
         const [guest] = await tx.select().from(guests).where(eq(guests.id, after.guestId)).limit(1);
         // For the restaurant this is the moment the reservation comes in.
         await recordReservationCreated(by ?? { guest: guest ?? null }, { reservation: after, guest }, tx);
+        // Asked for, but the restaurant's account takes nothing right now: the row says so.
+        if (guarantee) await holdForPayment(tx, { reservation: after, guarantee, now });
         await queueReservationMail(tx, "reservation.confirmed", after, { moment: after.updatedAt, now });
       },
     });
@@ -354,6 +370,49 @@ export async function acceptOffer(
   return { ok: true, reservation };
 }
 
+async function guaranteeOfOffer(entry: WaitlistEntry, now: Date): Promise<Guarantee | null> {
+  const [found] = await db
+    .select({ restaurant: restaurants, offer: reservations })
+    .from(reservations)
+    .innerJoin(restaurants, eq(restaurants.id, reservations.restaurantId))
+    .where(eq(reservations.id, entry.reservationId!));
+  if (!found) return null;
+  const { restaurant, offer } = found;
+  const { date, time, partySize } = offer;
+  return guaranteeOf(restaurant, { date, time, partySize, request: false, lang: guestLangOf(entry, restaurant.bookingLanguage) }, now);
+}
+
+/** The offer waits for the payment now, not for an answer. Pressed twice it is the same payment. */
+async function payForOffer(entry: WaitlistEntry, reservationId: string, guarantee: Guarantee, now: Date): Promise<AcceptResult> {
+  const link = await db.transaction(async (tx) => {
+    let made: PaymentLink | null = null;
+    const change = await changeReservationIn(tx, {
+      restaurantId: entry.restaurantId,
+      id: reservationId,
+      by: { guest: null },
+      now,
+      record: false,
+      answersOffer: true,
+      patch: (current) =>
+        current.status === "pending" && current.waitingFor !== "payment" && current.offeredUntil && current.offeredUntil > now
+          ? { waitingFor: "payment" }
+          : null,
+      also: async (inner, { after }) => {
+        const quarter = new Date(now.getTime() + 15 * 60_000);
+        const holdUntil = after.offeredUntil! > quarter ? after.offeredUntil! : quarter;
+        made = await holdForPayment(inner, { reservation: after, guarantee, holdUntil, now });
+      },
+    });
+    return change.ok ? (made as PaymentLink | null) : null;
+  });
+  const [reservation] = await db.select().from(reservations).where(eq(reservations.id, reservationId));
+  if (!reservation) return { ok: false, reason: "expired" };
+  if (link) return { ok: true, reservation, payment: link };
+  if (reservation.status === "confirmed") return { ok: true, reservation };
+  const running = reservation.waitingFor === "payment" ? await paymentOfReservation(reservationId) : null;
+  return running?.status === "open" ? { ok: true, reservation, payment: bookingLink(running) } : { ok: false, reason: "expired" };
+}
+
 // ─── The cron ───────────────────────────────────────────────────────
 
 export type WaitlistReport = { offersEnded: number; told: number };
@@ -366,7 +425,15 @@ export async function checkWaitlists(now: Date = new Date()): Promise<WaitlistRe
       .select({ id: waitlistEntries.id, restaurantId: waitlistEntries.restaurantId })
       .from(waitlistEntries)
       .innerJoin(reservations, eq(reservations.id, waitlistEntries.reservationId))
-      .where(and(eq(waitlistEntries.status, "offered"), eq(reservations.status, "pending"), lte(reservations.offeredUntil, now)));
+      .where(
+        and(
+          eq(waitlistEntries.status, "offered"),
+          eq(reservations.status, "pending"),
+          lte(reservations.offeredUntil, now),
+          // Taken, and the guest is paying: that payment has an end of its own (lib/payments/work.ts).
+          ne(reservations.waitingFor, "payment"),
+        ),
+      );
     for (const entry of over) {
       try {
         if (await endOffer(entry.restaurantId, entry.id, { system: "cron" }, { expiredBy: now, now })) report.offersEnded++;

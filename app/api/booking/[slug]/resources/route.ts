@@ -9,6 +9,7 @@ import { and, eq } from "drizzle-orm";
 import { restaurantIsLive } from "@/lib/availability";
 import { bookingErrorResponse, requestedBookingLang } from "@/lib/booking-errors";
 import { loadBookingGate } from "@/lib/billing/gate";
+import { canSell } from "@/lib/tickets/settings";
 import { restaurantImagePath } from "@/lib/restaurant-image";
 
 const CORS = { "Access-Control-Allow-Origin": "*" };
@@ -35,6 +36,7 @@ export async function GET(
       bookingPageActive: restaurants.bookingPageActive,
       status: restaurants.status,
       overPlanLimit: restaurants.overPlanLimit,
+      orgId: restaurants.orgId,
     })
     .from(restaurants)
     .where(eq(restaurants.slug, slug))
@@ -79,7 +81,11 @@ export async function GET(
 
   // An activity in a category that is switched off is not offered.
   const activeCategoryIds = new Set(cats.map((c) => c.id));
-  const offered = items.filter((r) => !r.categoryId || activeCategoryIds.has(r.categoryId));
+  const inUse = items.filter((r) => !r.categoryId || activeCategoryIds.has(r.categoryId));
+  const paidOnline = (r: (typeof items)[number]) => r.paymentMode === "online" && r.priceMode !== "free" && r.priceCents > 0;
+  // What cannot be paid right now cannot be booked.
+  const sells = inUse.some(paidOnline) && (await canSell(restaurant.orgId));
+  const offered = inUse.filter((r) => sells || !paidOnline(r));
 
   return Response.json(
     {
@@ -109,6 +115,7 @@ export async function GET(
         priceMode: r.priceMode,
         priceCents: r.priceCents,
         cancellationHours: r.cancellationHours,
+        paidOnline: paidOnline(r),
         confirmationMode: r.confirmationMode,
       })),
       bookingOpen: true,

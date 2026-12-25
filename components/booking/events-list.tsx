@@ -2,7 +2,13 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, useCallback } from "react";
 import { CalendarClock, Users, Loader2, Check } from "lucide-react";
+import { browserKey, forgetBrowserKey } from "@/components/booking/payment/browser-key";
+import { paymentTexts } from "@/components/booking/payment/payment-texts";
+import { TicketCheckout } from "@/components/booking/payment/ticket-checkout";
+import { api } from "@/lib/api";
 import { translateBookingError } from "@/lib/booking-i18n";
+import type { PaymentView } from "@/lib/payments/booking";
+import { formatCents } from "@/lib/payments/guarantee";
 import { ownImagePath } from "@/lib/own-image";
 import {
   EVENT_CLOCK,
@@ -28,6 +34,8 @@ interface PublicEvent {
   signupCapacity: number | null;
   signupClosesAt: string | null;
   signupPriceCents: number | null;
+  /** Paid with the sign-up, not at the restaurant. */
+  paidOnline?: boolean;
   signupCount: number;
   signupOpen: boolean;
   /** Why signing up is closed; absent in answers of an older server. */
@@ -59,6 +67,7 @@ const STRINGS = {
     guests: "Personen",
     notes: "Notiz (optional)",
     submit: "Anmeldung absenden",
+    toPayment: (total: string) => `Weiter zur Zahlung, ${total}`,
     signupFailed: "Die Anmeldung hat nicht geklappt. Bitte versuchen Sie es erneut.",
     // True for a second sign-up of the same address too: the form cannot
     // know of the first one, the mail says what is entered (S2GU-02).
@@ -88,6 +97,7 @@ const STRINGS = {
     guests: "Guests",
     notes: "Note (optional)",
     submit: "Submit sign-up",
+    toPayment: (total: string) => `Continue to payment, ${total}`,
     signupFailed: "The sign-up did not go through. Please try again.",
     doneTitle: "Sign-up confirmed",
     doneText:
@@ -190,6 +200,10 @@ export function EventsList({ slug, heading, lang = "de", privacyUrl, restaurantN
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  /** The places are held and the guest pays. */
+  const [payment, setPayment] = useState<PaymentView | null>(null);
+  /** There is a sign-up with this address already: the mailbox says how it stands. */
+  const [repeated, setRepeated] = useState(false);
   // The button that opened the form, to give the focus back to it: in the
   // embed the list is drawn again when the form closes.
   const sectionRef = useRef<HTMLElement>(null);
@@ -215,21 +229,35 @@ export function EventsList({ slug, heading, lang = "de", privacyUrl, restaurantN
     reload();
   }, [reload]);
 
+  /** Closed before it was paid: the places are free again at once. */
+  function letGo() {
+    if (payment && !paymentOver.current && !embedded) void api.booking.leavePayment(slug, payment.token).catch(() => {});
+    setPayment(null);
+  }
+  const paymentOver = useRef(false);
+
   // Back closes the sign-up form instead of leaving the page.
   useHistoryDepth(
     active ? 1 : 0,
     (depth) => {
       if (depth > 0) return false;
+      letGo();
       setActive(null);
     },
     "platzeoEvent",
   );
-  const close = () => setActive(null);
+  const close = () => {
+    letGo();
+    setActive(null);
+  };
 
   function openEvent(ev: PublicEvent) {
     openedId.current = ev.id;
     setActive(ev);
     setDone(false);
+    setRepeated(false);
+    setPayment(null);
+    paymentOver.current = false;
     setErrorMsg(null);
     setForm(EMPTY_FORM);
   }
@@ -246,7 +274,7 @@ export function EventsList({ slug, heading, lang = "de", privacyUrl, restaurantN
           method: "POST",
           headers: { "Content-Type": "application/json" },
           // With the language of this form: the mails follow it.
-          body: JSON.stringify({ ...form, lang: resolvedLang }),
+          body: JSON.stringify({ ...form, lang: resolvedLang, browserKey: active.paidOnline ? browserKey(slug) : undefined }),
         },
       );
       const data = await res.json().catch(() => ({}));
@@ -255,6 +283,12 @@ export function EventsList({ slug, heading, lang = "de", privacyUrl, restaurantN
         setErrorMsg(data && (data.code || data.error) ? translateBookingError(data, resolvedLang) : t.signupFailed);
         return;
       }
+      if (data.payment) {
+        paymentOver.current = false;
+        setPayment(data.payment as PaymentView);
+        return;
+      }
+      setRepeated(data.repeated === true);
       setDone(true);
       reload();
     } catch {
@@ -267,7 +301,7 @@ export function EventsList({ slug, heading, lang = "de", privacyUrl, restaurantN
   if (loading) return null;
   if (events.length === 0) return null;
 
-  const activePrice = active ? eventPriceLine(active.signupPriceCents, resolvedLang, "commitment") : null;
+  const activePrice = active ? eventPriceLine(active.signupPriceCents, resolvedLang, active.paidOnline ? "card" : "commitment") : null;
   const activeDeadline = active ? deadlineText(active, resolvedLang) : null;
   // One sign-up is one party: as many as are left, and no more than the
   // restaurant takes online (the sign-up route refuses more).
@@ -362,7 +396,7 @@ export function EventsList({ slug, heading, lang = "de", privacyUrl, restaurantN
             <>
               <p>{formatEventRange(active.startsAt, active.endsAt, resolvedLang)}</p>
               {activePrice && <p>{activePrice}</p>}
-              {!done && active.seatsRemaining != null && active.seatsRemaining > 0 && (
+              {!done && !payment && active.seatsRemaining != null && active.seatsRemaining > 0 && (
                 <p>{t.seatsFree(active.seatsRemaining)}</p>
               )}
               {!done && activeDeadline && <p>{activeDeadline}</p>}
@@ -371,23 +405,37 @@ export function EventsList({ slug, heading, lang = "de", privacyUrl, restaurantN
           closeLabel={t.close}
           onClose={close}
           inline={embedded}
-          step={done ? "done" : "form"}
+          step={done ? "done" : payment ? "pay" : "form"}
           restoreFocus={() =>
             openedId.current
               ? (sectionRef.current?.querySelector<HTMLElement>(`[data-event-id="${openedId.current}"]`) ?? null)
               : null
           }
         >
-          {done ? (
+          {payment ? (
+            <TicketCheckout
+              key={payment.token}
+              slug={slug}
+              payment={payment}
+              lang={resolvedLang}
+              place={embedded ? "window" : "page"}
+              onOver={() => {
+                paymentOver.current = true;
+                forgetBrowserKey(slug);
+                reload();
+              }}
+              onAgain={() => setPayment(null)}
+            />
+          ) : done ? (
             <div className="text-center py-6" role="status">
               <div className="w-12 h-12 rounded-full bg-[var(--color-primary-text)]/15 flex items-center justify-center mx-auto mb-3">
                 <Check className="w-6 h-6 text-[var(--color-primary-text)]" aria-hidden="true" />
               </div>
               <p className="text-base font-semibold text-[var(--color-on-surface)] mb-1">
-                {t.doneTitle}
+                {repeated ? paymentTexts(resolvedLang).repeatedTitle : t.doneTitle}
               </p>
               <p className="text-sm text-[var(--color-on-surface-variant)]">
-                {t.doneText}
+                {repeated ? paymentTexts(resolvedLang).repeatedBody(form.email) : t.doneText}
               </p>
               <button
                 type="button"
@@ -514,7 +562,9 @@ export function EventsList({ slug, heading, lang = "de", privacyUrl, restaurantN
                 className="w-full mt-2 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-md bg-[var(--color-primary)] primary-edge text-[var(--color-on-primary)] text-sm font-semibold disabled:opacity-50 cursor-pointer"
               >
                 {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-                {t.submit}
+                {active.paidOnline && active.signupPriceCents
+                  ? t.toPayment(formatCents(active.signupPriceCents * form.partySize, resolvedLang))
+                  : t.submit}
               </button>
               <PrivacyNote lang={lang} purpose="signup" restaurantName={restaurantName} privacyUrl={privacyUrl} />
             </form>
