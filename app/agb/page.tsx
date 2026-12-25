@@ -318,14 +318,22 @@ const sections = [
         </p>
         <p className="mt-3">
           Ist das Kontingent eines Monats ausgeschöpft, werden zunächst vom
-          Kunden erworbene Zusatzreservierungen verbraucht. Danach nimmt die
-          Plattform bis zum Monatsende weitere Online-Reservierungen ohne
-          Berechnung an (je Monat: {GRACE_BY_PLAN}). Ist auch diese Menge
-          ausgeschöpft, wird die Online-Reservierung bis zum Monatsende
-          pausiert: Gäste sehen anstelle des Buchungsformulars den Hinweis,
-          dass derzeit nicht online gebucht werden kann, sowie die
+          Kunden erworbene Zusatzreservierungen verbraucht. Darüber hinaus nimmt
+          die Plattform weitere Online-Reservierungen ohne Berechnung an. Gehen
+          in zwei aufeinanderfolgenden Kalendermonaten mehr
+          Online-Reservierungen ein, als Kontingent und Zusatzreservierungen
+          abdecken, gilt ab dem folgenden Monat eine Grenze: Sind Kontingent
+          und Zusatzreservierungen ausgeschöpft, nimmt die Plattform in diesem
+          Monat nur noch eine begrenzte Zahl weiterer Online-Reservierungen
+          ohne Berechnung an (je Monat: {GRACE_BY_PLAN}). Danach wird die
+          Online-Reservierung bis zum Monatsende geschlossen, es sei denn, der
+          Kunde wechselt in einen höheren Tarif oder erwirbt
+          Zusatzreservierungen. Gäste sehen dann anstelle des Buchungsformulars
+          den Hinweis, dass derzeit nicht online gebucht werden kann, sowie die
           Telefonnummer des Restaurants. Der Kunde kann weiterhin selbst
-          Reservierungen eintragen.
+          Reservierungen eintragen. Die Zählung beginnt neu, sobald Kontingent
+          und Zusatzreservierungen in einem Kalendermonat ausreichen oder der
+          Kunde in einen höheren Tarif wechselt.
         </p>
         <p className="mt-3">
           Zusatzreservierungen können Kunden mit laufendem Abonnement in
