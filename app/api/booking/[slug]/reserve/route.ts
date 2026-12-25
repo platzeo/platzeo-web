@@ -447,7 +447,11 @@ export async function POST(
       // coming (a partner who books with the family address, a new number).
       // Marketing consent is different: a booking proves nothing about who
       // owns the address, so it is set for a new guest only and never
-      // switched on for an existing one from here.
+      // switched on for an existing one from here. The time and the sentence
+      // are stored for both: the restaurant has to be able to show them when
+      // the guest confirms at the newsletter service.
+      const consentText = newsletterConsentText(restaurant.newsletterLabel, lang);
+      const consentOnRecord = sql`(${guests.marketingConsent} AND ${guests.marketingConsentText} IS NOT NULL)`;
       const [guestRow] = await tx
         .insert(guests)
         .values({
@@ -459,7 +463,7 @@ export async function POST(
           marketingConsent,
           // When, and the sentence next to the box (MF-13, lib/consent-text.ts).
           ...(marketingConsent
-            ? { marketingConsentAt: new Date(), marketingConsentText: newsletterConsentText(restaurant.newsletterLabel, lang) }
+            ? { marketingConsentAt: new Date(), marketingConsentText: consentText }
             : {}),
         })
         .onConflictDoUpdate({
@@ -468,6 +472,13 @@ export async function POST(
             firstName,
             lastName,
             ...(phone ? { phone } : {}),
+            // A consent that has its sentence keeps it.
+            ...(marketingConsent
+              ? {
+                  marketingConsentAt: sql`CASE WHEN ${consentOnRecord} THEN ${guests.marketingConsentAt} ELSE now() END`,
+                  marketingConsentText: sql`CASE WHEN ${consentOnRecord} THEN ${guests.marketingConsentText} ELSE ${consentText} END`,
+                }
+              : {}),
             updatedAt: new Date(),
           },
         })
@@ -481,7 +492,7 @@ export async function POST(
       // known guest can be sent there too.
       if (marketingConsent) await wantNewsletter(tx, guest);
 
-      // Our own record of a known guest stays as it is (see above): only the
+      // A known guest is not marked as subscribed here (see above): only the
       // service learns whether the mailbox said yes. The wish goes into the
       // activity log of the restaurant.
       if (!inserted && marketingConsent && !guest.marketingConsent) {

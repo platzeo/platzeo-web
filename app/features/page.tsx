@@ -87,7 +87,7 @@ const groups = [
       {
         title: "DSGVO und Hosting in Deutschland",
         description:
-          "Server in Frankfurt am Main, DSGVO-konforme Datenverarbeitung.",
+          "Server in Deutschland, DSGVO-konforme Datenverarbeitung.",
       },
     ],
   },

@@ -2039,7 +2039,7 @@ Alles zur Abrechnung finden Sie im Admin unter **Einstellungen → Abrechnung**.
 
 ## Testphase
 
-Jeder neue Account startet mit ${TRIAL_DAYS} Tagen Testphase, ohne Kreditkarte. In dieser Zeit gibt es kein Reservierungslimit, und das Treueprogramm ist enthalten. Die Testphase endet am ${TRIAL_DAYS}. Tag um 23:59 Uhr. Es wird nichts automatisch abgebucht. platzeo erinnert Sie per E-Mail: ${TRIAL_REMINDER_DAYS.filter((d) => d > 0).map((d) => (d === 1 ? "1 Tag" : `${d} Tage`)).join(" und ")} vor dem Ende und am letzten Tag.
+Jeder neue Account startet mit einer Testphase von mindestens ${TRIAL_DAYS} Tagen, ohne Kreditkarte. In dieser Zeit gibt es kein Reservierungslimit, und das Treueprogramm ist enthalten. Es wird nichts automatisch abgebucht. platzeo erinnert Sie per E-Mail: ${TRIAL_REMINDER_DAYS.filter((d) => d > 0).map((d) => (d === 1 ? "1 Tag" : `${d} Tage`)).join(" und ")} vor dem Ende und am letzten Tag.
 
 Ohne Tarif wird die Online-Reservierung danach pausiert (siehe unten). Einen Tarif können Sie vor oder nach dem Ende der Testphase buchen.
 
@@ -2129,7 +2129,7 @@ Reaktivieren können Sie jederzeit auf der Seite **Abrechnung**. Der Tarif gilt 
 
 ## Hosting
 
-- Server in einem Rechenzentrum in **Frankfurt am Main** (Deutschland)
+- Server in einem Rechenzentrum in Deutschland
 - Datenübertragung ausschließlich TLS-verschlüsselt (HTTPS)
 - Passwörter werden nur als Hash (bcrypt) gespeichert
 

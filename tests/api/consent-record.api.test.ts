@@ -85,6 +85,15 @@ describe("the newsletter consent", () => {
     }
   });
 
+  it("a known guest who ticks the box: time and sentence are kept, but only the service decides who is subscribed", async () => {
+    const email = uniqueEmail("wieder-da");
+    expect((await book(email)).status).toBe(201);
+    expect((await book(email, { newsletterOptIn: true })).status).toBe(201);
+    const guest = await guestByEmail(email);
+    expect(guest).toMatchObject({ marketingConsent: false, marketingConsentText: LABEL });
+    justNow(guest.marketingConsentAt);
+  });
+
   it("without the tick nothing is stored", async () => {
     const email = uniqueEmail("kein-newsletter");
     expect((await book(email)).status).toBe(201);

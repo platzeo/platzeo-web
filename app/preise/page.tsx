@@ -130,7 +130,7 @@ const faqs = [
   },
   {
     q: "Was passiert nach der Testphase?",
-    a: `Die Testphase endet am ${TRIAL_DAYS}. Tag um 23:59 Uhr. Es wird nichts automatisch abgebucht, und wir erinnern Sie vorher per E-Mail. Ohne aktives Abonnement wird Ihre Online-Reservierung dann pausiert: Gäste sehen statt des Buchungsformulars den Hinweis, dass online derzeit nicht gebucht werden kann, zusammen mit Ihrer Telefonnummer. Bestehende Reservierungen bleiben gültig. Sie können sich weiter anmelden, alles einsehen und bestehende Reservierungen bearbeiten; neue Reservierungen kann Ihr Team noch ${STAFF_ENTRY_GRACE_DAYS} Tage lang von Hand eintragen. Ihre Daten bleiben erhalten und Sie können jederzeit aktivieren.`,
+    a: `Die Testphase dauert mindestens ${TRIAL_DAYS} Tage, und bevor sie endet, erinnern wir Sie per E-Mail. Es wird nichts automatisch abgebucht. Ohne aktives Abonnement wird Ihre Online-Reservierung danach pausiert: Gäste sehen statt des Buchungsformulars den Hinweis, dass online derzeit nicht gebucht werden kann, zusammen mit Ihrer Telefonnummer. Bestehende Reservierungen bleiben gültig. Sie können sich weiter anmelden, alles einsehen und bestehende Reservierungen bearbeiten; neue Reservierungen kann Ihr Team noch ${STAFF_ENTRY_GRACE_DAYS} Tage lang von Hand eintragen. Ihre Daten bleiben erhalten und Sie können jederzeit aktivieren.`,
   },
   {
     q: "Was passiert, wenn eine Zahlung fehlschlägt?",
