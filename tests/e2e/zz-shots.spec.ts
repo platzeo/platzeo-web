@@ -107,6 +107,8 @@ async function open(browser: Browser, phone: boolean, dark = false): Promise<Bro
     ...(phone ? { ...devices["Pixel 7"], viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 } : { viewport: { width: 1440, height: 900 } }),
     locale: "de-DE", timezoneId: "Europe/Berlin", colorScheme: dark ? "dark" : "light",
   });
+  // Without it a click that finds nothing waits until the end of the test.
+  context.setDefaultTimeout(10_000);
   await context.route((url) => !/localhost/.test(url.host), (route) => route.abort());
   return context;
 }
@@ -114,7 +116,7 @@ async function open(browser: Browser, phone: boolean, dark = false): Promise<Bro
 test.describe.configure({ retries: 0 });
 
 test("shots", async ({ browser }) => {
-  test.setTimeout(20 * 60_000);
+  test.setTimeout(8 * 60_000);
   await resetDb({ seed: true });
   const waiting = await createOwnedRestaurant({ name: "Gasthaus Voll", waitlistEnabled: true, maxPartySize: 6 });
   const tomorrow = addDaysStr(todayStr(), 1);
@@ -167,7 +169,7 @@ test("shots", async ({ browser }) => {
     { name: "g-loyalty", url: tenantUrl("alte-muehle", "/loyalty") },
     { name: "m-login", url: `${TEST_ORIGIN}/my/login` },
     { name: "m-home", url: `${TEST_ORIGIN}/my`, as: "guest" },
-    { name: "m-card", url: `${TEST_ORIGIN}/my`, as: "guest", act: async (p) => { await p.locator("a[href*='/my/cards/']").first().click(); await p.waitForURL(/cards/); await p.waitForLoadState("networkidle"); } },
+    { name: "m-card", url: `${TEST_ORIGIN}/my`, as: "guest", act: async (p) => { await p.locator("a[href*='/my/cards/']").first().click(); await p.waitForURL(/cards/); } },
     { name: "m-settings", url: `${TEST_ORIGIN}/my/settings`, as: "guest" },
     { name: "e-confirmed", url: "", html: () => mail("confirmed") },
     { name: "e-reminder", url: "", html: () => mail("event") },
@@ -233,7 +235,7 @@ test("shots", async ({ browser }) => {
         try {
           if (s.html) await page.setContent(await s.html());
           else await page.goto(s.url, { waitUntil: "load" });
-          await page.waitForLoadState("networkidle", { timeout: 6_000 }).catch(() => {});
+          await page.waitForLoadState("networkidle", { timeout: 1_500 }).catch(() => {});
           await s.act?.(page);
           await page.waitForTimeout(500);
           await audit(page, name, phone);
