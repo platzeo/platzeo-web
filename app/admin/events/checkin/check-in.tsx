@@ -88,7 +88,7 @@ export function CheckIn({ code }: { code: string | null }) {
       <AdminHeader title="Einlass" />
       <main className="flex-1 px-4 sm:px-8 py-6 overflow-y-auto">
         <div className="max-w-md mx-auto space-y-6">
-          <div aria-live="assertive" className="min-h-40" data-testid="check-in-result">
+          <div aria-live="assertive" className={busy || shown ? "min-h-40" : undefined} data-testid="check-in-result">
             {busy ? (
               <p className="flex items-center gap-2 text-sm text-[var(--color-on-surface-variant)]">
                 <Loader2 className="w-5 h-5 animate-spin" /> Wird geprüft…

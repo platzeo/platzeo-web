@@ -393,7 +393,7 @@ export function ResourceForm({
           </div>
           <p className={HINT}>
             {online
-              ? `Bis ${form.cancellationHours} Stunden vorher können Gäste stornieren und bekommen ihr Geld zurück.`
+              ? `Bis ${Number(form.cancellationHours) === 0 ? "zum Beginn" : Number(form.cancellationHours) === 1 ? "1 Stunde vorher" : `${form.cancellationHours} Stunden vorher`} können Gäste stornieren und bekommen ihr Geld zurück.`
               : "Der Preis wird dem Gast angezeigt. Bezahlt wird vor Ort."}
           </p>
         </section>
