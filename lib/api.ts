@@ -218,7 +218,7 @@ export const api = {
     /** Requests, and reservations whose guest asks for a change. */
     getOpenRequests: () => request<AdminReservation[]>("/api/admin/reservations?requests=all"),
     answerChangeRequest: (id: string, answer: "accept" | "decline") =>
-      request<{ status: string; date?: string }>(`/api/admin/reservations/${id}/change-request`, {
+      request<{ status: string; date?: string; waitingFor?: string | null }>(`/api/admin/reservations/${id}/change-request`, {
         method: "POST",
         body: JSON.stringify({ answer }),
       }),

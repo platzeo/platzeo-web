@@ -6,6 +6,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { LoyaltyFrame, LoyaltySection, RewardList } from "@/components/loyalty/loyalty-frame";
 import { LoyaltySignupForm } from "@/components/loyalty/loyalty-signup-form";
+import { guestOrigin } from "@/lib/custom-domain/active";
 import { mainRewardCost, mirrorsMainReward } from "@/lib/loyalty/card-state";
 import { getLoyaltyStrings, guestUnitNames, resolveGuestLang } from "@/lib/loyalty/guest-i18n";
 import { getGuestProgram } from "@/lib/loyalty/public";
@@ -26,7 +27,15 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const t = getLoyaltyStrings(resolveGuestLang(r.bookingLanguage));
   // The restaurant's name. `pageTitle` is the headline of the booking page
   // ("Tisch reservieren"), which names nobody.
-  return { title: t.signupPageTitle(r.name) };
+  const title = t.signupPageTitle(r.name);
+  const description = t.signupIntro;
+  const url = `${await guestOrigin(slug)}/loyalty`;
+  return {
+    title,
+    description,
+    alternates: { canonical: url },
+    openGraph: { title, description, url, locale: t.htmlLang === "en" ? "en_GB" : "de_DE", type: "website" },
+  };
 }
 
 export default async function LoyaltyLandingPage({ params }: Props) {

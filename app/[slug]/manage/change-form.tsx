@@ -9,10 +9,12 @@
 import { useId, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { guestTexts } from "@/components/booking/guest-texts";
+import { paymentTexts } from "@/components/booking/payment/payment-texts";
 import { MonthCalendar, PartySizePicker, TimeSlotPicker } from "@/components/booking/pickers";
 import { useBookingDays } from "@/components/booking/use-booking-days";
 import { Button } from "@/components/ui/button";
 import { getBookingStrings, translateBookingError, type BookingLang } from "@/lib/booking-i18n";
+import type { AskReason, ChangeTerms } from "@/lib/guest-change";
 import { cn } from "@/lib/utils";
 
 export interface CurrentVisit {
@@ -60,7 +62,9 @@ export function ChangeForm({
   const [time, setTime] = useState(current.time);
   const [error, setError] = useState<string | null>(null);
   /** The server said that the restaurant has to agree. */
-  const [needsYes, setNeedsYes] = useState<"full" | "by_hand" | null>(null);
+  const [needsYes, setNeedsYes] = useState<AskReason | null>(null);
+  /** A card or a deposit is due with the yes. Sent back once the guest has read them. */
+  const [terms, setTerms] = useState<ChangeTerms | null>(null);
   const [sending, setSending] = useState(false);
 
   const days = useBookingDays({
@@ -84,7 +88,7 @@ export function ChangeForm({
   const moves = !sameDay || time !== current.time;
   const changed = moves || partySize !== current.partySize;
   const fewerOnly = !moves && partySize < current.partySize;
-  const ask: "full" | "by_hand" | null = !changed || fewerOnly || !chosen
+  const ask: AskReason | null = !changed || fewerOnly || !chosen
     ? null
     : !chosen.available
       ? "full"
@@ -95,6 +99,7 @@ export function ChangeForm({
   function pick(next: { date?: string; time?: string; partySize?: number }) {
     setError(null);
     setNeedsYes(null);
+    setTerms(null);
     if (next.date !== undefined) setDate(next.date);
     if (next.time !== undefined) setTime(next.time);
     if (next.partySize !== undefined) setPartySize(next.partySize);
@@ -108,7 +113,7 @@ export function ChangeForm({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          token, kind: "reservation", action: "change", date, time, partySize, asRequest: ask !== null, revision: current.revision,
+          token, kind: "reservation", action: "change", date, time, partySize, asRequest: ask !== null, terms: terms?.id, revision: current.revision,
         }),
       });
       const body = await res.json().catch(() => ({}));
@@ -118,7 +123,10 @@ export function ChangeForm({
         onStale(translateBookingError(body, lang));
       } else if (body.canRequest) {
         // Somebody was faster, or the rule is one only the server knows.
-        setNeedsYes(body.reason === "by_hand" ? "by_hand" : "full");
+        setNeedsYes(body.reason);
+        setTerms(body.terms ?? null);
+        // What stood there before has changed meanwhile.
+        if (terms) setError(paymentTexts(lang).termsChanged);
       } else {
         setError(translateBookingError(body, lang));
       }
@@ -187,6 +195,12 @@ export function ChangeForm({
         <p role="status" className="text-sm text-[var(--color-on-surface)]">
           {ask === "full" ? g.askFull : g.askByHand} {g.askKeeps}
         </p>
+      )}
+      {ask && terms && (
+        <div role="status" className="space-y-2 text-sm text-[var(--color-on-surface)]">
+          <p>{g.askThenPay(terms.kind === "card", terms.hours)}</p>
+          <p data-testid="payment-terms">{terms.text}</p>
+        </div>
       )}
       {error && <p role="alert" className="text-sm text-[var(--color-error)]">{error}</p>}
 

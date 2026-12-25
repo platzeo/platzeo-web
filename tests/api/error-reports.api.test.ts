@@ -6,6 +6,7 @@
  * What a report may say is tested in tests/unit/error-report.test.ts.
  */
 import { randomUUID } from "node:crypto";
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { event, stripeId, subscription } from "../fixtures/stripe/events";
 import { deliver } from "../helpers/billing";
@@ -27,15 +28,16 @@ const cron = (path: string) => request(path, { bearer: CRON_SECRET });
 const browserError = (body: unknown, options: { ip?: string } = {}) =>
   tenantRequest(home.restaurant.slug, "/api/client-errors", { method: "POST", json: body, ...options });
 
-/** Everything about restaurants fails while `run` runs, as with a migration that went wrong. */
-async function withoutRestaurants(run: () => Promise<void>) {
-  await sql`ALTER TABLE restaurants RENAME TO restaurants_away`;
+/** Everything about this table fails while `run` runs, as with a migration that went wrong. */
+async function without(table: string, run: () => Promise<void>) {
+  await sql`ALTER TABLE ${sql(table)} RENAME TO ${sql(`${table}_away`)}`;
   try {
     await run();
   } finally {
-    await sql`ALTER TABLE restaurants_away RENAME TO restaurants`;
+    await sql`ALTER TABLE ${sql(`${table}_away`)} RENAME TO ${sql(table)}`;
   }
 }
+const withoutRestaurants = (run: () => Promise<void>) => without("restaurants", run);
 
 beforeAll(async () => {
   await resetDb();
@@ -65,8 +67,8 @@ describe("the reports", () => {
     expect(page.tags.reference).toMatch(/^\d+/);
     await tracker.waitFor((r) => r.tags.route === "/api/booking/[slug]");
     await tracker.waitFor((r) => r.tags.source === "cron" && r.tags.job === "reminders");
-    // The job also threw up to Next: one report, not two.
-    expect(tracker.reports).toHaveLength(3);
+    // Each step of the job reports itself, and nothing a second time from the log.
+    expect(tracker.reports.filter((r) => r.tags.source !== "cron")).toHaveLength(2);
     for (const secret of [TOKEN, home.restaurant.slug, CRON_SECRET]) expect(tracker.raw.join()).not.toContain(secret);
   });
 
@@ -175,6 +177,32 @@ describe("GET /api/health/jobs", () => {
     // The monitoring's secret reads the state and starts no job.
     expect((await request("/api/health/jobs", { bearer: "test-only-monitor-secret" })).status).toBe(200);
     expect((await request("/api/cron/reminders", { bearer: "test-only-monitor-secret" })).status).toBe(401);
+  });
+
+  it("a step that fails stops no other one, and the run counts as failed", async () => {
+    const outcome = async (job: "prune" | "reminders") =>
+      (await db.select().from(schema.cronHeartbeats).where(eq(schema.cronHeartbeats.job, job)))[0].outcome;
+    await without("audit_log", async () => {
+      const night = (await cron("/api/cron/events?job=prune")).json<Record<string, unknown>>();
+      expect(night).toMatchObject({ auditGuest: null, realtime: expect.any(Number), rateLimits: expect.anything() });
+    });
+    expect(await outcome("prune")).toBe("failed");
+
+    const restaurantId = home.restaurant.id;
+    const [guest] = await db
+      .insert(schema.guests)
+      .values({ restaurantId, firstName: "Greta", lastName: "Morgen", email: uniqueEmail("morgen"), phone: "" })
+      .returning();
+    await db.insert(schema.reservations).values({
+      restaurantId, guestId: guest.id, date: addDaysStr(todayStr(), 1), time: "00:00", durationMinutes: 90, partySize: 2,
+      status: "confirmed", source: "online", createdAt: new Date(Date.now() - 5 * 86_400_000),
+    });
+    await without("booking_verifications", async () => {
+      expect((await cron("/api/cron/reminders")).json()).toMatchObject({ expiredCancelled: null, reminders: 1 });
+    });
+    expect(await outcome("reminders")).toBe("failed");
+    await cron("/api/cron/reminders");
+    expect(await outcome("reminders")).toBe("ok");
   });
 
   it("turns 503 for a late job, and back when it ran", async () => {

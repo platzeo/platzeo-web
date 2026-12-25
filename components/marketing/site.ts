@@ -56,11 +56,13 @@ export function marketingMetadata({
   description,
   path,
   index = true,
+  lang = "de",
 }: {
   title: string;
   description: string;
   path: string;
   index?: boolean;
+  lang?: "de" | "en";
 }): Metadata {
   return {
     title,
@@ -70,7 +72,7 @@ export function marketingMetadata({
     ...(index ? {} : { robots: { index: false, follow: false } }),
     openGraph: {
       type: "website",
-      locale: "de_DE",
+      locale: lang === "en" ? "en_GB" : "de_DE",
       siteName: SITE_NAME,
       title,
       description,

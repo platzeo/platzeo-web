@@ -83,7 +83,7 @@ const COPY = {
       subject: (title: string) => `Event cancelled – ${title}`,
       title: "Event cancelled",
       intro: (title: string, r: string) =>
-        `unfortunately ${strong(title)} at ${strong(r)} will not take place. Your sign-up is void, there is nothing you need to do.`,
+        `Unfortunately ${strong(title)} at ${strong(r)} will not take place. Your sign-up is void, there is nothing you need to do.`,
     },
   },
 } as const;

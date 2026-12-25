@@ -28,6 +28,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
     title: `${title} | platzeo.de`,
     description: t.metaTown(townTitle(town, search.lang)),
     path: directoryPath(path, { lang: search.lang }),
+    lang: search.lang,
   });
   const picture = town.entries[0].pictures[0];
   return {

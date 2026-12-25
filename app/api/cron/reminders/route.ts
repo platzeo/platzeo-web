@@ -1,4 +1,4 @@
-import { cronRefusal, runCronJob } from "@/lib/cron";
+import { answerJob, cronRefusal } from "@/lib/cron";
 import { runReminderJobs } from "@/lib/reminders";
 
 /**
@@ -13,5 +13,5 @@ import { runReminderJobs } from "@/lib/reminders";
 export async function GET(request: Request) {
   const refusal = cronRefusal(request);
   if (refusal) return refusal;
-  return Response.json(await runCronJob("reminders", () => runReminderJobs()));
+  return answerJob("reminders", () => runReminderJobs());
 }
