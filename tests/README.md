@@ -320,7 +320,7 @@ talks to Stripe: there is no key in the environment, and the Stripe client is
 a fake.
 
 - `billing-quota`: real HTTP against the test server. Counting at the limit,
-  pack credits, grace, the stop, parallel bookings, release on cancel, what
+  pack credits, bookings above the limit, the third month in a row, parallel bookings, release on cancel, what
   a guest sees while booking is closed, the billing routes per role.
 - `billing-webhook`: one signed fixture per webhook path. Events are built
   in `tests/fixtures/stripe/events.ts` (shape of API version

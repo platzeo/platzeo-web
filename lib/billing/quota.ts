@@ -1,5 +1,5 @@
 /**
- * Monthly reservation quota: counting, pack credits, grace, release.
+ * Monthly reservation quota: counting, pack credits, what is above them, release.
  *
  * What counts (decisions B3 to B6): reservations guests make online. One unit
  * when the reservation is created, by creation time, in the Berlin calendar
@@ -424,7 +424,7 @@ export async function consumeReservationQuota(
  * the restaurant declining or cancelling, an expired e-mail verification.
  * Does nothing when the reservation was never counted, was already released,
  * or has already started (no-shows and late cancellations count). A plan or
- * grace unit only goes back while its month is still running; a pack credit
+ * unit above the quota only goes back while its month is still running; a pack credit
  * always returns to the balance, unless its pack was refunded in the meantime.
  *
  * Returns true when a unit was given back.
