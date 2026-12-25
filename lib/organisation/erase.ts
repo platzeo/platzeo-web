@@ -42,11 +42,14 @@ import {
   restaurants,
   userRestaurants,
   users,
+  vouchers,
 } from "@/lib/db/schema";
 import { resolveBillingState } from "@/lib/billing/state";
 import { DELETED_STATUS, causeOf, logStatusChanges } from "@/lib/billing/status-log";
 import { recordEvent, type EventBy } from "@/lib/events";
 import { whatIsOpen } from "@/lib/payments/account";
+import { heldOn } from "@/lib/vouchers/ledger";
+import { forgetRestaurants } from "@/lib/vouchers/people";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -62,7 +65,7 @@ export type EraseCounts = {
 
 export type EraseResult =
   | { ok: true; counts: EraseCounts }
-  | { ok: false; reason: "not_found" | "subscription" | "payments" | "name" };
+  | { ok: false; reason: "not_found" | "subscription" | "payments" | "vouchers" | "name" };
 
 /** The typed confirmation: the organisation's name, ignoring surrounding spaces only. */
 export function confirmsName(typed: unknown, name: string): boolean {
@@ -86,6 +89,8 @@ export async function eraseOrganisation(
     for (const account of accounts) {
       if (await whatIsOpen(account.id, tx)) return { ok: false as const, reason: "payments" as const };
     }
+    // Those sold over the counter have no payment.
+    if ((await heldOn(tx, eq(vouchers.orgId, orgId))).cents > 0) return { ok: false as const, reason: "vouchers" as const };
     if (!confirmsName(typedName, org.name)) return { ok: false as const, reason: "name" as const };
 
     const ownRestaurants = await tx
@@ -126,6 +131,7 @@ export async function eraseOrganisation(
           : eq(auditLog.organisationId, orgId),
       );
     if (restaurantIds.length > 0) {
+      await forgetRestaurants(tx, restaurantIds);
       await tx.delete(restaurants).where(inArray(restaurants.id, restaurantIds));
     }
 

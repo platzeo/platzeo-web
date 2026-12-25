@@ -4,9 +4,9 @@
  */
 import { and, asc, eq, gt, inArray, isNull, lte, notExists, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { guestPayments, guests, paymentAttempts, paymentDisputes, paymentRefunds, reservations, restaurantMailOutbox } from "@/lib/db/schema";
+import { guestPayments, guests, paymentAttempts, paymentDisputes, paymentRefunds, reservations, restaurantMailOutbox, vouchers, voucherWithdrawals } from "@/lib/db/schema";
 import { dateStrInTz, minuteOfDayInTz } from "@/lib/dates";
-import { disputeNotice, feeDueNotice, refundFailedNotice } from "@/lib/email/payment-notices";
+import { disputeNotice, feeDueNotice, refundFailedNotice, withdrawalNotice } from "@/lib/email/payment-notices";
 import type { NoticeMail } from "@/lib/email/restaurant-notices";
 import { reservationStart } from "@/lib/manage-links";
 import { paymentsConfigured } from "./config";
@@ -84,6 +84,31 @@ export async function buildRefundFailedMail(
       ticket,
       emptyBalance: row.refund.errorCode === "balance_insufficient" || row.refund.errorCode === "insufficient_funds",
       adminUrl: linkTo(target),
+    }),
+  };
+}
+
+export async function buildWithdrawalMail(
+  withdrawalId: string,
+  restaurant: { id: string; name: string },
+  linkTo: (target: Record<string, string>) => string,
+): Promise<Built> {
+  const [row] = await db
+    .select({ w: voucherWithdrawals, value: vouchers.value, soldAt: vouchers.issuedAt })
+    .from(voucherWithdrawals)
+    .leftJoin(vouchers, eq(vouchers.id, voucherWithdrawals.voucherId))
+    .where(and(eq(voucherWithdrawals.id, withdrawalId), eq(voucherWithdrawals.restaurantId, restaurant.id)));
+  if (!row) return { skip: "gone" };
+  const { w, value, soldAt } = row;
+  return {
+    mail: withdrawalNotice({
+      restaurant: restaurant.name,
+      name: w.name,
+      contract: w.contract,
+      email: w.email ?? "",
+      receivedAt: w.receivedAt,
+      voucher: value !== null && soldAt ? { cents: value, soldAt } : null,
+      adminUrl: linkTo({ voucher: w.voucherId ?? "" }),
     }),
   };
 }

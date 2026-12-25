@@ -86,6 +86,9 @@ const BOOKING_CARE: ReadonlySet<Permission> = new Set<Permission>([
  */
 const DEVICE_CARE: ReadonlySet<Permission> = new Set<Permission>(["devices.pair", "devices.manage"]);
 
+/** Guests still have money on its vouchers: it is paid out, and the books are open. */
+const VOUCHER_CARE: Permission = "vouchers.manage";
+
 /** The public API (keys and OAuth tokens) stays closed while archived. */
 const isApiPermission = (permission: Permission) => permission.startsWith("api.");
 
@@ -124,6 +127,7 @@ export function allowedWhileArchived(permission: Permission): boolean {
     READ_PERMISSIONS.has(permission) ||
     permission === OWNER_MARK ||
     BOOKING_CARE.has(permission) ||
+    permission === VOUCHER_CARE ||
     DEVICE_CARE.has(permission)
   );
 }

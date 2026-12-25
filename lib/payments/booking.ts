@@ -12,6 +12,8 @@ import type { Tx } from "@/lib/events";
 import { dateStrInTz, timeStrInTz } from "@/lib/dates";
 import { ticketCode } from "@/lib/tickets/code";
 import { sellerLine } from "@/lib/tickets/seller";
+import { boughtVoucher } from "@/lib/vouchers/bought";
+import { voucherLetsGo } from "@/lib/vouchers/settle";
 import { changeReservation } from "@/lib/reservation-change";
 import { accountForPayment, refreshAccount, registerWalletHost, tellPaymentsStopped, type PaymentAccount } from "./account";
 import { canCharge } from "./account-state";
@@ -191,6 +193,8 @@ export type PaymentView = {
   reservation: { status: string; date: string; time: string; partySize: number };
   /** An event or an activity: its name, who sells it, and once it is paid the code for the door. */
   ticket: { title: string; seller: string; /** Behind the total; null: the terms say that none is charged. */ vat: string | null; code: string | null } | null;
+  /** A voucher, which has no day: once it is paid what is on the sheet. The sheet itself is at `/api/booking/<slug>/voucher?token=`. */
+  voucher: { code: string | null; validUntil: string | null } | null;
   /** The restaurant said yes and the place is kept until then, as an ISO string. */
   keptUntil: string | null;
   /** Null while Stripe does not answer, and when there is nothing to pay. */
@@ -292,10 +296,12 @@ export async function guestPayment(
       ? {
           title: booked.title,
           seller: sellerLine(row.restaurant),
-          vat: terms.smallBusiness ? null : vatText(false, terms.lang),
+          // The tax of a voucher comes with what is eaten for it.
+          vat: terms.smallBusiness || booked.type === "voucher" ? null : vatText(false, terms.lang),
           code: state === "done" && booked.type === "signup" ? ticketCode(booked.id) : null,
         }
       : null,
+    voucher: booked.type === "voucher" ? await boughtVoucher(booked.id, state === "done") : null,
     keptUntil: state === "open" && payment.invitedAt ? (payment.holdUntil?.toISOString() ?? null) : null,
     stripe:
       state === "open" && config && intent?.client_secret
@@ -350,6 +356,7 @@ async function feeView(
     refund: null,
     reservation: bookedView(booked),
     ticket: null,
+    voucher: null,
     keptUntil: null,
     stripe:
       state === "open" && config && intent?.client_secret
@@ -378,7 +385,8 @@ export async function leavePayment(paymentId: string, slug: string): Promise<voi
     if (locked?.payment.status !== "open") return;
     await setPayment(tx, paymentId, { status: "cancelled", endedAt: new Date() });
     const gone = { status: "cancelled" as const, waitingFor: null, updatedAt: new Date() };
-    if (row.booked.type === "signup") await tx.update(eventSignups).set(gone).where(eq(eventSignups.id, row.booked.id));
+    if (locked.subject?.type === "voucher") await voucherLetsGo(tx, locked.subject.row, new Date());
+    else if (row.booked.type === "signup") await tx.update(eventSignups).set(gone).where(eq(eventSignups.id, row.booked.id));
     else await tx.update(resourceBookings).set(gone).where(eq(resourceBookings.id, row.booked.id));
     await wakePaymentWork(tx);
   });

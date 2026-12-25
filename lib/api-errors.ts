@@ -138,6 +138,8 @@ export const API_ERRORS = {
   // ── Platform (app/api/platform) ───────────────────────────────────
   PLAN_FOLLOWS_SUBSCRIPTION: { status: 409, error: "Diese Organisation hat ein laufendes Abonnement. Der Tarif folgt dem Abonnement und wird auf der Abrechnungsseite der Organisation gewechselt." },
   PLAN_BELONGS_TO_ORGANISATION: { status: 409, error: "Der Tarif gehört zur Organisation des Restaurants und wird dort geändert." },
+  VOUCHERS_HOLD_MONEY: { status: 409, error: "Auf verkauften Gutscheinen dieses Restaurants ist noch Geld." },
+  ORGANISATION_HAS_VOUCHERS: { status: 409, error: "Auf verkauften Gutscheinen ist noch Geld. Bitte zahlen Sie es zuerst aus." },
   ORGANISATION_HAS_PAYMENTS: { status: 409, error: "Es gibt noch hinterlegte Karten, Anzahlungen oder Rückerstattungen von Gästen. Bitte schließen Sie diese zuerst ab." },
   ORGANISATION_HAS_SUBSCRIPTION: { status: 409, error: "Die Organisation hat ein laufendes Abonnement. Bitte beenden Sie zuerst das Abonnement." },
   ORGANISATION_NAME_MISMATCH: { status: 400, error: "Bitte geben Sie zur Bestätigung den Namen der Organisation genau so ein, wie er oben steht." },
