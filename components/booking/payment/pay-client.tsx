@@ -11,6 +11,7 @@ import { formatBookingDate, getBookingStrings, translateBookingError } from "@/l
 import { formatCents, formatMoment } from "@/lib/payments/guarantee";
 import type { PaymentView } from "@/lib/payments/booking";
 import { checkoutTexts } from "@/lib/tickets/terms";
+import { useStepFocus } from "../use-step-focus";
 import { PaymentFields, type PaymentFieldsHandle } from "./payment-fields";
 import { paymentTexts } from "./payment-texts";
 import { TicketCode } from "./ticket-code";
@@ -56,6 +57,8 @@ export function PayClient({
     tellOver.current = onOver;
   });
   const ended = view !== null && view.state !== "open";
+  // The button that was pressed is gone then.
+  const over = useStepFocus<HTMLHeadingElement>(view ? view.state : null);
   useEffect(() => {
     if (ended) tellOver.current?.();
   }, [ended]);
@@ -131,7 +134,7 @@ export function PayClient({
   if (view.purpose === "fee" && view.state !== "open") {
     return (
       <div role="status" className="space-y-2">
-        <h2 className="font-display text-xl font-semibold">{view.state === "done" ? t.feePaid : t.feeOver}</h2>
+        <h2 ref={over} tabIndex={-1} className="font-display text-xl font-semibold outline-none">{view.state === "done" ? t.feePaid : t.feeOver}</h2>
         {view.state === "done" && <p className="text-sm">{t.feePaidBody(formatCents(view.amount, lang))}</p>}
       </div>
     );
@@ -139,7 +142,7 @@ export function PayClient({
   if (view.state === "done") {
     return (
       <div role="status" className="space-y-2">
-        <h2 className="font-display text-xl font-semibold">{ticket ? t.ticket.done : r.status === "pending" ? t.doneRequest : t.doneConfirmed}</h2>
+        <h2 ref={over} tabIndex={-1} className="font-display text-xl font-semibold outline-none">{ticket ? t.ticket.done : r.status === "pending" ? t.doneRequest : t.doneConfirmed}</h2>
         {ticket && !named && <p className="text-sm font-medium">{ticket.title}</p>}
         <p className="text-sm font-medium">{visit}</p>
         {ticket?.code ? (

@@ -422,3 +422,34 @@ export function fitViewport(
   const cy = (bounds.minY + bounds.maxY) / 2;
   return { zoom, panX: viewportW / 2 - cx * zoom, panY: viewportH / 2 - cy * zoom };
 }
+
+/** A table as large as a thumb, in pixels. */
+export const THUMB_PX = 44;
+/** A plan with one tiny table is not blown up without end for it. */
+const MOST_ENLARGED = 3;
+
+/**
+ * How a plan opens on a phone: so large that its smallest table can be hit
+ * with a thumb, also when the plan is then wider than the screen. What does
+ * not fit begins at its upper left corner and is moved with a finger.
+ */
+export function thumbViewport(
+  bounds: Bounds,
+  /** The shorter side of the smallest table, in world units. */
+  smallest: number,
+  viewportW: number,
+  viewportH: number,
+  margin: number,
+  minZoom: number,
+  maxZoom: number,
+): View {
+  const whole = fitViewport(bounds, viewportW, viewportH, margin, minZoom, maxZoom);
+  const zoom = Math.min(maxZoom, whole.zoom * MOST_ENLARGED, Math.max(whole.zoom, THUMB_PX / Math.max(0.1, smallest)));
+  const place = (from: number, to: number, room: number) =>
+    (to - from) * zoom + 2 * margin > room ? margin - from * zoom : room / 2 - ((from + to) / 2) * zoom;
+  return {
+    zoom,
+    panX: place(bounds.minX, bounds.maxX, viewportW),
+    panY: place(bounds.minY, bounds.maxY, viewportH),
+  };
+}

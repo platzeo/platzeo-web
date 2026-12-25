@@ -82,7 +82,7 @@ function TableEditor() {
           canManage && (
             <Button size="sm" variant="primary" className="h-9 sm:pointer-fine:h-8 pointer-coarse:h-11 whitespace-nowrap" onClick={() => openTableForm()}>
               <Plus className="w-3.5 h-3.5" />
-              Tisch
+              <span className="max-sm:sr-only">Tisch</span>
             </Button>
           )
         }

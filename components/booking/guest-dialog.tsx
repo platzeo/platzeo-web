@@ -19,7 +19,7 @@
 // layer over "the whole screen" would cover the whole frame and put the
 // form wherever the middle of the frame happens to be, usually out of sight.
 
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -28,6 +28,44 @@ export const DIALOG_LABEL_CLASS =
   "text-sm font-medium text-[var(--color-on-surface-variant)] block mb-1";
 export const DIALOG_INPUT_CLASS =
   "w-full text-sm pointer-coarse:min-h-11 pointer-coarse:text-base bg-transparent border-b border-[var(--color-outline-variant)] py-2 text-[var(--color-on-surface)] focus:outline-none focus:border-[var(--color-primary-text)]";
+
+/** For how many: what is typed may be empty for a moment, or 4 after the 1 became 14. */
+export function PartySizeField({ id, value, max, onChange }: { id: string; value: number; max: number; onChange: (n: number) => void }) {
+  const [typed, setTyped] = useState<string | null>(null);
+  return (
+    <input
+      id={id}
+      name="partySize"
+      type="number"
+      inputMode="numeric"
+      min={1}
+      max={Number.isFinite(max) ? max : undefined}
+      required
+      value={typed ?? String(value)}
+      onFocus={(e) => e.target.select()}
+      onChange={(e) => {
+        setTyped(e.target.value);
+        const n = parseInt(e.target.value, 10);
+        if (n >= 1) onChange(Math.min(max, n));
+      }}
+      onBlur={() => setTyped(null)}
+      className={DIALOG_INPUT_CLASS}
+    />
+  );
+}
+
+/** The last word of a dialog: what happened, and the way out. */
+export function DialogDone({ title, text, closeLabel, onClose }: { title: string; text: string; closeLabel: string; onClose: () => void }) {
+  return (
+    <div role="status" className="space-y-2">
+      <p className="font-display text-xl font-semibold text-[var(--color-on-surface)]">{title}</p>
+      <p className="text-sm text-[var(--color-on-surface-variant)] [overflow-wrap:anywhere]">{text}</p>
+      <button type="button" onClick={onClose} className="min-h-11 text-sm font-medium text-[var(--color-primary-text)] hover:underline">
+        {closeLabel}
+      </button>
+    </div>
+  );
+}
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -163,14 +201,14 @@ export function GuestDialog({
   }
 
   const header = (
-    <div className={cn("flex items-start justify-between gap-2 border-b border-[var(--color-surface-container)]", inline ? "pb-4" : "p-5")}>
-      <div className="flex items-start gap-1 min-w-0">
+    <div className={cn("flex justify-between gap-2 border-b border-[var(--color-surface-container)]", subtitle ? "items-start" : "items-center", inline ? "pb-4" : subtitle ? "p-5" : "px-5 py-2")}>
+      <div className={cn("flex gap-1 min-w-0", subtitle ? "items-start" : "items-center")}>
         {onBack && (
           <button
             type="button"
             onClick={onBack}
             aria-label={backLabel}
-            className="w-10 h-10 pointer-coarse:w-11 pointer-coarse:h-11 -ml-2.5 -mt-2 flex-shrink-0 flex items-center justify-center rounded-md text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)]"
+            className={cn("w-10 h-10 pointer-coarse:w-11 pointer-coarse:h-11 -ml-2.5 flex-shrink-0 flex items-center justify-center rounded-md text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)]", subtitle && "-mt-2")}
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
@@ -194,7 +232,7 @@ export function GuestDialog({
         type="button"
         onClick={onClose}
         aria-label={closeLabel}
-        className="w-10 h-10 pointer-coarse:w-11 pointer-coarse:h-11 -mt-2 -mr-2.5 flex-shrink-0 flex items-center justify-center rounded-md text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)]"
+        className={cn("w-10 h-10 pointer-coarse:w-11 pointer-coarse:h-11 -mr-2.5 flex-shrink-0 flex items-center justify-center rounded-md text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)]", subtitle && "-mt-2")}
       >
         <X className="w-4 h-4" />
       </button>

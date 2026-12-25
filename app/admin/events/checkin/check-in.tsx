@@ -123,7 +123,8 @@ export function CheckIn({ code }: { code: string | null }) {
                   >
                     {!shown.ok ? shown.title : shown.answer.already ? `Schon da seit ${formatTime(shown.answer.already)} Uhr` : "Ist da"}
                   </p>
-                  {!shown.ok && <p className="text-base">{shown.message}</p>}
+                  {/* With the guest below it the line above has said why. */}
+                  {!shown.ok && !who?.signup && <p className="text-base">{shown.message}</p>}
                   {who?.signup && (
                     <>
                       <p className="text-xl font-semibold pt-2">{`${who.signup.firstName} ${who.signup.lastName}`.trim()}</p>

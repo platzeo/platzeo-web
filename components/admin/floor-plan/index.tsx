@@ -27,7 +27,7 @@ import { AREA_COLOR_PALETTE, formatCoord, BASELINE_ZOOM } from "./types";
 import { contentBounds, splitPolylineAtSegment } from "./geometry";
 import { getTableDims, getResourceDims, SIZE_LABELS, STATUS_COLORS, STATUS_LABELS } from "./table-dims";
 import { getTableTimer, type TableTimer } from "./table-timer";
-import { useCoarsePointer } from "./use-coarse-pointer";
+import { useCoarsePointer, usePhoneWidth } from "./use-coarse-pointer";
 import { LabelEditor } from "./label-editor";
 
 // Height of the canvas: what is left of the window below it, within limits.
@@ -419,16 +419,29 @@ export function FloorPlanView({
   // size (a tablet turned on its side, the window resized) and, on the live
   // plan, when the plan itself changes. In the editor a change of the plan
   // never moves the view: adding a wall must not make the room jump.
-  const planBounds = useMemo(
-    () =>
+  // On a phone an area is not only brought out, the view goes to it.
+  const phone = usePhoneWidth();
+  const shownArea = phone ? selectedAreaId : "all";
+  const planBounds = useMemo(() => {
+    const whole = contentBounds(
+      placedTables,
+      floorPlanElements,
+      getTableDims,
+      placedResources.map((r) => ({ x: r.posX!, y: r.posY!, ...getResourceDims(r) })),
+    );
+    if (shownArea === "all") return whole;
+    return (
       contentBounds(
-        placedTables,
-        floorPlanElements,
+        placedTables.filter((t) => t.areaId === shownArea),
+        floorPlanElements.filter((el) => el.type === "areaShape" && el.areaId === shownArea),
         getTableDims,
-        placedResources.map((r) => ({ x: r.posX!, y: r.posY!, ...getResourceDims(r) })),
-      ),
-    [placedTables, floorPlanElements, placedResources],
-  );
+      ) ?? whole
+    );
+  }, [placedTables, floorPlanElements, placedResources, shownArea]);
+  const thumb = useMemo(() => {
+    if (!phone || placedTables.length === 0) return undefined;
+    return Math.min(...placedTables.map((t) => Math.min(...Object.values(getTableDims(t)))));
+  }, [phone, placedTables]);
   useEffect(() => {
     if (vpSize.w === 0 || vpSize.h === 0) return;
     if (userInteractedRef.current) return;
@@ -437,13 +450,13 @@ export function FloorPlanView({
     const hasContent = bounds && (bounds.maxX - bounds.minX >= 1 || bounds.maxY - bounds.minY >= 1);
 
     if (hasContent) {
-      const size = `${vpSize.w}x${vpSize.h}`;
+      const size = `${vpSize.w}x${vpSize.h} ${shownArea}`;
       const key = readOnly
         ? `${size}|${bounds.minX},${bounds.minY},${bounds.maxX},${bounds.maxY}`
         : size;
       if (fittedForRef.current === key) return;
       fittedForRef.current = key;
-      dispatch({ type: "fit-to", bounds, viewportW: vpSize.w, viewportH: vpSize.h });
+      dispatch({ type: "fit-to", bounds, viewportW: vpSize.w, viewportH: vpSize.h, thumb });
     } else if (fittedForRef.current == null) {
       // Tentative default while we wait for content (initial state is the
       // 100 % zoom with the origin in the corner). Only override if the
@@ -456,7 +469,7 @@ export function FloorPlanView({
         });
       }
     }
-  }, [vpSize, planBounds, readOnly, state.viewport, dispatch]);
+  }, [vpSize, planBounds, readOnly, shownArea, thumb, state.viewport, dispatch]);
 
   // ── Canvas height: use what the window has left ────────────────────
   const canvasWrapRef = useRef<HTMLDivElement>(null);
@@ -1104,7 +1117,17 @@ export function FloorPlanView({
             key={a.id}
             type="button"
             aria-pressed={selectedAreaId === a.id}
-            onClick={() => { setSelectedAreaId(a.id); setSelection(null); }}
+            onClick={() => {
+              if (phone) {
+                // Also after somebody moved the plan.
+                userInteractedRef.current = false;
+                if (selectedAreaId === a.id && planBounds) {
+                  dispatch({ type: "fit-to", bounds: planBounds, viewportW: vpSize.w, viewportH: vpSize.h, thumb });
+                }
+              }
+              setSelectedAreaId(a.id);
+              setSelection(null);
+            }}
             className={cn(
               // The same plain filter buttons as above the table list, not
               // caps pills. For a finger 44 px high (owner, 2026-10-12).
@@ -1133,7 +1156,7 @@ export function FloorPlanView({
           />
         )}
 
-        <div className="flex flex-col gap-2 flex-1 min-w-0">
+        <div className="relative flex flex-col gap-2 flex-1 min-w-0">
           {/* View bar */}
           <ViewBar
             snapEnabled={state.snapEnabled}
@@ -1152,6 +1175,7 @@ export function FloorPlanView({
             onUndo={undoOne}
             onRedo={redoOne}
             readOnly={!canEditPlan}
+            live={readOnly}
           />
 
           {/* Canvas + floating overlays. SelectionBar and Hint are absolutely
@@ -1161,7 +1185,7 @@ export function FloorPlanView({
             ref={canvasWrapRef}
             data-fp-viewport
             tabIndex={0}
-            className="relative flex flex-none min-h-[480px] [@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:min-h-[300px] outline-none"
+            className="relative flex flex-none max-sm:-mx-4 min-h-[480px] [@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:min-h-[300px] outline-none"
             style={{ height: canvasHeight ?? MIN_CANVAS_HEIGHT }}
             onFocus={() => { canvasFocusedRef.current = true; }}
             onBlur={() => { canvasFocusedRef.current = false; }}

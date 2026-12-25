@@ -474,3 +474,13 @@ test("the login page says what it is and offers the ways on", async ({ page }) =
   await page.getByRole("button", { name: "Anmelden" }).click();
   await expect(page.getByLabel("E-Mail")).toHaveAttribute("aria-invalid", "true");
 });
+
+test("the menu fits beside its button from the narrowest window that shows it", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.goto("/preise");
+  const header = page.getByRole("banner");
+  const box = async (name: string) => (await header.getByRole("link", { name, exact: true }).boundingBox())!;
+  const [last, login, trial] = [await box("Dokumentation"), await box("Anmelden"), await box("Kostenlos testen")];
+  expect(last.x + last.width).toBeLessThan(login.x);
+  expect(trial.x + trial.width).toBeLessThanOrEqual(1024 - 24);
+});

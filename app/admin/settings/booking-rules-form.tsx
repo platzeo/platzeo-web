@@ -72,7 +72,7 @@ const NUMBER_FIELDS: { key: BookingRuleKey; label: string }[] = [
 const GUARANTEE_FIELDS: typeof NUMBER_FIELDS = [
   { key: "guaranteeFromPartySize", label: "Ab … Personen" },
   { key: "guaranteeDeadlineHours", label: "Kostenlos stornierbar bis … Std. vorher" },
-  { key: "guaranteePayHours", label: "Zeit für Karte oder Anzahlung nach Ihrer Zusage (Std.)" },
+  { key: "guaranteePayHours", label: "Frist nach Ihrer Zusage (Std.)" },
 ];
 
 /** Fields that do not stand behind "Mehr". */
@@ -561,7 +561,7 @@ export function BookingRulesForm({
                       </p>
                     </>
                   )}
-                  <PaymentAccount state={restaurant.guestPayments} />
+                  <PaymentAccount state={restaurant.guestPayments} feesNamed={form.guaranteeMode !== "off"} />
                 </div>
               )}
             </Group>

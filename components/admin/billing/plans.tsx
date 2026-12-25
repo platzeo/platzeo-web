@@ -17,6 +17,7 @@ import {
   perMonth,
   reservationsPhrase,
   restaurantsPhrase,
+  trialRunsOn,
   type BillingOverviewPayload,
   type BillingPlanPayload,
 } from "@/lib/billing/page-texts";
@@ -239,7 +240,7 @@ export function PlansSection({
 
   if (o.exempt) return null;
 
-  const title = subscribed ? "Tarif wechseln" : "Tarif wählen";
+  const title = subscribed ? "Tarif wechseln" : trialRunsOn(o) ? "Tarife" : "Tarif wählen";
   return (
     <Section id="plans" title={title}>
       {sameAsPreselect && (

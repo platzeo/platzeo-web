@@ -4,7 +4,7 @@ import { useCallback, useReducer, useRef } from "react";
 import type { FloorPlanElement } from "@/lib/types";
 import type { Selection, Tool, Viewport } from "./types";
 import { MIN_ZOOM, MAX_ZOOM, ZOOM_RATIO, BASELINE_ZOOM } from "./types";
-import { fitViewport } from "./geometry";
+import { fitViewport, thumbViewport } from "./geometry";
 
 type EditorState = {
   tool: Tool;
@@ -27,7 +27,7 @@ type EditorAction =
   | { type: "zoom-at"; cursorX: number; cursorY: number; direction: 1 | -1 }
   | { type: "zoom-to"; zoom: number; cursorX: number; cursorY: number }
   | { type: "reset-view" }
-  | { type: "fit-to"; bounds: { minX: number; minY: number; maxX: number; maxY: number }; viewportW: number; viewportH: number }
+  | { type: "fit-to"; bounds: { minX: number; minY: number; maxX: number; maxY: number }; viewportW: number; viewportH: number; /** On a phone: the shorter side of the smallest table. */ thumb?: number }
   | { type: "toggle-snap" }
   | { type: "toggle-grid" }
   | { type: "set-grid-step"; step: number }
@@ -92,10 +92,12 @@ function reducer(state: EditorState, action: EditorAction): EditorState {
     case "reset-view":
       return { ...state, viewport: { zoom: BASELINE_ZOOM, panX: 0, panY: 0 } };
     case "fit-to": {
-      const { bounds, viewportW, viewportH } = action;
+      const { bounds, viewportW, viewportH, thumb } = action;
       return {
         ...state,
-        viewport: fitViewport(bounds, viewportW, viewportH, FIT_MARGIN_PX, MIN_ZOOM, MAX_ZOOM),
+        viewport: thumb
+          ? thumbViewport(bounds, thumb, viewportW, viewportH, FIT_MARGIN_PX, MIN_ZOOM, MAX_ZOOM)
+          : fitViewport(bounds, viewportW, viewportH, FIT_MARGIN_PX, MIN_ZOOM, MAX_ZOOM),
       };
     }
     case "toggle-snap":

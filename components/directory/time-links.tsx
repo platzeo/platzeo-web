@@ -27,12 +27,12 @@ export function TimeLinks({
   return (
     <>
       {onRequest && <p className="mb-1">{t.onRequest}</p>}
-      <ul aria-label={t.timesFor(name)} className="flex flex-wrap gap-2">
+      <ul aria-label={t.timesFor(name)} className="grid max-w-3xl grid-cols-[repeat(auto-fill,minmax(4.5rem,1fr))] gap-2">
         {times.map((time) => (
           <li key={time}>
             <a
               href={bookingLink(origin, { date, time, partySize, lang })}
-              className="flex min-h-11 min-w-[4.75rem] items-center justify-center rounded-md bg-[var(--color-primary)] px-3 font-bold tabular-nums text-white transition-colors hover:bg-[var(--color-primary-hover)]"
+              className="flex min-h-11 items-center justify-center rounded-md bg-[var(--color-primary)] px-3 font-bold tabular-nums text-white transition-colors hover:bg-[var(--color-primary-hover)]"
             >
               {time}
             </a>

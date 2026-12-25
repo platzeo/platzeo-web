@@ -12,7 +12,7 @@ import { SaveRow, readableError } from "./save-helpers";
 
 const MESSAGES = [
   { key: "confirmation", title: "Bestätigung", text: "" },
-  { key: "reminder", title: "Erinnerung", text: "Einen Tag vor dem Besuch." },
+  { key: "reminder", title: "Erinnerung", text: "Wenn auch die E-Mail zur Erinnerung kommt." },
   { key: "changes", title: "Kurzfristige Änderungen", text: "Wenn Sie eine Reservierung für heute oder morgen verschieben oder stornieren." },
 ] as const;
 
