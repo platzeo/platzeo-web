@@ -62,6 +62,7 @@ function org(overrides: Partial<OrganisationRow> = {}): OrganisationRow {
     packCredits: 0,
     smsCredits: 0,
     requireTwoFactor: false,
+    smallBusiness: false,
     createdAt: utc("2026-01-01T00:00:00"),
     updatedAt: utc("2026-01-01T00:00:00"),
     ...overrides,

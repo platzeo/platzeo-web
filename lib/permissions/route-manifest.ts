@@ -406,7 +406,7 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
   ...p(["PATCH", "DELETE"], `${P}/users/[id]/restaurants/[restaurantId]`, PLATFORM_OR_ORG.memberships),
 
   // ── Payments by guests ──────────────────────────────────────────
-  ...p(["GET", "POST", "DELETE"], `${P}/my-organisation/payments`, "org.payments.manage"),
+  ...p(["GET", "POST", "PUT", "DELETE"], `${P}/my-organisation/payments`, "org.payments.manage"),
   ...p("GET", "/api/admin/payments", "payments.read"),
   ...p("GET", "/api/admin/payments/export", "payments.read"),
   ...p("GET", "/api/admin/payments/[id]", ["reservations.read", "events.signups.read", "resources.bookings.read"]),

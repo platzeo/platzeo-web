@@ -18,6 +18,7 @@ import { accountForPayment } from "@/lib/payments/account";
 import { accountStillThere, guestPayment, openPayment, paymentFromSameBrowser } from "@/lib/payments/booking";
 import { paymentsConfigured } from "@/lib/payments/config";
 import { bookingLink, type PaymentLink } from "@/lib/payments/token";
+import { isSmallBusiness } from "@/lib/tickets/settings";
 import { ticketTerms } from "@/lib/tickets/terms";
 
 const CORS = {
@@ -232,7 +233,7 @@ export async function POST(
         if (!account || !(await accountStillThere(tx, account))) throw BookingConflictError.code("TICKETS_UNAVAILABLE", lang);
         const centsPerPerson = current.signupPriceCents!;
         const terms = ticketTerms(
-          { title: current.title, start: current.startsAt, refundHours: current.refundHours, partySize, cents: centsPerPerson * partySize, centsPerPerson, activity: false, lang },
+          { title: current.title, start: current.startsAt, refundHours: current.refundHours, partySize, cents: centsPerPerson * partySize, centsPerPerson, activity: false, smallBusiness: await isSmallBusiness(restaurant.orgId, tx), lang },
           now,
         );
         paymentLink = await openPayment(tx, {

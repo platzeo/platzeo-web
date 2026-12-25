@@ -34,6 +34,17 @@ export function PaymentAccount({ state }: { state: "off" | "none" | "unusable" |
     }, action);
   }
 
+  async function saveSmallBusiness(smallBusiness: boolean) {
+    await go.run(async () => {
+      try {
+        await api.admin.setSmallBusiness(smallBusiness);
+        setAccount((now) => now && { ...now, smallBusiness });
+      } catch (err) {
+        throw new Error(readableError(err, "Das konnte nicht gespeichert werden."));
+      }
+    }, "vat");
+  }
+
   useEffect(() => {
     if (!mayAsk) return;
     // Stripe sends the owner back here; "refresh" means that its link was too old.
@@ -101,6 +112,18 @@ export function PaymentAccount({ state }: { state: "off" | "none" | "unusable" |
               </Button>
             )}
           </div>
+          {account.state !== "none" && (
+            <label className="flex items-start gap-2 text-sm text-[var(--color-on-surface)] cursor-pointer py-2 pointer-coarse:min-h-11">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={account.smallBusiness}
+                disabled={go.pending}
+                onChange={(e) => void saveSmallBusiness(e.target.checked)}
+              />
+              <span>Kleinunternehmer nach §&nbsp;19 UStG, keine Umsatzsteuer</span>
+            </label>
+          )}
         </>
       )}
 

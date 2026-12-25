@@ -17,6 +17,7 @@ import { bookingLink, type PaymentLink } from "@/lib/payments/token";
 import { bookingAuditLabel, hasMailAddress } from "@/lib/resource-admin";
 import { computeResourcePriceCents } from "@/lib/resource-pricing";
 import { hashToken } from "@/lib/security";
+import { isSmallBusiness } from "./settings";
 import { ticketTerms } from "./terms";
 
 type Booking = typeof resourceBookings.$inferSelect;
@@ -30,12 +31,11 @@ export const smallestPrice = (r: Pick<Resource, "priceMode" | "priceCents" | "mi
 export function activityTerms(
   resource: Pick<Resource, "name" | "priceMode" | "cancellationHours">,
   booking: Pick<Booking, "startsAt" | "partySize" | "priceCents">,
-  lang: PaymentLang,
-  now: Date,
+  { lang, smallBusiness, now }: { lang: PaymentLang; smallBusiness: boolean; now: Date },
 ): AcceptedTerms {
   const { startsAt: start, partySize, priceCents: cents } = booking;
   const centsPerPerson = resource.priceMode === "per_person" ? Math.floor(cents / partySize) : 0;
-  return ticketTerms({ title: resource.name, start, refundHours: resource.cancellationHours, partySize, cents, centsPerPerson, activity: true, lang }, now);
+  return ticketTerms({ title: resource.name, start, refundHours: resource.cancellationHours, partySize, cents, centsPerPerson, activity: true, smallBusiness, lang }, now);
 }
 
 /** The booking of this slot that the same browser is paying for, or has just paid. */
@@ -87,7 +87,8 @@ export async function activityInvitation(
   const account = await paymentAccountOf(restaurant.orgId, tx);
   if (!account || !canCharge(account)) return "no_account";
   const booking = { ...row, partySize, priceCents: priceFor(row, resource, partySize) };
-  return { terms: activityTerms(resource, booking, guestLangOf(row, restaurant.bookingLanguage), now), account, until, resource, guest };
+  const order = { lang: guestLangOf(row, restaurant.bookingLanguage), smallBusiness: await isSmallBusiness(restaurant.orgId, tx), now };
+  return { terms: activityTerms(resource, booking, order), account, until, resource, guest };
 }
 
 /** The price of a request whose number of people staff change with the yes. */

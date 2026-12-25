@@ -2,11 +2,12 @@
 import { eq } from "drizzle-orm";
 import { validationError } from "@/lib/api-errors";
 import { db } from "@/lib/db";
-import { restaurants } from "@/lib/db/schema";
+import { organisations, restaurants } from "@/lib/db/schema";
 import { accountForPayment, paymentAccountOf } from "@/lib/payments/account";
 import { canCharge } from "@/lib/payments/account-state";
 import { paymentsConfigured } from "@/lib/payments/config";
 import type { PaymentMode } from "@/lib/payments/guarantee";
+import type { Conn } from "@/lib/payments/store";
 import { SMALLEST_TICKET_CENTS } from "./terms";
 
 /**
@@ -26,6 +27,13 @@ export async function refuseOnline(
   const [restaurant] = await db.select({ orgId: restaurants.orgId }).from(restaurants).where(eq(restaurants.id, restaurantId));
   const usable = paymentsConfigured() && (await accountForPayment(restaurant?.orgId ?? null)).usable;
   return usable ? null : validationError({ paymentMode: "Dafür braucht es ein Stripe-Konto, das Zahlungen annehmen kann." });
+}
+
+/** Whoever sells charges no VAT (lib/payments/vat.ts). Asked when something is sold; an old purchase keeps what its terms say. */
+export async function isSmallBusiness(orgId: string | null, conn: Conn = db): Promise<boolean> {
+  if (!orgId) return false;
+  const [org] = await conn.select({ small: organisations.smallBusiness }).from(organisations).where(eq(organisations.id, orgId));
+  return org?.small ?? false;
 }
 
 /** Can guests buy right now, as far as we know? Asks Stripe nothing, for lists. */

@@ -179,6 +179,8 @@ export const organisations = pgTable(
     smsCredits: integer("sms_credits").notNull().default(0),
     /** Everybody in the organisation needs a two-factor login (lib/two-factor). */
     requireTwoFactor: boolean("require_two_factor").notNull().default(false),
+    /** Charges no VAT (§ 19 UStG); guests read it where they buy something (0093, lib/payments/vat.ts). */
+    smallBusiness: boolean("small_business").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

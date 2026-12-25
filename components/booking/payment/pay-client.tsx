@@ -182,7 +182,8 @@ export function PayClient({
               <div className="flex justify-between gap-4 font-semibold">
                 <dt>{c.total}</dt>
                 <dd>
-                  <span data-testid="payment-total">{formatCents(view.amount, lang)}</span> <span className="font-normal">{c.vat}</span>
+                  <span data-testid="payment-total">{formatCents(view.amount, lang)}</span>
+                  {ticket.vat && <span className="font-normal"> {ticket.vat}</span>}
                 </dd>
               </div>
               <div className="flex justify-between gap-4 text-[var(--color-on-surface-variant)]">

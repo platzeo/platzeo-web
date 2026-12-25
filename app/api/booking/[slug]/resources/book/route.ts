@@ -45,7 +45,7 @@ import { accountStillThere, guestPayment, openPayment } from "@/lib/payments/boo
 import { paymentsConfigured } from "@/lib/payments/config";
 import type { PaymentLink } from "@/lib/payments/token";
 import { activityTerms, ownActivityBooking } from "@/lib/tickets/activity";
-import { canSell } from "@/lib/tickets/settings";
+import { canSell, isSmallBusiness } from "@/lib/tickets/settings";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -357,7 +357,7 @@ export async function POST(
           restaurantId: restaurant.id,
           subject: { type: "activity", id: booking.id },
           guestId: guest.id,
-          terms: activityTerms(resource, booking, lang, now),
+          terms: activityTerms(resource, booking, { lang, smallBusiness: await isSmallBusiness(restaurant.orgId, tx), now }),
           account,
           usable: true,
           browserKey: data.browserKey,

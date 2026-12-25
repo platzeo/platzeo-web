@@ -6,6 +6,7 @@
  * file. Pure.
  */
 import { SMALLER_DAMAGE, formatCents, formatMoment, type AcceptedTerms, type PaymentLang } from "@/lib/payments/guarantee";
+import { vatText } from "@/lib/payments/vat";
 
 const TEXTS = {
   de: {
@@ -19,7 +20,6 @@ const TEXTS = {
     /** A link to the page with that button. */
     toPayment: (amount: string) => `Weiter zur Zahlung, ${amount}`,
     total: "Zusammen",
-    vat: "inkl. MwSt.",
     seller: "Verkäufer",
   },
   en: {
@@ -31,7 +31,6 @@ const TEXTS = {
     buy: (amount: string) => `Book and pay ${amount}`,
     toPayment: (amount: string) => `Continue to payment, ${amount}`,
     total: "Total",
-    vat: "incl. VAT",
     seller: "Sold by",
   },
 } as const;
@@ -49,6 +48,8 @@ export type TicketOrder = {
   centsPerPerson: number;
   /** An activity: the guest may show that the damage was smaller, as with a deposit. */
   activity: boolean;
+  /** The seller charges no VAT (§ 19 UStG). */
+  smallBusiness: boolean;
   lang: PaymentLang;
 };
 
@@ -70,7 +71,9 @@ export function ticketTerms(order: TicketOrder, now: Date = new Date()): Accepte
     amount: cents,
     request: false,
     lang,
+    smallBusiness: order.smallBusiness,
     text: [
+      ...(order.smallBusiness ? [vatText(true, lang)] : []),
       deadline > now ? t.free(formatMoment(deadline, lang)) : t.late,
       ...(order.activity ? [SMALLER_DAMAGE[lang]] : []),
       t.byRestaurant,
@@ -102,7 +105,7 @@ export function moneyBackUntil(accepted: Accepted, now: Dated): Date {
 export function termsNow(accepted: Accepted & { terms: AcceptedTerms }, now: Dated, lang: PaymentLang): string {
   if (!wasMoved(accepted, now)) return accepted.terms.text;
   const t = TEXTS[lang];
-  return [t.moved(formatMoment(now.start, lang)), t.byRestaurant, t.noWithdrawal].join(" ");
+  return [...(accepted.terms.smallBusiness ? [vatText(true, lang)] : []), t.moved(formatMoment(now.start, lang)), t.byRestaurant, t.noWithdrawal].join(" ");
 }
 
 /** Stripe takes no less than 50 cents. */

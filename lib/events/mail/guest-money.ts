@@ -13,6 +13,7 @@ import { formatCents, type PaymentLang, type PaymentSubject } from "@/lib/paymen
 import { cancelledPaymentText } from "@/lib/payments/guest-texts";
 import { paymentOf, termsOf } from "@/lib/payments/store";
 import { bookingLink, paymentPageUrl } from "@/lib/payments/token";
+import { vatText } from "@/lib/payments/vat";
 import { termsNow, type Dated } from "@/lib/tickets/terms";
 import type { GuestMailKind } from "./guest-kinds";
 
@@ -57,5 +58,7 @@ export async function ticketMoney(about: About, dated: Dated | null, lang: Payme
   if (!dated) return { paid: null, note: cancelledPaymentText(payment, lang) };
   const paid = await stillPaid(about, lang);
   const accepted = paid && (await termsOf(db, payment.id));
-  return { paid, note: accepted ? termsNow(accepted, dated, lang) : null };
+  // Of a small business the terms say that no VAT is charged.
+  const vat = accepted && !accepted.terms.smallBusiness ? ` ${vatText(false, lang)}` : "";
+  return { paid: paid && `${paid}${vat}`, note: accepted ? termsNow(accepted, dated, lang) : null };
 }
