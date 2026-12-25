@@ -51,9 +51,9 @@ const SOURCE_LABEL: Record<string, string> = {
 };
 
 const STATUS_LABEL: Record<string, string> = {
-  pending: "Ausstehend",
+  pending: "Anfrage",
   confirmed: "Bestätigt",
-  seated: "Platziert",
+  seated: "Am Tisch",
   completed: "Abgeschlossen",
   cancelled: "Storniert",
   no_show: "No-Show",
@@ -903,7 +903,7 @@ function ReservationsView({ data }: { data: AnalyticsResponse }) {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-12 gap-y-10">
         <div className="min-w-0">
-          <SectionTitle title="Personenanzahl" />
+          <SectionTitle title="Personenzahl" />
           <VBarChart
             rows={partySizeRows}
             color="var(--color-status-confirmed)"
@@ -1073,7 +1073,7 @@ function FunnelView({ data }: { data: FunnelResponse }) {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-12 gap-y-10">
         <div className="min-w-0">
-          <SectionTitle title="Personenanzahl (gewählt)" />
+          <SectionTitle title="Personenzahl (gewählt)" />
           <VBarChart
             rows={partySizeRows}
             color="var(--color-primary)"

@@ -97,14 +97,14 @@ const FIELD_LABELS: Record<string, string> = {
   stepLabels: "Schritt-Bezeichnungen",
   confirmationMsg: "Bestätigungsnachricht",
   pendingMsg: "Anfrage-Nachricht",
-  footerText: "Footer-Text",
+  footerText: "Fußzeile",
   impressumUrl: "Impressum-URL",
   privacyUrl: "Datenschutz-URL",
   impressum: "Angaben für das Impressum",
   bookingLanguage: "Sprache",
   occasionOptions: "Anlass-Optionen",
   termsUrl: "AGB-URL",
-  newsletterLabel: "Newsletter-Label",
+  newsletterLabel: "Text zum Newsletter",
   customFields: "Eigene Felder",
   ogTitle: "Titel beim Teilen",
   ogDescription: "Beschreibung beim Teilen",
@@ -935,7 +935,7 @@ function BookingPageEditor() {
 
                     <TextArea
                       id="footer-text"
-                      label="Footer-Text"
+                      label="Fußzeile"
                       value={r.footerText ?? ""}
                       onChange={v => setField("footerText", v)}
                       rows={2}
@@ -1042,7 +1042,7 @@ function BookingPageEditor() {
                 {restaurant?.newsletterConnected && (r.newsletterEnabled ?? false) && (
                   <div className="pb-3">
                     <Input
-                      label="Newsletter-Label"
+                      label="Text zum Newsletter"
                       value={r.newsletterLabel ?? ""}
                       placeholder="Ich möchte den Newsletter erhalten"
                       maxLength={BOOKING_TEXT_LIMITS.newsletterLabel}

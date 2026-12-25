@@ -5,6 +5,6 @@ $EM_CONF[$_EXTKEY] = [
     'description' => 'The platzeo booking form as a content element',
     'category' => 'fe',
     'state' => 'stable',
-    'version' => '1.0.0',
+    'version' => '1.0.1',
     'constraints' => ['depends' => ['typo3' => '13.4.0-14.3.99']],
 ];

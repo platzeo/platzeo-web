@@ -34,5 +34,5 @@ from), commit, and build the files from the commit:
 
 ```sh
 git archive --format=zip -o public/platzeo-joomla.zip HEAD:integrations/joomla/plg_content_platzeo
-git archive --format=zip -o public/platzeo_booking_1.0.0.zip HEAD:integrations/typo3/platzeo_booking
+git archive --format=zip -o public/platzeo_booking_1.0.1.zip HEAD:integrations/typo3/platzeo_booking
 ```

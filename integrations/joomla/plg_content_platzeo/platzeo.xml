@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <extension type="plugin" group="content" method="upgrade">
 	<name>plg_content_platzeo</name>
-	<version>1.0.0</version>
+	<version>1.0.1</version>
 	<creationDate>2026-12</creationDate>
 	<author>platzeo</author>
 	<authorUrl>https://platzeo.de</authorUrl>
