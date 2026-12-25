@@ -73,7 +73,7 @@ export const WEBHOOK_EVENT_LABELS: Record<WebhookEvent, string> = {
   "waitlist.booked": "Angebotener Tisch angenommen",
   "waitlist.removed": "Von der Warteliste genommen",
   "payment.card_saved": "Karte hinterlegt",
-  "payment.paid": "Anzahlung bezahlt",
+  "payment.paid": "Anzahlung, Veranstaltung oder Aktivität bezahlt",
   "payment.collected": "Gebühr eingezogen",
   "payment.refunded": "Betrag erstattet",
   "payment.disputed": "Zahlung bei der Bank beanstandet",
