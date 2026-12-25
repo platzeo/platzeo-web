@@ -47,18 +47,18 @@ const ALL_STATUSES: TableStatus[] = ["free", "reserved", "occupied", "maintenanc
 type ViewMode = "list" | "floorplan";
 
 /**
- * A landscape tablet or a small laptop (1024 to 1366 wide, under about 860
- * high): with the plan on screen the status tiles fold into one compact row,
+ * A phone, and a landscape tablet or a small laptop (1024 to 1366 wide,
+ * under about 860 high): with the plan on screen the status tiles fold into one compact row,
  * so the plan gets the height and its tables are drawn larger (AO2-01).
  */
 // Written out in full: Tailwind finds classes only as whole words.
 const COMPACT_TILES = {
-  main: "[@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:gap-3 [@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:py-3",
-  row: "[@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:gap-2",
-  tile: "[@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:gap-2",
-  figures: "[@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:flex [@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:items-baseline [@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:gap-1.5",
-  count: "[@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:text-base",
-  label: "[@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:mt-0",
+  main: "max-sm:gap-3 max-sm:py-3 [@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:gap-3 [@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:py-3",
+  row: "max-sm:flex max-sm:flex-wrap max-sm:gap-x-4 max-sm:gap-y-1 [@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:gap-2",
+  tile: "max-sm:gap-1.5 [@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:gap-2",
+  figures: "max-sm:flex max-sm:items-baseline max-sm:gap-1 [@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:flex [@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:items-baseline [@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:gap-1.5",
+  count: "max-sm:text-sm [@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:text-base",
+  label: "max-sm:mt-0 [@media(min-width:1024px)_and_(max-width:1366px)_and_(max-height:860px)]:mt-0",
 } as const;
 
 function StatusDropdown({

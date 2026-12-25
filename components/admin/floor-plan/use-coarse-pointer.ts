@@ -3,11 +3,24 @@
 import { useSyncExternalStore } from "react";
 
 const QUERY = "(pointer: coarse)";
+/** Below Tailwind's `sm`. */
+const PHONE = "(max-width: 639.98px)";
 
-function subscribe(onChange: () => void) {
-  const mq = window.matchMedia(QUERY);
+const subscribeTo = (query: string) => (onChange: () => void) => {
+  const mq = window.matchMedia(query);
   mq.addEventListener("change", onChange);
   return () => mq.removeEventListener("change", onChange);
+};
+const subscribe = subscribeTo(QUERY);
+const subscribeWidth = subscribeTo(PHONE);
+
+/** True while the window is as narrow as a phone. */
+export function usePhoneWidth(): boolean {
+  return useSyncExternalStore(
+    subscribeWidth,
+    () => window.matchMedia(PHONE).matches,
+    () => false,
+  );
 }
 
 /**

@@ -15,6 +15,7 @@ import {
   labelHalfSize,
   MAX_LABEL_FONT_SIZE,
   pinchViewport,
+  thumbViewport,
   pointBelow,
   touchTarget,
 } from "@/components/admin/floor-plan/geometry";
@@ -272,5 +273,22 @@ describe("toolHint", () => {
   it("says nothing for the selection and the pan tool", () => {
     expect(toolHint("select", null, 0, false)).toBeNull();
     expect(toolHint("pan", null, 0, true)).toBeNull();
+  });
+});
+
+describe("thumbViewport", () => {
+  const bounds = { minX: 4, minY: 4, maxX: 96, maxY: 54 };
+
+  it("makes the smallest table 44 px and begins at the left where the plan is wider than the phone", () => {
+    const v = thumbViewport(bounds, 5, 390, 620, 18, 0.5, 80);
+    expect(v.zoom * 5).toBeCloseTo(44);
+    expect(v.panX + bounds.minX * v.zoom).toBeCloseTo(18);
+    // It fits in height, so it stands in the middle.
+    expect(v.panY + ((bounds.minY + bounds.maxY) / 2) * v.zoom).toBeCloseTo(310);
+  });
+
+  it("shows the whole plan where its tables are large enough, and stops at three times that", () => {
+    expect(thumbViewport(bounds, 40, 390, 620, 18, 0.5, 80)).toEqual(fitViewport(bounds, 390, 620, 18, 0.5, 80));
+    expect(thumbViewport(bounds, 0.5, 390, 620, 18, 0.5, 80).zoom).toBeCloseTo(3 * fitViewport(bounds, 390, 620, 18, 0.5, 80).zoom);
   });
 });

@@ -45,19 +45,20 @@ export function Calculator() {
         })}
       </div>
       <dl aria-live="polite" className="grid grid-cols-1 gap-x-8 gap-y-6 sm:grid-cols-2">
-        <Result label="Bisher im Monat" value={todayCents !== null ? euro(todayCents) : "–"} />
-        <Result label={plan ? `platzeo, Tarif ${plan.name}` : "platzeo"} value={plan ? euro(plan.priceCents) : "–"} />
+        <Result label="Bisher im Monat" value={todayCents !== null ? euro(todayCents) : null} missing="Dafür fehlen noch Angaben." />
+        <Result label={plan ? `platzeo, Tarif ${plan.name}` : "platzeo"} value={plan ? euro(plan.priceCents) : null} missing="Dafür fehlt die Zahl der Reservierungen." />
       </dl>
     </div>
   );
 }
 
-function Result({ label, value }: { label: string; value: string }) {
+/** The room of the number is kept: nothing moves while somebody types. */
+function Result({ label, value, missing }: { label: string; value: string | null; missing: string }) {
   return (
     <div>
       <dt className="text-lg">{label}</dt>
-      <dd className="text-[clamp(2.25rem,4vw,3.25rem)] font-extrabold leading-tight tracking-[-0.03em] tabular-nums text-[var(--color-on-surface)]">
-        {value}
+      <dd className="min-h-[1.25em] text-[clamp(2.25rem,4vw,3.25rem)] font-extrabold leading-tight tracking-[-0.03em] tabular-nums text-[var(--color-on-surface)]">
+        {value ?? <span className="block text-base font-normal leading-normal tracking-normal text-[var(--color-on-surface-variant)]">{missing}</span>}
       </dd>
     </div>
   );

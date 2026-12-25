@@ -25,6 +25,9 @@ function shifted(month: string, by: number): string {
   return new Date(Date.UTC(year, m - 1 + by, 1)).toISOString().slice(0, 7);
 }
 
+/** "No-Show-Gebühr, vom Gast bei der Bank beanstandet" */
+const inSentence = (state: string) => state.replace(/^(Vom|Nach|Erstattet)\b/, (word) => word.toLowerCase());
+
 const day = (iso: string) => dateStrInTz(new Date(iso)).split("-").slice(1).reverse().map(Number).join(".") + ".";
 const fees = (r: LedgerRow) => (r.stripeFee === null ? null : r.stripeFee + r.ourFee);
 const back = (r: LedgerRow) => r.refunded + r.calledBack;
@@ -74,14 +77,14 @@ export function PaymentLedger() {
   const name = (r: LedgerRow) => (
     <>
       {r.about && can("reservations.read") ? (
-        <button type="button" onClick={() => openReservationDetail(r.about!.id)} className="text-left font-medium text-[var(--color-on-surface)] hover:underline pointer-coarse:min-h-11">
+        <button type="button" onClick={() => openReservationDetail(r.about!.id)} className="text-left font-medium text-[var(--color-on-surface)] hover:underline pointer-coarse:-my-3 pointer-coarse:py-3">
           {r.about.label}
         </button>
       ) : (
         <span className="font-medium text-[var(--color-on-surface)]">{r.about?.label ?? r.what}</span>
       )}
       <span className="block text-xs text-[var(--color-on-surface-variant)]">
-        {[r.about && r.what, current?.severalRestaurants && r.restaurant, r.state !== "paid" && LEDGER_STATES[r.state]].filter(Boolean).join(", ")}
+        {[r.about && r.what, current?.severalRestaurants && r.restaurant, r.state !== "paid" && inSentence(LEDGER_STATES[r.state])].filter(Boolean).join(", ")}
       </span>
     </>
   );
@@ -98,11 +101,6 @@ export function PaymentLedger() {
         </p>
       ) : (
         <>
-          {line && <p className="text-base font-medium text-[var(--color-on-surface)]" data-testid="next-payout">{line}</p>}
-          {answer?.account?.line && <p className="text-sm text-[var(--color-on-surface)]">{answer.account.line}</p>}
-          {answer?.stale && (
-            <p role="status" className="text-sm text-[var(--color-on-surface-variant)]">Stripe antwortet gerade nicht. Auszahlungen und Gebühren können fehlen.</p>
-          )}
           <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
             <div className="flex items-center">
               <button type="button" aria-label="Voriger Monat" onClick={() => setMonth(shifted(month, -1))} className="w-10 h-10 pointer-coarse:w-11 pointer-coarse:h-11 -ml-2 flex items-center justify-center rounded-md text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)]">
@@ -132,6 +130,12 @@ export function PaymentLedger() {
             </div>
           </div>
 
+          {/* Below the row of buttons: it comes with the answer, and the buttons stay where they are. */}
+          {line && <p className="text-base font-medium text-[var(--color-on-surface)]" data-testid="next-payout">{line}</p>}
+          {answer?.account?.line && <p className="text-sm text-[var(--color-on-surface)]">{answer.account.line}</p>}
+          {answer?.stale && (
+            <p role="status" className="text-sm text-[var(--color-on-surface-variant)]">Stripe antwortet gerade nicht. Auszahlungen und Gebühren können fehlen.</p>
+          )}
           <ErrorLine>{error}</ErrorLine>
           {current && rows.length === 0 && (
             <p className="text-sm text-[var(--color-on-surface-variant)]">

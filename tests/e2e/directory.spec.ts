@@ -8,9 +8,11 @@ import { expect, expectNoHorizontalOverflow, test } from "./fixtures";
 test("a guest finds a free table in a town and lands in the booking form with it", { tag: ["@phone", "@no-desktop"] }, async ({
   page,
   issues,
-}) => {
+}, testInfo) => {
+  // A second attempt finds the restaurant of the first one in the same town.
+  const name = `Trattoria Fontana${" II".repeat(testInfo.retry)}`;
   const { restaurant } = await createBookableRestaurant({
-    name: "Trattoria Fontana",
+    name,
     address: "Osterstraße 41, 38640 Goslar",
     city: "Goslar",
     heroImageUrl: "/photos/terrace-900.webp",
@@ -27,12 +29,14 @@ test("a guest finds a free table in a town and lands in the booking form with it
   await page.getByLabel("Personen").selectOption("4");
   await page.getByRole("button", { name: "Suchen" }).click();
 
-  await expect(page.getByRole("heading", { name: "Trattoria Fontana" })).toBeVisible();
+  await expect(page.getByRole("heading", { name })).toBeVisible();
+  // The heading is in the page before the styles are: measured then, the photo has its own width.
+  await page.waitForLoadState();
   await expectNoHorizontalOverflow(page);
   // Nobody is recognised here: also what the page loads ahead sets no cookie.
   await page.waitForLoadState("networkidle");
   expect(await page.context().cookies()).toEqual([]);
-  await page.getByRole("list", { name: "Freie Zeiten, Trattoria Fontana" }).getByRole("link", { name: "18:30" }).click();
+  await page.getByRole("list", { name: `Freie Zeiten, ${name}`, exact: true }).getByRole("link", { name: "18:30" }).click();
 
   // The table is chosen already: straight on to the guest's name.
   await page.waitForURL((url) => url.hostname.startsWith(restaurant.slug));

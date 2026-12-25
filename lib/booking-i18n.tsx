@@ -436,7 +436,7 @@ export function formatBookingDate(dateStr: string, lang: BookingLang): string {
   const s = STRINGS[lang] ?? STRINGS.de;
   const [year, month, day] = dateStr.split("-").map(Number);
   if (lang === "en") {
-    return `${s.months[month - 1]} ${day}, ${year}`;
+    return `${day} ${s.months[month - 1]} ${year}`;
   }
   return `${day}. ${s.months[month - 1]} ${year}`;
 }
