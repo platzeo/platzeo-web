@@ -37,6 +37,14 @@ describe("the session answer carries the restaurant colour (R2-02)", () => {
   });
 });
 
+it("the session answer says what there is to do with vouchers, as the menu of the admin hears it", async () => {
+  const device = await pairDevice(home.owner.user.id, home.restaurant.id);
+  const vouchers = async () => (await request("/api/admin/staff-app/session", { bearer: device.token })).json<{ vouchers: string }>().vouchers;
+  expect(await vouchers()).toBe("none");
+  await db.insert(schema.voucherSettings).values({ restaurantId: home.restaurant.id, enabled: true });
+  expect(await vouchers()).toBe("live");
+});
+
 describe("a walk-in keeps who it is when staff typed a contact (S3CA-1)", () => {
   const walkIn = (tableId: string, guest: Record<string, string>) =>
     request("/api/admin/reservations", {

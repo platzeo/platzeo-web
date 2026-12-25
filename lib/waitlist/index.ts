@@ -739,7 +739,8 @@ export async function waitlistOfDay(restaurant: Restaurant, date: string, now: D
     /** The guest did not answer the last offer. */
     missedOffer: entry.lastOfferEndedAt !== null,
     ...suggested(entry.status === "waiting" ? freeTimesFor(restaurant, days, entry, now) : [], entry),
-    offer: offer?.offeredUntil ? { time: hhmm(offer.time), until: offer.offeredUntil } : null,
+    /** `reservationId`: the pending reservation that holds it, for its details and `accept-offer`. */
+    offer: offer?.offeredUntil ? { reservationId: offer.id, time: hhmm(offer.time), until: offer.offeredUntil } : null,
   }));
 }
 

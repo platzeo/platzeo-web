@@ -133,6 +133,10 @@ describe("a guest changes a reservation", () => {
     expect([refused.status, refused.json<Json>().canRequest]).toEqual([409, true]);
     expect((await change(mine.token, { asRequest: true })).json()).toEqual({ status: "requested" });
     expect(await load(mine.id)).toMatchObject({ time: "20:00:00", tableId: T1, status: "confirmed" });
+    const coming = (await request("/api/admin/reservations/upcoming?limit=50", { jar: owner })).json<Json[]>();
+    expect(coming.filter((r) => r.changeRequest).map((r) => [r.id, r.changeRequest])).toEqual([
+      [mine.id, { date: DATE, time: "18:00", partySize: 2 }],
+    ]);
 
     const answer = () =>
       request(`/api/admin/reservations/${mine.id}/change-request`, { jar: owner, json: { answer: "accept" } });
@@ -350,6 +354,8 @@ describe("the waitlist", () => {
     const { email, entry } = await waitingWithFreeTable();
     await offer(entry.id);
     const { reservationId } = await entryOf(email);
+    const waiting = (await request(`/api/admin/waitlist?date=${DATE}`, { jar: owner })).json<Json>().entries;
+    expect(waiting).toMatchObject([{ id: entry.id, offer: { reservationId, time: "18:00" } }]);
     const patch = (json: Json) => request(`/api/admin/reservations/${reservationId}`, { method: "PATCH", jar: owner, json });
     for (const json of [{ status: "confirmed" }, { status: "seated" }]) {
       expect((await patch(json)).json()).toMatchObject({ code: "OFFER_WAITS_FOR_GUEST" });

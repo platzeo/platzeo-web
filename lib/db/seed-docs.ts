@@ -406,7 +406,7 @@ Die *Warteliste* schalten Sie unter **Einstellungen → Buchungseinstellungen** 
 2. Mit *Tisch anbieten* erhält der Gast eine E-Mail. platzeo schlägt die freie Uhrzeit vor, die am besten zu seinem Wunsch passt; Sie können eine andere wählen. Der Tisch ist so lange für ihn gehalten, wie Sie unter *Zeit zum Annehmen (Min.)* festlegen, Standard 120 Minuten. Kurz vor dem Besuch ist es weniger: höchstens die Hälfte der Zeit, die bis dahin bleibt.
 3. Nimmt der Gast an, ist die Reservierung bestätigt. Antwortet er nicht oder passt ihm die Uhrzeit nicht, wird der Tisch wieder frei, und der Gast bleibt auf der Liste.
 
-Solange das Angebot läuft, steht die Reservierung auf *Angeboten*. Sagt der Gast am Telefon zu, klicken Sie in den Details auf *Für den Gast annehmen*. In der Team-App geht das nicht, dort können Sie das Angebot nur stornieren. Ändern Sie Tag, Uhrzeit oder Personenzahl, endet das Angebot, und der Gast wartet wieder.
+Solange das Angebot läuft, steht die Reservierung auf *Angeboten*. Sagt der Gast am Telefon zu, klicken Sie in den Details auf *Für den Gast annehmen*. In der Team-App geht das ebenso ab Version 1.2.0; mit einer älteren können Sie das Angebot dort nur stornieren. Ändern Sie Tag, Uhrzeit oder Personenzahl, endet das Angebot, und der Gast wartet wieder.
 
 Entfernen Sie einen Eintrag, schließen Sie den Tag oder schalten Sie die Warteliste aus, erfahren die wartenden Gäste per E-Mail, dass sie nicht mehr warten müssen.
 
@@ -1029,7 +1029,17 @@ Suche nach Name, E-Mail oder Telefon. Das Profil zeigt Reservierungen, No-Shows,
 
 ## QR-Code scannen
 
-Der Scanner liest den QR-Code einer Treuekarte und zeigt die Karte zum Stempeln oder Einlösen. Der Code lässt sich auch von Hand eingeben.`,
+Der Scanner liest den QR-Code einer Treuekarte und zeigt die Karte zum Stempeln oder Einlösen. Der Code lässt sich auch von Hand eingeben.
+
+## Ab Version 1.2.0
+
+- *Gutscheine*: Der Scanner liest auch Gutscheine. Die App zeigt, was noch darauf ist, Sie geben den Betrag der Rechnung ein.
+- *Einlass*: Der Scanner prüft Tickets für Veranstaltungen und sagt, wer schon da ist.
+- *Warteliste*: Sie steht beim jeweiligen Tag. Sie bieten einen Tisch an und nehmen das Angebot für den Gast an, wenn er am Telefon zusagt.
+- *Änderungswünsche*: Möchte ein Gast Tag, Uhrzeit oder Personenzahl ändern, nehmen Sie es in den Details an oder lehnen es ab.
+- *Ohne Verbindung*: Die Reservierungen von heute bleiben bis zu 24 Stunden lesbar.
+
+Ihre Version steht in den *Einstellungen* der App.`,
       },
     ],
   },

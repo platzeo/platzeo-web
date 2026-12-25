@@ -1,5 +1,6 @@
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
+import { openChangeRequests } from "@/lib/guest-change";
 import { withPayments } from "@/lib/payments/summary";
 import {
   reservations,
@@ -77,10 +78,12 @@ export async function GET(request: NextRequest) {
     .limit(limit)
     .offset(offset);
 
+  const wishes = await openChangeRequests(rows.map((r) => r.reservation.id));
   const answer = await reservationAnswers(ctx, rows.map((r) => r.guest));
   const result = await withPayments(
     rows.map((r) => ({
       ...answer(r.reservation, r.guest),
+      changeRequest: wishes.get(r.reservation.id) ?? null,
       table: r.table,
     })),
   );
