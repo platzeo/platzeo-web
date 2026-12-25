@@ -30,6 +30,7 @@
  * event.
  */
 import { and, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
+import type { Broken } from "@/lib/cron";
 import { db } from "@/lib/db";
 import {
   customRoles,
@@ -74,7 +75,7 @@ export type DrainReport = {
   invalidTokens: number;
   failed: number;
   expired: number;
-};
+} & Broken;
 
 type OutboxRow = typeof pushOutbox.$inferSelect;
 
@@ -380,6 +381,7 @@ export async function drainPushOutbox(
       if (rows.length < BATCH) break;
     }
   } catch (err) {
+    report.broken = true;
     console.error("[push] drain failed:", err);
   }
   return report;

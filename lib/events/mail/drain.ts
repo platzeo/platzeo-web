@@ -26,6 +26,7 @@
  * when the lease runs out.
  */
 import { and, asc, eq, inArray, lt, ne, sql } from "drizzle-orm";
+import type { Broken } from "@/lib/cron";
 import { db } from "@/lib/db";
 import {
   eventSignups,
@@ -84,7 +85,7 @@ export type MailDrainReport = {
   failed: number;
   expired: number;
   summariesQueued: number;
-};
+} & Broken;
 
 type OutboxRow = typeof restaurantMailOutbox.$inferSelect;
 
@@ -626,11 +627,13 @@ export async function drainRestaurantMail(
       try {
         report.summariesQueued = await queueDailySummaries(options.now ?? new Date());
       } catch (err) {
+        report.broken = true;
         console.error("[mail] could not queue the daily summaries:", err);
       }
       try {
         await queueFeeDueMails(options.now ?? new Date());
       } catch (err) {
+        report.broken = true;
         console.error("[mail] could not queue the mails about fees:", err);
       }
     }
@@ -651,6 +654,7 @@ export async function drainRestaurantMail(
       if (rows.length < BATCH) break;
     }
   } catch (err) {
+    report.broken = true;
     console.error("[mail] drain failed:", err);
   }
   return report;
