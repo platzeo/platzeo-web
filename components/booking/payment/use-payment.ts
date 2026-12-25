@@ -54,7 +54,7 @@ export function usePayment({
   useEffect(() => {
     if (!question) return;
     let gone = false;
-    api.booking
+    bookingApi
       .getGuarantee(slug, { date, time, partySize, lang })
       .then((answer) => {
         if (gone) return;

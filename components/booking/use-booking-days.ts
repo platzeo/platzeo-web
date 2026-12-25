@@ -51,7 +51,7 @@ export function useBookingDays({
     let cancelled = false;
     const filter: BookingDaysFilter = { token, group: group ? "1" : undefined };
     const id = window.setTimeout(() => {
-      api.booking
+      bookingApi
         .getAvailability(slug, year, month + 1, partySize, filter)
         .then((data) => {
           if (cancelled) return;
@@ -76,7 +76,7 @@ export function useBookingDays({
     let cancelled = false;
     const filter: BookingDaysFilter = { token, group: group ? "1" : undefined };
     const id = window.setTimeout(() => {
-      api.booking
+      bookingApi
         .getSlots(slug, date, partySize, filter)
         .then((data) => !cancelled && setTimes({ key, list: data.slots ?? [] }))
         .catch(() => !cancelled && setTimes({ key, list: [] }));

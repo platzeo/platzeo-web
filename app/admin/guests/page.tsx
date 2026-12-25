@@ -7,7 +7,6 @@ import {
   ChevronUp,
   ChevronDown,
   Save,
-  AlertTriangle,
   Sparkles,
   Star,
   Mail,
