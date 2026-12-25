@@ -93,7 +93,7 @@ export function CodeReader({
     return (
       <div className="space-y-3">
         <video ref={video} muted playsInline aria-label="Kamera" className="w-full aspect-square object-cover rounded-md bg-black" />
-        <Button type="button" variant="secondary" className="w-full h-12" onClick={() => setScanning(false)}>
+        <Button type="button" size="lg" variant="secondary" className="w-full" onClick={() => setScanning(false)}>
           Kamera schließen
         </Button>
       </div>
@@ -105,7 +105,8 @@ export function CodeReader({
         <Button
           type="button"
           variant={variant}
-          className="w-full h-12"
+          size="lg"
+          className="w-full"
           onClick={() => {
             setError(null);
             setScanning(true);

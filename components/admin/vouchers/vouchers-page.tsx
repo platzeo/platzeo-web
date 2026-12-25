@@ -46,7 +46,7 @@ export function VouchersPage({ code }: { code: string | null }) {
         title="Gutscheine"
         action={
           settings?.enabled && own && can("vouchers.sell") ? (
-            <Button className="h-10 pointer-coarse:h-11" onClick={() => setOpen("sell")}>
+            <Button onClick={() => setOpen("sell")}>
               <Plus className="w-4 h-4" /> Verkaufen
             </Button>
           ) : undefined
@@ -55,7 +55,7 @@ export function VouchersPage({ code }: { code: string | null }) {
           mayManage && settings
             ? {
                 inline: (
-                  <Button variant="secondary" className="h-10 pointer-coarse:h-11" onClick={() => setOpen("settings")}>
+                  <Button variant="secondary" onClick={() => setOpen("settings")}>
                     <Settings className="w-4 h-4" /> Einstellungen
                   </Button>
                 ),

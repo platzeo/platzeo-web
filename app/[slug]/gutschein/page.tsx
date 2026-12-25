@@ -81,7 +81,7 @@ export default async function VoucherPage({ params, searchParams }: Props) {
         logoAlt={r.name ?? title}
         heroImageUrl={r.heroImageUrl ?? null}
       />
-      <main className="mx-auto w-full max-w-md px-4 py-8">
+      <main className="mx-auto w-full max-w-xl px-4 sm:px-6 py-8">
         {offer.open ? (
           <VoucherForm
             slug={slug}

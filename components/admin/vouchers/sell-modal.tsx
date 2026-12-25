@@ -66,7 +66,7 @@ export function SellVoucherModal({ settings, onClose, onSold }: { settings: Vouc
           <a href={`/api/admin/vouchers/${sold.id}/pdf`} target="_blank" className={PRINT_CLASS}>
             <Printer className="w-4 h-4" aria-hidden /> Drucken
           </a>
-          <Button className="w-full h-11" onClick={onClose}>Fertig</Button>
+          <Button className="w-full" onClick={onClose}>Fertig</Button>
         </div>
       ) : (
         <form
@@ -109,7 +109,7 @@ export function SellVoucherModal({ settings, onClose, onSold }: { settings: Vouc
             <textarea id="sell-message" rows={2} maxLength={MAX_MESSAGE} value={message} onChange={(e) => setMessage(e.target.value)} className="input-underline w-full py-2 text-base pointer-fine:text-sm text-[var(--color-on-surface)] resize-none" />
           </div>
           <Input id="sell-email" label="E-Mail des Käufers, falls er verloren geht" type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} className="min-h-11 text-base" />
-          <Button type="submit" className="w-full h-11" disabled={busy}>
+          <Button type="submit" className="w-full" disabled={busy}>
             {busy && <Loader2 className="w-4 h-4 animate-spin" />}
             Verkaufen
           </Button>

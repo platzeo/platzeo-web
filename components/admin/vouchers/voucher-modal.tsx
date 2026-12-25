@@ -7,7 +7,7 @@ import { useAccess } from "@/components/access-provider";
 import { ErrorLine } from "@/components/admin/error-line";
 import { ReservationPayment } from "@/components/admin/reservation-payment";
 import { useAsyncAction } from "@/components/admin/use-async-action";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClass } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { adminErrorMessage } from "@/lib/admin-errors";
@@ -29,8 +29,7 @@ const WORDS: Record<VoucherDetail["entries"][number]["kind"], string> = {
   dispute: "Zurückgebucht",
 };
 
-export const PRINT_CLASS =
-  "inline-flex h-11 w-full items-center justify-center gap-2 rounded-md text-sm font-medium bg-[var(--color-surface-container)] text-[var(--color-on-surface)] hover:bg-[var(--color-surface-container-high)] transition-colors";
+export const PRINT_CLASS = buttonClass("secondary", "md", "w-full");
 
 export function VoucherModal({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
   const { can, overview } = useAccess();
@@ -162,11 +161,11 @@ export function VoucherModal({ id, onClose, onChanged }: { id: string; onClose: 
                 </>
               )}
               <ErrorLine>{action.error}</ErrorLine>
-              <Button type="submit" className="w-full h-11" disabled={action.pending}>
+              <Button type="submit" className="w-full" disabled={action.pending}>
                 {action.pending && <Loader2 className="w-4 h-4 animate-spin" />}
                 {asking === "send" ? (email.trim() ? "Senden" : "Neuer Code") : "Auszahlen"}
               </Button>
-              <Button type="button" variant="secondary" className="w-full h-11" disabled={action.pending} onClick={() => setAsking(null)}>Abbrechen</Button>
+              <Button type="button" variant="secondary" className="w-full" disabled={action.pending} onClick={() => setAsking(null)}>Abbrechen</Button>
             </form>
           ) : (
             own && <div className="space-y-2">
@@ -174,12 +173,12 @@ export function VoucherModal({ id, onClose, onChanged }: { id: string; onClose: 
                 <Printer className="w-4 h-4" aria-hidden /> Drucken
               </a>
               {can("vouchers.sell") && (
-                <Button variant="secondary" className="w-full h-11" onClick={() => { action.clearError(); setTold(null); setEmail(voucher.buyerEmail ?? ""); setNewCode(false); setAsking("send"); }}>
+                <Button variant="secondary" className="w-full" onClick={() => { action.clearError(); setTold(null); setEmail(voucher.buyerEmail ?? ""); setNewCode(false); setAsking("send"); }}>
                   Noch einmal senden
                 </Button>
               )}
               {voucher.soldBy === "counter" && voucher.balance > 0 && can("vouchers.manage") && (
-                <Button variant="tertiary" className="w-full h-11" onClick={() => { action.clearError(); setTold(null); setAmount(euroText(voucher.balance)); setReason(""); setAsking("pay-out"); }}>
+                <Button variant="tertiary" className="w-full" onClick={() => { action.clearError(); setTold(null); setAmount(euroText(voucher.balance)); setReason(""); setAsking("pay-out"); }}>
                   Auszahlen
                 </Button>
               )}

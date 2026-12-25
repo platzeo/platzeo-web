@@ -149,11 +149,11 @@ export function Till({ code: given, onChanged }: { code: string | null; onChange
           )}
           <ErrorLine>{error}</ErrorLine>
           <div className="flex gap-3">
-            <Button type="button" variant="secondary" className="flex-1 h-12" disabled={busy} onClick={() => { setVoucher(null); setCode(""); setError(null); }}>
+            <Button type="button" size="lg" variant="secondary" className="flex-1" disabled={busy} onClick={() => { setVoucher(null); setCode(""); setError(null); }}>
               Anderer Gutschein
             </Button>
             {voucher.balance > 0 && !voucher.frozen && (
-              <Button type="submit" className="flex-1 h-12" disabled={busy}>
+              <Button type="submit" size="lg" className="flex-1" disabled={busy}>
                 {busy && <Loader2 className="w-4 h-4 animate-spin" />}
                 {voucher.expired ? "Trotzdem einlösen" : "Einlösen"}
               </Button>
@@ -195,7 +195,7 @@ export function Till({ code: given, onChanged }: { code: string | null; onChange
             className="min-h-12 text-xl tracking-wide"
           />
           <ErrorLine>{error}</ErrorLine>
-          <Button type="submit" className="w-full h-12" disabled={busy || !code.trim()}>
+          <Button type="submit" size="lg" className="w-full" disabled={busy || !code.trim()}>
             {busy && <Loader2 className="w-4 h-4 animate-spin" />} Prüfen
           </Button>
           <CodeReader label="Code scannen" variant="secondary" once onRead={(text) => void look(text)} />

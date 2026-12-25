@@ -78,7 +78,7 @@ export function VoucherSettingsModal({ settings, onClose, onSaved }: { settings:
           </>
         )}
         <ErrorLine>{error}</ErrorLine>
-        <Button type="submit" className="w-full h-11" disabled={busy}>
+        <Button type="submit" className="w-full" disabled={busy}>
           {busy && <Loader2 className="w-4 h-4 animate-spin" />} Speichern
         </Button>
       </form>

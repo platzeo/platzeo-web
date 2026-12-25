@@ -190,7 +190,7 @@ export function VoucherForm({
               maxLength={MAX_MESSAGE}
               value={message}
               onChange={(e) => setMessage(e.target.value)}
-              className="w-full text-base bg-transparent border border-[var(--color-outline-variant)] rounded-md p-2 text-[var(--color-on-surface)] focus:outline-none focus:border-[var(--color-primary-text)]"
+              className="input-underline w-full py-2 text-base text-[var(--color-on-surface)] resize-none"
             />
           </div>
         </div>
