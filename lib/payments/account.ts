@@ -4,16 +4,19 @@
  * collects what it has to know and carries the losses. We get a share of the
  * money that was collected (application fee).
  */
-import { and, count, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, count, eq, gt, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import type Stripe from "stripe";
 import { db } from "@/lib/db";
 import {
+  eventSignups,
+  events,
   guestPayments,
   organisations,
   paymentAccounts,
   paymentDisputes,
   paymentRefunds,
   reservations,
+  resourceBookings,
   restaurants,
 } from "@/lib/db/schema";
 import { BillingError } from "@/lib/billing/errors";
@@ -335,7 +338,24 @@ export async function whatIsOpen(accountId: string, conn: Conn = db): Promise<st
     .select({ n: count() })
     .from(guestPayments)
     .where(and(mine, inArray(guestPayments.status, ["open", "secured"])));
-  if (cards.n > 0) return "Zu kommenden Reservierungen sind noch Karten hinterlegt.";
+  if (cards.n > 0) return "Zu kommenden Terminen sind noch Karten hinterlegt, oder ein Gast bezahlt gerade.";
+  const [tickets] = await conn
+    .select({ n: count() })
+    .from(guestPayments)
+    .leftJoin(eventSignups, and(eq(guestPayments.subjectType, "signup"), eq(eventSignups.id, guestPayments.subjectId)))
+    .leftJoin(events, eq(events.id, eventSignups.eventId))
+    .leftJoin(resourceBookings, and(eq(guestPayments.subjectType, "activity"), eq(resourceBookings.id, guestPayments.subjectId)))
+    .where(
+      and(
+        mine,
+        eq(guestPayments.status, "paid"),
+        or(
+          and(ne(eventSignups.status, "cancelled"), gt(events.endsAt, sql`now()`)),
+          and(inArray(resourceBookings.status, ["pending", "confirmed"]), gt(resourceBookings.endsAt, sql`now()`)),
+        ),
+      ),
+    );
+  if (tickets.n > 0) return "Für kommende Veranstaltungen oder Aktivitäten haben Gäste schon bezahlt.";
   const [deposits] = await conn
     .select({ n: count() })
     .from(guestPayments)

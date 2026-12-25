@@ -19,7 +19,9 @@ import {
   eventDateErrors,
   isEventImageUrl,
 } from "@/lib/event-rules";
-import { type EventRow, parsePrice, persons, priceText, slugify } from "../_lib/events";
+import { PaymentModeSelect } from "@/components/admin/payment-mode";
+import type { PaymentMode } from "@/lib/payments/guarantee";
+import { type EventRow, formatDateTime, parsePrice, persons, priceText, slugify } from "../_lib/events";
 import { signupDeadlineError } from "@/lib/event-signup-deadline";
 import { PictureField } from "@/components/admin/picture-field";
 
@@ -41,6 +43,8 @@ interface FormState {
   signupCapacity: string;
   signupClosesAt: string;
   signupPrice: string;
+  paymentMode: PaymentMode;
+  refundHours: string;
   blockEnabled: boolean;
   blockWholeHouse: boolean;
   blockedTableIds: string[];
@@ -59,6 +63,8 @@ function initialState(ev: EventRow | null): FormState {
     signupCapacity: ev?.signupCapacity != null ? String(ev.signupCapacity) : "",
     signupClosesAt: toDateTimeLocalValue(ev?.signupClosesAt),
     signupPrice: priceText(ev?.signupPriceCents ?? null),
+    paymentMode: ev?.paymentMode ?? "on_site",
+    refundHours: String(ev?.refundHours ?? 48),
     blockEnabled: ev?.blockEnabled ?? false,
     blockWholeHouse: ev?.blockWholeHouse ?? false,
     blockedTableIds: ev?.blockedTableIds ?? [],
@@ -67,6 +73,8 @@ function initialState(ev: EventRow | null): FormState {
 
 /** "Plätze": a whole number from 1, or empty for no limit. */
 const CAPACITY_RULE: NumberRule = { min: 1, max: EVENT_MAX_CAPACITY };
+
+const REFUND_RULE: NumberRule = { min: 0, max: 2160, required: true };
 
 const SECTION_HEADING = "text-sm font-semibold text-[var(--color-on-surface)]";
 const FIELD_LABEL =
@@ -87,7 +95,7 @@ export function EventForm({
   editing: EventRow | null;
   tables: TableRow[];
   onClose: () => void;
-  onSaved: (saved: EventRow) => void;
+  onSaved: (saved: EventRow & { guestsNotified?: number }) => void;
 }) {
   const formId = useId();
   const initial = useMemo(() => initialState(editing), [editing]);
@@ -118,6 +126,13 @@ export function EventForm({
   const capacityParse = parseNumberInput(form.signupCapacity, CAPACITY_RULE);
   const capacity = capacityParse.ok ? capacityParse.value : null;
   const signedUp = editing?.signupPersons ?? 0;
+  const online = form.paymentMode === "online";
+  // The day it falls on, so nobody has to count hours back.
+  const refundUntil =
+    startsAt && /^\d+$/.test(form.refundHours.trim()) ? formatDateTime(new Date(startsAt.getTime() - Number(form.refundHours) * 3_600_000).toISOString()) : null;
+
+  const movesGuests =
+    !!editing && (editing.signupCount ?? 0) > 0 && !!startsAt && startsAt.getTime() !== Date.parse(editing.startsAt) && Date.parse(editing.endsAt) > now;
 
   // Hints: things worth a second look that staff may still want.
   const startHint =
@@ -152,7 +167,11 @@ export function EventForm({
         found.signupPriceCents = "Bitte einen Betrag eingeben, zum Beispiel 49,90.";
       } else if (price != null && price > EVENT_MAX_PRICE_CENTS) {
         found.signupPriceCents = EVENT_PRICE_MESSAGE;
+      } else if (online && (price ?? 0) < 100) {
+        found.signupPriceCents = "Wer beim Buchen zahlt, zahlt mindestens 1 €.";
       }
+      const refund = parseNumberInput(form.refundHours, REFUND_RULE);
+      if (online && !refund.ok) found.refundHours = refund.message;
     }
     if (startsAt && endsAt) {
       Object.assign(
@@ -192,6 +211,8 @@ export function EventForm({
       signupCapacity: form.signupEnabled ? capacity : null,
       signupClosesAt: form.signupEnabled && closesAt ? closesAt.toISOString() : null,
       signupPriceCents: form.signupEnabled ? parsePrice(form.signupPrice) : null,
+      paymentMode: form.signupEnabled ? form.paymentMode : "on_site",
+      ...(form.signupEnabled && online ? { refundHours: Number(form.refundHours) } : {}),
       blockEnabled: form.blockEnabled,
       blockWholeHouse: form.blockEnabled ? form.blockWholeHouse : false,
       blockedTableIds: form.blockEnabled && !form.blockWholeHouse ? form.blockedTableIds : [],
@@ -329,6 +350,7 @@ export function EventForm({
               error={errors.startsAt}
               onChange={(e) => set("startsAt", e.target.value)}
             />
+            {!errors.startsAt && movesGuests && <p className={HINT}>Alle Angemeldeten bekommen eine E-Mail mit dem neuen Termin.</p>}
             {!errors.startsAt && startHint && <p className={HINT}>{startHint}</p>}
           </div>
           <div className="min-w-0">
@@ -405,6 +427,22 @@ export function EventForm({
                   onChange={(e) => set("signupPrice", e.target.value)}
                 />
               </div>
+              {form.signupPrice.trim() !== "" && (
+                <PaymentModeSelect id="ev-payment" value={form.paymentMode} error={errors.paymentMode} onChange={(mode) => set("paymentMode", mode)} />
+              )}
+              {online && (
+                <div className="min-w-0">
+                  <NumberInput
+                    id="ev-refund"
+                    label="Geld zurück bis (Std. vorher)"
+                    {...REFUND_RULE}
+                    text={form.refundHours}
+                    error={errors.refundHours}
+                    onText={(text) => set("refundHours", text)}
+                  />
+                  {!errors.refundHours && refundUntil && <p className={HINT}>{refundUntil} Uhr</p>}
+                </div>
+              )}
             </div>
           )}
         </section>

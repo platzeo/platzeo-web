@@ -11,6 +11,7 @@ import { dateStrInTz } from "@/lib/dates";
 import { recordEvent, initial, shortGuestName } from "@/lib/events";
 import { queueSignupMail } from "@/lib/events/mail/guest-queue";
 import { eventNotFound, loadEvent, mailableAddress, seatUsage } from "../../_lib/shared";
+import { withPayments } from "@/lib/payments/summary";
 import { dispatchSignup } from "@/lib/webhooks";
 
 export async function GET(
@@ -32,7 +33,8 @@ export async function GET(
     .where(eq(eventSignups.eventId, event.id))
     .orderBy(eventSignups.createdAt);
 
-  return Response.json(rows);
+  // Who is still paying is on the list: the places are taken.
+  return Response.json(await withPayments(rows, "signup"));
 }
 
 /** Thrown inside the transaction when the party does not fit any more. */

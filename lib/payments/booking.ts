@@ -1,17 +1,20 @@
 /**
  * The payment step of a booking: what the restaurant asks for, holding the
- * table for it, and what the guest's browser needs to pay. Used by the
- * reserve route, the payment page and the booking form.
+ * place for it, and what the guest's browser needs to pay. Used by the
+ * routes that book, the payment page and the forms.
  */
 import { and, eq, isNull } from "drizzle-orm";
 import type Stripe from "stripe";
 import { guestOrigin } from "@/lib/custom-domain/active";
 import { db } from "@/lib/db";
-import { guestPayments, paymentAccounts, paymentAttempts, paymentTerms, reservations, restaurants } from "@/lib/db/schema";
+import { eventSignups, guestPayments, paymentAccounts, paymentAttempts, paymentTerms, resourceBookings, restaurants, type reservations } from "@/lib/db/schema";
 import type { Tx } from "@/lib/events";
-import { reservationStart } from "@/lib/manage-links";
+import { dateStrInTz, timeStrInTz } from "@/lib/dates";
+import { ticketCode } from "@/lib/tickets/code";
+import { sellerLine } from "@/lib/tickets/seller";
 import { changeReservation } from "@/lib/reservation-change";
-import { accountForPayment, registerWalletHost, tellPaymentsStopped, type PaymentAccount } from "./account";
+import { accountForPayment, refreshAccount, registerWalletHost, tellPaymentsStopped, type PaymentAccount } from "./account";
+import { canCharge } from "./account-state";
 import { hashToken } from "@/lib/security";
 import { loggable } from "@/lib/stripe-error";
 import { PATIENCE_MS, StripeAway, readAttempt, startAttempt } from "./attempts";
@@ -25,11 +28,14 @@ import {
   formatCents,
   guaranteeFor,
   type AcceptedTerms,
+  type PaymentKind,
   type PaymentLang,
+  type PaymentSubject,
 } from "./guarantee";
 import { feeIsDue } from "./fee-due";
-import { goWithoutGuarantee } from "./settle";
-import { newKey, openAttempt, paymentOfReservation, termsOf, type Payment } from "./store";
+import { accountTakesNothing } from "./settle";
+import { lockPayment, newKey, openAttempt, paymentOf, setPayment, termsOf, wakePaymentWork, type Payment } from "./store";
+import { aboutPayment, type About } from "./subjects";
 import { bookingLink, paymentPageUrl, paymentToken, type PaymentLink } from "./token";
 
 type Restaurant = typeof restaurants.$inferSelect;
@@ -60,45 +66,85 @@ export async function guaranteeOf(
  * account that works the reservation waits for it; otherwise the row only
  * says that there is no guarantee. Answers the link to pay it.
  */
-export async function holdForPayment(
+export function holdForPayment(
   tx: Tx,
-  {
-    reservation,
-    guarantee,
-    browserKey,
-    now,
-  }: { reservation: Reservation; guarantee: Guarantee; browserKey: string | undefined; now: Date },
+  { reservation, guarantee, ...rest }: { reservation: Reservation; guarantee: Guarantee; browserKey?: string; invitedUntil?: Date; holdUntil?: Date; now: Date },
 ): Promise<PaymentLink> {
-  const { terms, account, usable } = guarantee;
+  return openPayment(tx, {
+    ...guarantee,
+    ...rest,
+    restaurantId: reservation.restaurantId,
+    subject: { type: "reservation", id: reservation.id },
+    guestId: reservation.guestId,
+  });
+}
+
+export type NewPayment = Guarantee & {
+  restaurantId: string;
+  subject: { type: PaymentSubject; id: string };
+  guestId: string | null;
+  /** Only the same browser gets the payment again without the link. */
+  browserKey?: string;
+  /** The restaurant said yes: the guest has a link and until then to pay. Else the place is held for 15 minutes. */
+  invitedUntil?: Date;
+  /** Another end than after 15 minutes: an offer from the waitlist runs longer. */
+  holdUntil?: Date;
+  now: Date;
+};
+
+/** The payment of anything, in the transaction that makes or accepts it. The caller sets `waitingFor`. */
+export async function openPayment(tx: Tx, order: NewPayment): Promise<PaymentLink> {
+  const { terms, account, usable, browserKey, invitedUntil, now } = order;
+  const holdUntil = invitedUntil ?? order.holdUntil ?? new Date(now.getTime() + HOLD_MINUTES * 60_000);
   const [payment] = await tx
     .insert(guestPayments)
     .values({
-      restaurantId: reservation.restaurantId,
+      restaurantId: order.restaurantId,
       accountId: account.id,
       kind: terms.kind,
-      subjectType: "reservation",
-      subjectId: reservation.id,
-      guestId: reservation.guestId,
+      subjectType: order.subject.type,
+      subjectId: order.subject.id,
+      guestId: order.guestId,
       amount: terms.amount,
       browserKeyHash: browserKey ? hashToken(browserKey) : null,
       chargeableUntil: terms.kind === "card" ? chargeableUntil(new Date(terms.visit)) : null,
       ...(usable
         ? {
-            holdUntil: new Date(now.getTime() + HOLD_MINUTES * 60_000),
-            giveUpAt: new Date(now.getTime() + GIVE_UP_MINUTES * 60_000),
+            holdUntil,
+            giveUpAt: new Date(holdUntil.getTime() + (GIVE_UP_MINUTES - HOLD_MINUTES) * 60_000),
+            invitedAt: invitedUntil ? now : null,
           }
         : { status: "skipped" as const, endedAt: now }),
     })
-    .returning({ id: guestPayments.id, createdAt: guestPayments.createdAt });
+    .returning();
   await tx.insert(paymentTerms).values({ paymentId: payment.id, terms, acceptedAt: now });
-  if (usable) {
-    await tx.insert(paymentAttempts).values({
+  // Whoever was sent a link may open it in days, and Stripe is asked within
+  // hours of an attempt (attempts.ts): theirs begins when they are there.
+  if (usable && !invitedUntil) await addAttempt(tx, payment);
+  return bookingLink(payment);
+}
+
+async function addAttempt(tx: Tx, payment: Payment): Promise<string> {
+  const [row] = await tx
+    .insert(paymentAttempts)
+    .values({
       paymentId: payment.id,
       idempotencyKey: newKey(),
-      ...(terms.kind === "card" ? { purpose: "setup" } : { purpose: "pay", amount: terms.amount, fee: feeOf(terms.amount) }),
-    });
-  }
-  return bookingLink(payment);
+      ...(payment.kind === "card" ? { purpose: "setup" } : { purpose: "pay", amount: payment.amount, fee: feeOf(payment.amount) }),
+    })
+    .returning({ id: paymentAttempts.id });
+  return row.id;
+}
+
+/** The attempt the guest goes on with. After an invitation the first one, and another when the last one ended without a payment. */
+async function attemptToGoOn(paymentId: string): Promise<string | null> {
+  const open = await openAttempt(db, paymentId);
+  if (open) return open.id;
+  return db.transaction(async (tx) => {
+    const payment = (await lockPayment(tx, paymentId))?.payment;
+    if (payment?.status !== "open" || !payment.invitedAt || !payment.holdUntil || payment.holdUntil <= new Date()) return null;
+    return (await openAttempt(tx, paymentId))?.id ?? (await addAttempt(tx, payment));
+  });
 }
 
 /** Still the organisation's account, locked against a disconnect until the booking is made. */
@@ -116,8 +162,8 @@ export async function accountStillThere(tx: Tx, account: PaymentAccount): Promis
  * from the browser that made the first: it sends the same random key.
  * Anybody can type somebody else's address, date and time.
  */
-export async function paymentFromSameBrowser(reservationId: string, browserKey: string | undefined): Promise<Payment | null> {
-  const payment = await paymentOfReservation(reservationId);
+export async function paymentFromSameBrowser(subjectId: string, browserKey: string | undefined, type: PaymentSubject = "reservation"): Promise<Payment | null> {
+  const payment = await paymentOf(type, subjectId);
   return browserKey && payment?.browserKeyHash === hashToken(browserKey) ? payment : null;
 }
 
@@ -125,12 +171,13 @@ export async function paymentFromSameBrowser(reservationId: string, browserKey: 
 export type PaymentView = {
   /**
    * open: the guest can pay. done: the booking stands. expired: the table is
-   * free again. cancelled: somebody cancelled.
+   * free again. refused: so is the place, because the restaurant's account
+   * takes no payments. cancelled: somebody cancelled.
    */
-  state: "open" | "done" | "expired" | "cancelled";
+  state: "open" | "done" | "expired" | "refused" | "cancelled";
   /** fee: a fee the bank declined, which the guest pays here. */
   purpose: "booking" | "fee";
-  kind: "card" | "deposit";
+  kind: PaymentKind;
   token: string;
   /** The payment page, for a form inside another website. */
   url: string;
@@ -139,30 +186,53 @@ export type PaymentView = {
   button: string;
   /** Money that arrived too late or was cancelled and is on its way back, "160 €". */
   refund: string | null;
+  /** What was booked, whatever it is. */
   reservation: { status: string; date: string; time: string; partySize: number };
+  /** An event or an activity: its name, who sells it, and once it is paid the code for the door. */
+  ticket: { title: string; seller: string; code: string | null } | null;
+  /** The restaurant said yes and the place is kept until then, as an ISO string. */
+  keptUntil: string | null;
   /** Null while Stripe does not answer, and when there is nothing to pay. */
   stripe: { publishableKey: string; account: string; clientSecret: string } | null;
 };
 
+const SELLER_COLUMNS = {
+  slug: restaurants.slug,
+  name: restaurants.name,
+  address: restaurants.address,
+  city: restaurants.city,
+  phone: restaurants.phone,
+  email: restaurants.email,
+  impressum: restaurants.impressum,
+};
+
 async function loadView(paymentId: string) {
   const [row] = await db
-    .select({ payment: guestPayments, reservation: reservations, slug: restaurants.slug, account: paymentAccounts })
+    .select({ payment: guestPayments, restaurant: SELLER_COLUMNS, account: paymentAccounts })
     .from(guestPayments)
     .innerJoin(paymentAccounts, eq(paymentAccounts.id, guestPayments.accountId))
-    .innerJoin(reservations, eq(reservations.id, guestPayments.subjectId))
-    .innerJoin(restaurants, eq(restaurants.id, reservations.restaurantId))
+    .innerJoin(restaurants, eq(restaurants.id, guestPayments.restaurantId))
     .where(eq(guestPayments.id, paymentId))
     .limit(1);
   if (!row) return null;
-  const accepted = await termsOf(db, paymentId);
-  return accepted ? { ...row, terms: accepted.terms } : null;
+  const [accepted, booked] = await Promise.all([termsOf(db, paymentId), aboutPayment(db, row.payment)]);
+  return accepted && booked ? { ...row, booked, slug: row.restaurant.slug, terms: accepted.terms } : null;
 }
 
-function stateOf(payment: Payment, reservation: Reservation): PaymentView["state"] {
+type Row = NonNullable<Awaited<ReturnType<typeof loadView>>>;
+
+function stateOf(payment: Payment, booked: About): PaymentView["state"] {
   if (payment.status === "open") return "open";
-  if (payment.status === "expired") return "expired";
-  return payment.status === "cancelled" || reservation.status === "cancelled" ? "cancelled" : "done";
+  if (payment.status === "expired") return payment.refusedAt ? "refused" : "expired";
+  return payment.status === "cancelled" || booked.status === "cancelled" ? "cancelled" : "done";
 }
+
+const bookedView = (b: About): PaymentView["reservation"] => ({
+  status: b.status,
+  date: dateStrInTz(b.start),
+  time: timeStrInTz(b.start),
+  partySize: b.partySize,
+});
 
 /**
  * The payment as it stands at Stripe now, for the guest: asked when they
@@ -184,11 +254,17 @@ export async function guestPayment(
 
   let intent: Stripe.PaymentIntent | Stripe.SetupIntent | null = null;
   if (row.payment.status === "open" && !options.stored) {
-    const attempt = await openAttempt(db, paymentId);
     try {
-      intent = attempt ? await startAttempt(attempt.id) : null;
-      // Stripe does not make the payment: a broken account must not cost the booking.
-      if (attempt && !intent && (await goWithoutGuarantee(paymentId))) await tellPaymentsStopped(row.account);
+      // One that Stripe knows may be paid already, so it is read in any case.
+      const known = (await openAttempt(db, paymentId))?.stripeIntentId;
+      // Read again only while the stored state says no: guests come back to it.
+      const account = canCharge(row.account) ? row.account : await refreshAccount(row.account, 60_000);
+      const attempt = known || canCharge(account) ? await attemptToGoOn(paymentId) : null;
+      intent = attempt ? await startAttempt(attempt) : null;
+      const underWay = intent?.status === "succeeded" || intent?.status === "processing";
+      const refused = !underWay && (!canCharge(account) || (!!attempt && !intent && (await refusedByStripe(attempt))));
+      if (refused) intent = null;
+      if (refused && (await accountTakesNothing(paymentId))) await tellPaymentsStopped(account);
     } catch (err) {
       if (!(err instanceof StripeAway)) throw err;
       console.error("[payments] no answer from Stripe to a booking:", loggable(err));
@@ -197,25 +273,28 @@ export async function guestPayment(
     void registerWalletHost(row.account, slug);
   }
 
-  const { payment, reservation, terms, account } = row;
-  const state = stateOf(payment, reservation);
+  const { payment, booked, terms, account } = row;
+  const state = stateOf(payment, booked);
   const config = paymentsConfig();
   return {
     state,
     purpose: "booking",
     kind: payment.kind,
     token: paymentToken(link),
-    url: paymentPageUrl(await guestOrigin(slug), link, terms.lang),
+    url: paymentPageUrl(await guestOrigin(slug), link, terms.lang, payment.kind),
     amount: payment.amount,
     text: terms.text,
     button: terms.button,
     refund: state !== "done" && payment.refunded > 0 ? formatCents(payment.refunded, terms.lang) : null,
-    reservation: {
-      status: reservation.status,
-      date: reservation.date,
-      time: reservation.time.slice(0, 5),
-      partySize: reservation.partySize,
-    },
+    reservation: bookedView(booked),
+    ticket: booked.title
+      ? {
+          title: booked.title,
+          seller: sellerLine(row.restaurant),
+          code: state === "done" && booked.type === "signup" ? ticketCode(booked.id) : null,
+        }
+      : null,
+    keptUntil: state === "open" && payment.invitedAt ? (payment.holdUntil?.toISOString() ?? null) : null,
     stripe:
       state === "open" && config && intent?.client_secret
         ? { publishableKey: config.publishableKey, account: account.stripeAccountId!, clientSecret: intent.client_secret }
@@ -223,9 +302,15 @@ export async function guestPayment(
   };
 }
 
+/** Stripe said no to the attempt. Without an answer nothing is decided. */
+async function refusedByStripe(attemptId: string): Promise<boolean> {
+  const [row] = await db.select({ state: paymentAttempts.state, code: paymentAttempts.errorCode }).from(paymentAttempts).where(eq(paymentAttempts.id, attemptId));
+  return row?.state === "failed" && row.code !== "no_answer";
+}
+
 /** The same page for a fee the bank declined. Reads and shows; the guest's bank decides. */
 async function feeView(
-  row: NonNullable<Awaited<ReturnType<typeof loadView>>>,
+  row: Row,
   link: PaymentLink,
   slug: string,
   options: { stored?: boolean },
@@ -245,9 +330,9 @@ async function feeView(
   }
   const [now] = await db.select().from(paymentAttempts).where(mine);
   const fresh = (await loadView(row.payment.id))!;
-  const waits = !now.endedAt && !now.withdrawnAt && !!now.expiresAt && now.expiresAt > new Date() && feeIsDue(fresh.payment, fresh.reservation);
+  const waits = !now.endedAt && !now.withdrawnAt && !!now.expiresAt && now.expiresAt > new Date() && feeIsDue(fresh.payment, fresh.booked);
   const state = now.state === "succeeded" ? "done" : waits ? "open" : "cancelled";
-  const { reservation } = fresh;
+  const { booked } = fresh;
   const config = paymentsConfig();
   return {
     state,
@@ -257,16 +342,13 @@ async function feeView(
     url: paymentPageUrl(await guestOrigin(slug), link, terms.lang),
     amount: now.amount,
     ...feeTexts(
-      { cents: now.amount, visit: reservationStart(reservation), cancelled: reservation.status === "cancelled", until: waits ? now.expiresAt : null },
+      { cents: now.amount, visit: booked.start, cancelled: booked.status === "cancelled", until: waits ? now.expiresAt : null },
       terms.lang,
     ),
     refund: null,
-    reservation: {
-      status: reservation.status,
-      date: reservation.date,
-      time: reservation.time.slice(0, 5),
-      partySize: reservation.partySize,
-    },
+    reservation: bookedView(booked),
+    ticket: null,
+    keptUntil: null,
     stripe:
       state === "open" && config && intent?.client_secret
         ? { publishableKey: config.publishableKey, account: account.stripeAccountId!, clientSecret: intent.client_secret }
@@ -274,15 +356,28 @@ async function feeView(
   };
 }
 
-/** The guest goes back to choose another time: the table is free at once. */
+/** The guest goes back to choose something else: the place is free at once. Not after an invitation: closing the page is no "no". */
 export async function leavePayment(paymentId: string, slug: string): Promise<void> {
   const row = await loadView(paymentId);
-  if (row?.slug !== slug || row.payment.status !== "open") return;
-  await changeReservation({
-    restaurantId: row.reservation.restaurantId,
-    id: row.reservation.id,
-    by: { guest: null },
-    patch: (current) =>
-      current.status === "pending" && current.waitingFor === "payment" ? { status: "cancelled" } : null,
+  if (row?.slug !== slug || row.payment.status !== "open" || row.payment.invitedAt) return;
+  if (row.booked.type === "reservation") {
+    await changeReservation({
+      restaurantId: row.payment.restaurantId!,
+      id: row.booked.id,
+      by: { guest: null },
+      patch: (current) =>
+        current.status === "pending" && current.waitingFor === "payment" && !current.offeredUntil ? { status: "cancelled" } : null,
+    });
+    return;
+  }
+  // Nobody has heard of it, so nothing is said about it either.
+  await db.transaction(async (tx) => {
+    const locked = await lockPayment(tx, paymentId);
+    if (locked?.payment.status !== "open") return;
+    await setPayment(tx, paymentId, { status: "cancelled", endedAt: new Date() });
+    const gone = { status: "cancelled" as const, waitingFor: null, updatedAt: new Date() };
+    if (row.booked.type === "signup") await tx.update(eventSignups).set(gone).where(eq(eventSignups.id, row.booked.id));
+    else await tx.update(resourceBookings).set(gone).where(eq(resourceBookings.id, row.booked.id));
+    await wakePaymentWork(tx);
   });
 }

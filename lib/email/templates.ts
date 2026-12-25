@@ -1,5 +1,6 @@
 import { escapeHtml, escapeUrl } from "@/lib/security";
 import { getLoyaltyStrings } from "@/lib/loyalty/guest-i18n";
+import { checkoutTexts } from "@/lib/tickets/terms";
 import { ownTextParts, type OwnTexts } from "@/lib/events/mail/guest-texts/rules";
 
 export type EmailLang = "de" | "en";
@@ -49,6 +50,7 @@ const u = escapeUrl;
 
 const COPY = {
   de: {
+    paid: "Bezahlt",
     greeting: (name: string) => `Guten Tag ${h(name)},`,
     hello: (name: string) => `Hallo ${h(name)},`,
     labels: {
@@ -188,6 +190,8 @@ const COPY = {
       cancelledIntro: (title: string, r: string) =>
         `Ihre Anmeldung f&uuml;r <strong style="color:${TEXT_PRIMARY};">${h(title)}</strong> bei <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> wurde storniert.`,
       priceLabel: "Preis pro Person (vor Ort zahlbar)",
+      code: "Zeigen Sie diesen Code am Eingang:",
+      codeAlt: "Code f&uuml;r den Eingang",
     },
     resource: {
       kickerPending: "Anfrage",
@@ -207,6 +211,7 @@ const COPY = {
     },
   },
   en: {
+    paid: "Paid",
     greeting: (name: string) => `Dear ${h(name)},`,
     hello: (name: string) => `Hi ${h(name)},`,
     labels: {
@@ -345,6 +350,8 @@ const COPY = {
       cancelledIntro: (title: string, r: string) =>
         `your sign-up for <strong style="color:${TEXT_PRIMARY};">${h(title)}</strong> at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> has been cancelled.`,
       priceLabel: "Price per person (payable on site)",
+      code: "Show this code at the door:",
+      codeAlt: "Code for the door",
     },
     resource: {
       kickerPending: "Request",
@@ -1173,6 +1180,14 @@ export function eventSignupConfirmedHtml(data: {
   partySize: number;
   /** Price per person in cents, when the event has one. */
   priceCents?: number | null;
+  /** Paid with the sign-up: the amount, in place of the price. */
+  paid?: string | null;
+  /** What became of a payment, or what holds for it. */
+  note?: string | null;
+  /** The picture of the code for the door. */
+  codeUrl?: string | null;
+  /** Who the guest paid, by the name in the Impressum. */
+  seller?: string | null;
   restaurantAddress?: string;
   /** Link to look at the sign-up and cancel it. */
   manageUrl?: string | null;
@@ -1189,7 +1204,8 @@ export function eventSignupConfirmedHtml(data: {
     [c.labels.event, h(data.eventTitle)],
     [c.labels.dateTime, `${h(data.date)}, ${timeLabel(data.time, lang)}`],
     [c.labels.persons, h(data.partySize)],
-    ...(data.priceCents && data.priceCents > 0 ? [[c.event.priceLabel, h(formatPrice(data.priceCents, lang))]] : []),
+    ...(data.paid ? [[c.paid, h(data.paid)]] : data.priceCents && data.priceCents > 0 ? [[c.event.priceLabel, h(formatPrice(data.priceCents, lang))]] : []),
+    ...(data.seller ? [[checkoutTexts(lang).seller, h(data.seller)]] : []),
     ...(data.restaurantAddress?.trim() ? [[c.labels.address, h(data.restaurantAddress.trim())]] : []),
   ];
   const manage = data.manageUrl
@@ -1205,6 +1221,9 @@ export function eventSignupConfirmedHtml(data: {
     ${paragraph(data.repeated ? c.event.repeatedIntro(data.eventTitle, data.restaurantName) : c.event.intro(data.eventTitle, data.restaurantName))}
     ${data.repeated && data.manageUrl ? paragraph(c.event.repeatedChange) : ""}
     ${detailTable(rows.map(([label, value], i) => detailRow(label, value, i === rows.length - 1)).join("\n      "))}
+    ${data.note ? paragraph(h(data.note)) : ""}
+    ${data.codeUrl ? `${paragraph(c.event.code)}
+    <img src="${u(data.codeUrl)}" alt="${c.event.codeAlt}" width="220" height="220" style="display:block;border:0;width:220px;height:220px;margin:0 auto 24px;" />` : ""}
     ${manage}
     ${phoneLine}
   `, "event", lang);
@@ -1223,6 +1242,8 @@ export function eventSignupCancelledHtml(data: GuestMailLang & {
   date: string;
   time: string;
   partySize: number;
+  /** What became of a payment, or what holds for it. */
+  note?: string | null;
 }): string {
   const lang: EmailLang = data.lang === "en" ? "en" : "de";
   const c = copy(lang);
@@ -1237,6 +1258,7 @@ export function eventSignupCancelledHtml(data: GuestMailLang & {
     ${detailTable(`${detailRow(c.labels.event, h(data.eventTitle))}
       ${detailRow(c.labels.dateTime, `${h(data.date)}, ${timeLabel(data.time, lang)}`)}
       ${detailRow(c.labels.persons, h(data.partySize), true)}`)}
+    ${data.note ? paragraph(h(data.note)) : ""}
     ${phoneLine}
   `, "event", lang);
 }
@@ -1252,6 +1274,8 @@ export function resourceBookingCancelledHtml(data: GuestMailLang & {
   time: string;
   endTime: string;
   partySize: number;
+  /** What became of a payment, or what holds for it. */
+  note?: string | null;
 }): string {
   const lang: EmailLang = data.lang === "en" ? "en" : "de";
   const c = copy(lang);
@@ -1266,6 +1290,7 @@ export function resourceBookingCancelledHtml(data: GuestMailLang & {
     ${detailTable(`${detailRow(c.labels.activity, h(data.resourceName))}
       ${detailRow(c.labels.dateTime, `${h(data.date)}, ${timeLabel(`${data.time}–${data.endTime}`, lang)}`)}
       ${detailRow(c.labels.persons, h(data.partySize), true)}`)}
+    ${data.note ? paragraph(h(data.note)) : ""}
     ${phoneLine}
   `, "activity", lang);
 }
@@ -1282,6 +1307,12 @@ export function resourceBookingConfirmedHtml(data: {
   endTime: string;
   partySize: number;
   priceCents: number;
+  /** Paid with the booking: the amount, in place of the price. */
+  paid?: string | null;
+  /** What became of a payment, or what holds for it. */
+  note?: string | null;
+  /** Who the guest paid, by the name in the Impressum. */
+  seller?: string | null;
   manageUrl: string;
   pending: boolean;
 }): string {
@@ -1291,7 +1322,7 @@ export function resourceBookingConfirmedHtml(data: {
     { lang, restaurantName: data.restaurantName, restaurantPhone: data.restaurantPhone, restaurantEmail: data.restaurantEmail, manageUrl: data.manageUrl },
     c.resource.contact,
   );
-  const priceRow = data.priceCents > 0 ? detailRow(c.labels.price, h(formatPrice(data.priceCents, lang)), true) : "";
+  const priceRow = data.paid ? `${detailRow(c.paid, h(data.paid), !data.seller)}${data.seller ? detailRow(checkoutTexts(lang).seller, h(data.seller), true) : ""}` : data.priceCents > 0 ? detailRow(c.labels.price, h(formatPrice(data.priceCents, lang)), true) : "";
   const timeRange = timeLabel(`${data.time}–${data.endTime}`, lang);
   return layout(`
     ${kicker(data.pending ? c.resource.kickerPending : c.resource.kickerConfirmed, data.pending ? "#b8860b" : TEXT_MUTED)}
@@ -1302,6 +1333,7 @@ export function resourceBookingConfirmedHtml(data: {
       ${detailRow(c.labels.dateTime, `${h(data.date)}, ${timeRange}`)}
       ${detailRow(c.labels.persons, h(data.partySize), !priceRow)}
       ${priceRow}`)}
+    ${data.note ? paragraph(h(data.note)) : ""}
     ${primaryButton(data.manageUrl, c.resource.button)}
     <p style="margin:0;font-size:13px;color:${TEXT_MUTED};line-height:1.5;">
       ${c.resource.manageHint}

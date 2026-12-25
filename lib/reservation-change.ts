@@ -38,6 +38,8 @@ import { releaseReservationQuota, restoreReservationQuota } from "@/lib/billing/
 import { recordEvent, recordReservationChanged, type EventBy, type Tx } from "@/lib/events";
 import { reservationLabel } from "@/lib/events/reservations";
 import { settleChangeRequest } from "@/lib/guest-change/settle";
+import { invitationFor, invite } from "@/lib/payments/after-yes";
+import { wasInvited } from "@/lib/payments/store";
 import { paymentFollows } from "@/lib/payments/follow";
 import { cancelledRequestEnding, type CancelledRequestEnding } from "@/lib/reservation-declined";
 import { statusMoments } from "@/lib/reservation-moments";
@@ -86,7 +88,7 @@ export type ReservationChangeInput = {
   /** A reservation this caller may not see is answered like a missing one. */
   visible?: (current: Reservation) => boolean;
   /** Details of the entry in the activity log; false: the caller writes its own in `also`. */
-  record?: false | { expired?: boolean | "payment"; silent?: boolean; guest?: { id?: string; firstName?: string | null; lastName?: string | null } | null };
+  record?: false | { expired?: boolean | "payment" | "invited"; silent?: boolean; guest?: { id?: string; firstName?: string | null; lastName?: string | null } | null };
   /** More work in the same transaction, after the change. A throw undoes it all. */
   also?: (
     tx: Tx,
@@ -339,9 +341,9 @@ export async function changeReservationIn(tx: Tx, input: ReservationChangeInput)
 
   const [before] = await row().for("update");
   if (!before || (input.visible && !input.visible(before))) return { ok: false, reason: "not_found" };
-  const patch = await input.patch(before, tx);
+  let patch = await input.patch(before, tx);
   if (!patch) return { ok: false, reason: "not_applicable", current: before };
-  const next = applied(before, patch);
+  let next = applied(before, patch);
   const touched = touchedFields(before, next);
 
   if (input.revision !== undefined && isStale(before, input.revision, touched, next.status)) {
@@ -378,6 +380,17 @@ export async function changeReservationIn(tx: Tx, input: ReservationChangeInput)
     return { ok: true, before, after: before, changed: false, tablesChanged: false, requestEnding };
   }
 
+  const now = input.now ?? new Date();
+  // Yes to a group that has to leave a card or a deposit: it waits for that.
+  const invitation =
+    before.status === "pending" && next.status === "confirmed" && !input.settlesPayment
+      ? await invitationFor(tx, before, next, input.by, now)
+      : null;
+  if (invitation?.guarantee.usable) {
+    patch = { ...patch, status: "pending", waitingFor: "payment" };
+    next = applied(before, patch);
+  }
+
   // Usually nothing is left to lock here (see the note on deadlocks above).
   await takeLocks(tx, before, next, held);
   if (claimsTables(before, next) || takesTablesNow(before, next)) {
@@ -403,7 +416,6 @@ export async function changeReservationIn(tx: Tx, input: ReservationChangeInput)
     if (own.length !== wanted.length) return { ok: false, reason: "invalid_table" };
   }
 
-  const now = input.now ?? new Date();
   const moved = touched.includes("date") || touched.includes("time");
   const [after] = await tx
     .update(reservations)
@@ -426,6 +438,10 @@ export async function changeReservationIn(tx: Tx, input: ReservationChangeInput)
     .where(eq(reservations.id, id))
     .returning();
 
+  // After a yes both sides know of it. Told as the request it was before; one
+  // whose guest is just booking has been heard of by nobody.
+  const told: Reservation = before.waitingFor === "payment" && (await wasInvited(tx, "reservation", id)) ? { ...before, waitingFor: "request" } : before;
+  if (invitation) await invite(tx, invitation, after, input.by, now);
   await paymentFollows(tx, { before, after, by: input.by, keep: input.keepPayment, refundFee: input.refundFee, now });
 
   // Billing (decision B4): a reservation that was counted against the plan
@@ -439,7 +455,7 @@ export async function changeReservationIn(tx: Tx, input: ReservationChangeInput)
   }
 
   if (input.record !== false) {
-    await recordReservationChanged(input.by, { ...input.record, before, after }, tx);
+    await recordReservationChanged(input.by, { ...input.record, before: told, after }, tx);
   }
 
   // The no-show count follows the status: up when a reservation becomes a
@@ -460,8 +476,8 @@ export async function changeReservationIn(tx: Tx, input: ReservationChangeInput)
   const tablesChanged = await syncTablesForReservation(tx, restaurantId, before, after);
   await settleChangeRequest(tx, after, now);
   await offerFollows(tx, before, after, now);
-  await input.also?.(tx, { before, after, requestEnding });
-  return { ok: true, before, after, changed: true, tablesChanged, requestEnding };
+  await input.also?.(tx, { before: told, after, requestEnding });
+  return { ok: true, before: told, after, changed: true, tablesChanged, requestEnding };
 }
 
 /** Does the reservation still wait for the guest to use the link in the confirmation mail? */

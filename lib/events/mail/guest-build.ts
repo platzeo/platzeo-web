@@ -19,7 +19,6 @@ import {
   guestMailOutbox,
   guests,
   paymentAttempts,
-  paymentRefunds,
   reservationManageTokens,
   reservations,
   waitlistEntries,
@@ -51,7 +50,7 @@ import {
 } from "@/lib/email";
 import { guestTyped, withGuestTyped } from "@/lib/email/guest-typed";
 import { guestAccountDeletedMail, guestFirstPasswordMail, guestPasswordChangedMail } from "@/lib/email/account-mails";
-import { eventCancelledMail, eventSignupCancelledByRestaurantMail } from "@/lib/email/event-notices";
+import { eventCancelledMail, eventMovedMail, eventSignupCancelledByRestaurantMail } from "@/lib/email/event-notices";
 import { eventTimeRange } from "@/lib/email/event-time";
 import { formatEmailDate } from "@/lib/email/templates";
 import { notConfirmedMail } from "@/lib/email/not-confirmed";
@@ -74,7 +73,9 @@ import { paymentsConfigured } from "@/lib/payments/config";
 import { feeIsDue, guestHasUntil } from "@/lib/payments/fee-due";
 import { cancelledPaymentText } from "@/lib/payments/guest-texts";
 import { openAttempt, paymentOfReservation, termsOf } from "@/lib/payments/store";
-import { bookingLink, feeLink, paymentPageUrl } from "@/lib/payments/token";
+import { feeLink, paymentPageUrl } from "@/lib/payments/token";
+import { ticketCode, ticketImageUrl } from "@/lib/tickets/code";
+import { sellerName } from "@/lib/tickets/seller";
 import { formatRestaurantAddress } from "@/lib/restaurant-address";
 import { restaurantOrigin } from "@/lib/restaurant-url";
 import { loadReviewSettings, mayAskNow, noteAsked, reviewEndUrls } from "@/lib/reviews";
@@ -93,6 +94,7 @@ import {
   type SignupSnapshot,
   type WaitlistSnapshot,
 } from "./guest-queue";
+import { moneyMail, ticketMoney } from "./guest-money";
 import { decide, type EarlierMail } from "./guest-rules";
 import { ownTextsFor } from "./guest-texts/store";
 
@@ -182,6 +184,7 @@ async function loadRestaurant(id: string | null) {
       // a contact address there is no Reply-To.
       email: restaurants.email,
       bookingLanguage: restaurants.bookingLanguage,
+      impressum: restaurants.impressum,
       status: restaurants.status,
       statusBeforeArchive: restaurants.statusBeforeArchive,
     })
@@ -224,6 +227,22 @@ export const inQuestion = (row: GuestMailRow, payload = row.payload as Payload) 
 
 const canMail = (email: string | null | undefined): email is string =>
   !!email && email.includes("@") && !isPlaceholderEmail(email);
+
+/** What a mail about money needs, whatever was booked. */
+const paymentCommon = (restaurant: Restaurant, guest: { email: string; firstName: string; lastName: string }, lang: "de" | "en") => ({
+  restaurantId: restaurant.id,
+  to: guest.email,
+  guestName: `${guest.firstName} ${guest.lastName}`.trim(),
+  restaurantName: restaurant.name,
+  restaurantPhone: restaurant.phone,
+  restaurantEmail: restaurant.email,
+  lang,
+});
+const moneyContext = (restaurant: Restaurant, payload: Payload, now: Date) => ({
+  refundId: payload.refundId,
+  origin: restaurant.ownOrigin ?? restaurantOrigin(restaurant.slug),
+  now,
+});
 
 // ── Reservations ──────────────────────────────────────────────────
 
@@ -490,51 +509,20 @@ async function buildReservation(row: GuestMailRow, now: Date): Promise<BuiltGues
         }),
       );
     }
-    case "reservation.refund": {
-      const [refund] = payload.refundId
-        ? await db.select().from(paymentRefunds).where(eq(paymentRefunds.id, payload.refundId))
-        : [];
-      if (!refund || !["pending", "succeeded"].includes(refund.state)) return { skip: "outdated" };
-      return built(() =>
-        paymentLinkMail({
-          restaurantId: restaurant.id,
-          to: guest.email,
-          guestName: `${guest.firstName} ${guest.lastName}`.trim(),
-          restaurantName: restaurant.name,
-          restaurantPhone: restaurant.phone,
-          restaurantEmail: restaurant.email,
-          lang,
-          visit: zonedDateTime(reservation.date, reservation.time.slice(0, 5)),
-          kind: "refund",
-          cents: refund.amount,
-          reason: refund.reason,
-        }),
-      );
-    }
     case "reservation.pay":
+    case "reservation.invited":
+    case "reservation.unpaid":
+    case "reservation.refund": {
+      const common = { ...paymentCommon(restaurant, guest, lang), visit: zonedDateTime(reservation.date, reservation.time.slice(0, 5)) };
+      const mail = await moneyMail(kind, { type: "reservation", id: reservation.id }, common, moneyContext(restaurant, payload, now));
+      return mail ? built(mail) : { skip: "outdated" };
+    }
     case "reservation.fee": {
       const payment = await paymentOfReservation(reservation.id);
       const attempt = payment && (await openAttempt(db, payment.id));
-      const accepted = payment && (await termsOf(db, payment.id));
-      if (!payment || !attempt || !accepted) return { skip: "outdated" };
+      if (!payment || !attempt) return { skip: "outdated" };
       const origin = restaurant.ownOrigin ?? restaurantOrigin(restaurant.slug);
-      const common = {
-        restaurantId: restaurant.id,
-        to: guest.email,
-        guestName: `${guest.firstName} ${guest.lastName}`.trim(),
-        restaurantName: restaurant.name,
-        restaurantPhone: restaurant.phone,
-        restaurantEmail: restaurant.email,
-        lang,
-        visit: zonedDateTime(reservation.date, reservation.time.slice(0, 5)),
-      };
-      if (kind === "reservation.pay") {
-        if (payment.status !== "open" || !payment.holdUntil || payment.holdUntil <= now) return { skip: "outdated" };
-        const heldUntil = payment.holdUntil;
-        return built(() =>
-          paymentLinkMail({ ...common, kind: "hold", heldUntil, terms: accepted.terms, url: paymentPageUrl(origin, bookingLink(payment), lang) }),
-        );
-      }
+      const common = { ...paymentCommon(restaurant, guest, lang), visit: zonedDateTime(reservation.date, reservation.time.slice(0, 5)) };
       if (attempt.purpose !== "collect" || attempt.withdrawnAt || !feeIsDue(payment, reservation) || !attempt.expiresAt || attempt.expiresAt <= now) {
         return { skip: "outdated" };
       }
@@ -651,9 +639,9 @@ async function buildWaitlist(row: GuestMailRow, now: Date): Promise<BuiltGuestMa
 
 // ── Event sign-ups ────────────────────────────────────────────────
 
-type SignupEvent = { title: string; startsAt: Date; endsAt: Date; signupPriceCents?: number | null };
+type SignupEvent = { title: string; startsAt: Date; endsAt: Date; signupPriceCents?: number | null; refundHours?: number; movedAt?: Date | null };
 
-async function buildSignup(row: GuestMailRow): Promise<BuiltGuestMail> {
+async function buildSignup(row: GuestMailRow, now: Date): Promise<BuiltGuestMail> {
   const restaurant = await loadRestaurant(row.restaurantId);
   if (!restaurant || !row.entityId) return { skip: "gone" };
   const payload = row.payload as Payload;
@@ -693,12 +681,15 @@ async function buildSignup(row: GuestMailRow): Promise<BuiltGuestMail> {
   if (!canMail(to)) return { skip: "no_address" };
 
   const about = visitKey(event.startsAt);
+  let previous: string | null = null;
   // A guest who signs up a second time is told that the first one stands,
-  // confirmed or still open.
+  // confirmed or still open. One that waits for its payment has a mail of
+  // its own (`signup.pay`).
   if (facts.status !== null) {
-    const status = payload.again && facts.status === "pending" ? "confirmed" : facts.status;
+    const status = payload.again && row.kind === "signup.confirmed" && facts.status === "pending" ? "confirmed" : facts.status;
     const decision = decide(inQuestion(row, payload), { status, about }, await earlierMessages(row));
     if (!decision.send) return { skip: decision.reason };
+    previous = decision.previous ?? null;
   }
 
   const lang = guestLangOf({ lang: payload.lang ?? signup.lang }, restaurant.bookingLanguage);
@@ -719,7 +710,18 @@ async function buildSignup(row: GuestMailRow): Promise<BuiltGuestMail> {
     log: log(`${shortGuestName(signup)}, ${event.title}`),
   });
 
-  switch (row.kind as GuestMailKind) {
+  const kind = row.kind as GuestMailKind;
+  const stands = kind === "signup.confirmed" || kind === "signup.moved";
+  const dated = { start: event.startsAt, refundHours: event.refundHours ?? 0, movedAt: event.movedAt ?? null };
+  const money = await ticketMoney({ type: "signup", id: signupId }, stands ? dated : null, lang);
+  const manageUrl = withGuestLang(eventSignupManageUrl(restaurant.slug, signup.id, restaurant.ownOrigin), { lang: payload.lang ?? signup.lang });
+  switch (kind) {
+    case "signup.pay":
+    case "signup.refund": {
+      const about = { ...paymentCommon(restaurant, { ...signup, email: to }, lang), visit: event.startsAt, title: event.title };
+      const mail = await moneyMail(kind, { type: "signup", id: signupId }, about, moneyContext(restaurant, payload, now));
+      return mail ? built(mail) : { skip: "outdated" };
+    }
     case "signup.confirmed":
       return built(() =>
         eventSignupConfirmedMail({
@@ -727,18 +729,23 @@ async function buildSignup(row: GuestMailRow): Promise<BuiltGuestMail> {
           ...ofEvent,
           restaurantAddress: formatRestaurantAddress(restaurant.address, restaurant.city),
           priceCents: event.signupPriceCents,
-          manageUrl: withGuestLang(eventSignupManageUrl(restaurant.slug, signup.id, restaurant.ownOrigin), {
-            lang: payload.lang ?? signup.lang,
-          }),
+          paid: money.paid,
+          note: money.note,
+          // For the door, on a list that is ticked off.
+          codeUrl: money.paid ? ticketImageUrl(restaurant.slug, ticketCode(signup.id)) : null,
+          seller: money.paid ? sellerName(restaurant) : null,
+          manageUrl,
           repeated: payload.again,
         }),
       );
+    case "signup.moved":
+      return built(() => eventMovedMail({ ...common, ...ofEvent, previous, note: money.note, manageUrl }));
     case "event.cancelled":
-      return built(() => eventCancelledMail({ ...common, ...ofEvent }));
+      return built(() => eventCancelledMail({ ...common, ...ofEvent, note: money.note }));
     case "signup.cancelled":
-      return built(() => eventSignupCancelledMail({ ...common, ...ofEvent }));
+      return built(() => eventSignupCancelledMail({ ...common, ...ofEvent, note: money.note }));
     case "signup.removed":
-      return built(() => eventSignupCancelledByRestaurantMail({ ...common, ...ofEvent }));
+      return built(() => eventSignupCancelledByRestaurantMail({ ...common, ...ofEvent, note: money.note }));
     case "signup.unconfirmed":
       return built(() =>
         notConfirmedMail({
@@ -756,7 +763,7 @@ async function buildSignup(row: GuestMailRow): Promise<BuiltGuestMail> {
 
 // ── Activity bookings ─────────────────────────────────────────────
 
-async function buildActivity(row: GuestMailRow): Promise<BuiltGuestMail> {
+async function buildActivity(row: GuestMailRow, now: Date): Promise<BuiltGuestMail> {
   const restaurant = await loadRestaurant(row.restaurantId);
   if (!restaurant || !row.entityId) return { skip: "gone" };
   const bookingId = row.entityId;
@@ -764,6 +771,7 @@ async function buildActivity(row: GuestMailRow): Promise<BuiltGuestMail> {
 
   let facts: ActivitySnapshot;
   let priceCents = 0;
+  let refundHours = 0;
   if (payload.snapshot) {
     facts = payload.snapshot as ActivitySnapshot;
   } else {
@@ -780,6 +788,7 @@ async function buildActivity(row: GuestMailRow): Promise<BuiltGuestMail> {
     const decision = decide(inQuestion(row, payload), state, await earlierMessages(row));
     if (!decision.send) return { skip: decision.reason };
     priceCents = booking.priceCents;
+    refundHours = resource.cancellationHours;
     facts = activitySnapshot(guest, resource.name, booking);
   }
   if (!canMail(facts.email)) return { skip: "no_address" };
@@ -816,21 +825,34 @@ async function buildActivity(row: GuestMailRow): Promise<BuiltGuestMail> {
     },
   });
 
-  switch (row.kind as GuestMailKind) {
+  const kind = row.kind as GuestMailKind;
+  const confirms = kind === "activity.confirmed" || kind === "activity.received";
+  const money = await ticketMoney({ type: "activity", id: bookingId }, confirms ? { start: startsAt, refundHours, movedAt: null } : null, lang);
+  switch (kind) {
+    case "activity.invited":
+    case "activity.unpaid":
+    case "activity.refund": {
+      const about = { ...paymentCommon(restaurant, facts, lang), visit: startsAt, title: facts.resourceName };
+      const mail = await moneyMail(kind, { type: "activity", id: bookingId }, about, moneyContext(restaurant, payload, now));
+      return mail ? built(mail) : { skip: "outdated" };
+    }
     case "activity.confirmed":
     case "activity.received":
       return built(async () =>
         resourceBookingConfirmedMail({
           ...params,
           priceCents,
+          paid: money.paid,
+          note: money.note,
+          seller: money.paid ? sellerName(restaurant) : null,
           manageUrl: withGuestLang(await activityManageLink(row, restaurant, bookingId), facts),
           pending: row.kind === "activity.received",
         }),
       );
     case "activity.cancelled":
-      return built(() => resourceBookingCancelledMail(params));
+      return built(() => resourceBookingCancelledMail({ ...params, note: money.note }));
     case "activity.removed":
-      return built(() => resourceBookingCancelledByRestaurantMail({ ...params, declined: payload.declined === true }));
+      return built(() => resourceBookingCancelledByRestaurantMail({ ...params, note: money.note, declined: payload.declined === true }));
     case "activity.unconfirmed":
       return built(() =>
         notConfirmedMail({
@@ -964,9 +986,9 @@ export function buildGuestMail(row: GuestMailRow, now: Date): Promise<BuiltGuest
       return buildWaitlist(row, now);
     case "signup":
     case "event":
-      return buildSignup(row);
+      return buildSignup(row, now);
     case "activity":
-      return buildActivity(row);
+      return buildActivity(row, now);
     case "loyalty":
       return buildCard(row);
     case "account":

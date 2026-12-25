@@ -8,6 +8,7 @@
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import type { Appearance, Stripe, StripeElements } from "@stripe/stripe-js";
 import type { BookingLang } from "@/lib/booking-errors";
+import type { PaymentKind } from "@/lib/payments/guarantee";
 import { cn } from "@/lib/utils";
 import { paymentTexts } from "./payment-texts";
 
@@ -53,7 +54,7 @@ export function PaymentFields({
   onReady,
 }: {
   ref: Ref<PaymentFieldsHandle>;
-  kind: "card" | "deposit";
+  kind: PaymentKind;
   amount: number;
   stripe: { publishableKey: string; account: string };
   lang: BookingLang;

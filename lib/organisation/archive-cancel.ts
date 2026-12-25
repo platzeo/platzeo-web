@@ -21,6 +21,8 @@
  * and the report follow after the commit (`announceCancelledAhead`).
  */
 import { and, eq, gt, gte, inArray } from "drizzle-orm";
+import { wasInvited } from "@/lib/payments/store";
+import { ticketCancelled } from "@/lib/tickets/cancel";
 import {
   eventSignups,
   events,
@@ -164,18 +166,24 @@ export async function cancelBookingsAhead(
     .innerJoin(events, eq(events.id, eventSignups.eventId))
     .where(
       and(eq(events.restaurantId, restaurantId), gte(events.endsAt, now), inArray(eventSignups.status, [...OPEN])),
-    );
+    )
+    // Read under the lock: who pays in this second is known afterwards, and is told.
+    .orderBy(eventSignups.id)
+    .for("update", { of: eventSignups });
   const cancelledSignups: CancelledAhead["signups"] = [];
   if (signupRows.length > 0) {
     const eventOf = new Map(signupRows.map((row) => [row.signup.id, row]));
     const rows = await tx
       .update(eventSignups)
-      .set({ status: "cancelled", updatedAt: now })
+      .set({ status: "cancelled", waitingFor: null, updatedAt: now })
       .where(and(inArray(eventSignups.id, [...eventOf.keys()]), inArray(eventSignups.status, [...OPEN])))
       .returning();
     for (const signup of rows) {
       const found = eventOf.get(signup.id);
       if (!found) continue;
+      await ticketCancelled(tx, { type: "signup", row: found.signup, event: found.event }, { by, now });
+      // Whoever was still paying has heard of nothing.
+      if (found.signup.waitingFor === "payment") continue;
       await recordEvent(
         by,
         {
@@ -194,7 +202,7 @@ export async function cancelBookingsAhead(
 
   // ── Activity bookings ──
   const bookingRows = await tx
-    .select({ booking: resourceBookings, guest: guests, resourceName: resources.name })
+    .select({ booking: resourceBookings, guest: guests, resource: resources, resourceName: resources.name })
     .from(resourceBookings)
     .leftJoin(resources, eq(resourceBookings.resourceId, resources.id))
     .leftJoin(
@@ -207,13 +215,15 @@ export async function cancelBookingsAhead(
         gt(resourceBookings.endsAt, now),
         inArray(resourceBookings.status, [...OPEN]),
       ),
-    );
+    )
+    .orderBy(resourceBookings.id)
+    .for("update", { of: resourceBookings });
   const cancelledBookings: CancelledAhead["bookings"] = [];
   if (bookingRows.length > 0) {
     const found = new Map(bookingRows.map((row) => [row.booking.id, row]));
     const rows = await tx
       .update(resourceBookings)
-      .set({ status: "cancelled", updatedAt: now })
+      .set({ status: "cancelled", waitingFor: null, updatedAt: now })
       .where(
         and(
           eq(resourceBookings.restaurantId, restaurantId),
@@ -226,6 +236,9 @@ export async function cancelBookingsAhead(
       const was = found.get(booking.id);
       if (!was) continue;
       const resourceName = was.resourceName ?? "Aktivität";
+      if (was.resource) await ticketCancelled(tx, { type: "activity", row: was.booking, resource: was.resource }, { by, now });
+      // Whoever was still paying has heard of nothing, unless the restaurant had said yes.
+      if (was.booking.waitingFor === "payment" && !(await wasInvited(tx, "activity", booking.id))) continue;
       await recordEvent(
         by,
         {

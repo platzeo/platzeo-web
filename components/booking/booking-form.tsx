@@ -43,6 +43,7 @@ import { calendarLinks, type CalendarVisit } from "@/lib/calendar-file";
 import { PaymentFields } from "@/components/booking/payment/payment-fields";
 import { paymentTexts } from "@/components/booking/payment/payment-texts";
 import { guaranteeHint } from "@/lib/payments/guarantee";
+import { browserKey, forgetBrowserKey } from "@/components/booking/payment/browser-key";
 import { usePayment, type PaymentOutcome } from "@/components/booking/payment/use-payment";
 
 type TrackEvent =
@@ -181,36 +182,6 @@ interface Slot {
   time: string;
   available: boolean;
   requestMode: boolean;
-}
-
-/**
- * A random value of this tab, sent with the booking: when the answer gets
- * lost and the guest presses again, the server recognises the browser and
- * goes on with the same payment. A new one after each finished booking.
- */
-const browserKeyOf = (slug: string) => `platzeo:bk_key:${slug}`;
-let keyWithoutStorage: string | null = null;
-
-function browserKey(slug: string): string {
-  const fresh = () => Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => b.toString(16).padStart(2, "0")).join("");
-  try {
-    const existing = window.sessionStorage.getItem(browserKeyOf(slug));
-    if (existing) return existing;
-    const next = fresh();
-    window.sessionStorage.setItem(browserKeyOf(slug), next);
-    return next;
-  } catch {
-    return (keyWithoutStorage ??= fresh());
-  }
-}
-
-function forgetBrowserKey(slug: string) {
-  keyWithoutStorage = null;
-  try {
-    window.sessionStorage.removeItem(browserKeyOf(slug));
-  } catch {
-    // Nothing was kept.
-  }
 }
 
 /* ── What the guest has entered, kept across a reload ───────────────────── */

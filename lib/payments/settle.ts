@@ -7,7 +7,8 @@
  *  - An attempt that succeeded or was cancelled at Stripe stays that way,
  *    whatever arrives later. So the order of events does not matter.
  *  - A payment wins over an expiry: as long as nobody ended it, money that
- *    arrives confirms the reservation, also after the 15 minutes.
+ *    arrives confirms the booking, also after the 15 minutes. What that means
+ *    for a reservation, a sign-up or an activity is in subjects.ts.
  *  - A cancellation by a person wins over a payment: the money goes back. So
  *    does what a collection brings in that was withdrawn or given up.
  *
@@ -15,21 +16,18 @@
  */
 import { eq, or } from "drizzle-orm";
 import type Stripe from "stripe";
-import { db } from "@/lib/db";
-import { guestPayments, guests, paymentAccounts, paymentAttempts, type reservations } from "@/lib/db/schema";
+import { guestPayments, paymentAccounts, paymentAttempts, paymentTerms, type reservations } from "@/lib/db/schema";
 import { PermanentBillingError } from "@/lib/billing/errors";
 import { recordEvent, type EventBy, type Tx } from "@/lib/events";
 import { actionLabel } from "@/lib/events/catalogue";
-import { recordReservationPaid, reservationLabel } from "@/lib/events/reservations";
 import { queueReservationMail } from "@/lib/events/mail/guest-queue";
 import type { MailRequest } from "@/lib/events/mail/kinds";
-import { changeReservationIn } from "@/lib/reservation-change";
-import { dispatchWebhook } from "@/lib/webhooks";
 import { andThen, announce, type AfterCommit } from "./announce";
 import { feeIsDue, guestHasUntil } from "./fee-due";
 import { formatCents } from "./guarantee";
 import { shareChanged } from "./our-share";
-import { lockPayment, requestRefund, setPayment, termsOf, wakePaymentWork, type Attempt, type Payment } from "./store";
+import { lockPayment, requestRefund, setPayment, wakePaymentWork, type Attempt, type Payment } from "./store";
+import { ENTITY_OF, subjectEntity, subjectGoesAhead, subjectLetsGo, waitsForPayment, type Subject } from "./subjects";
 
 type Reservation = typeof reservations.$inferSelect;
 type Intent = Stripe.PaymentIntent | Stripe.SetupIntent;
@@ -114,7 +112,7 @@ export async function applyIntentIn(
     })
     .where(eq(paymentAttempts.id, attempt.id));
   if (asksGuest && locked.reservation) {
-    await recordPayment(tx, { system: "stripe" }, "payment.waits_for_guest", locked.payment, locked.reservation, attempt.amount);
+    await recordPayment(tx, { system: "stripe" }, "payment.waits_for_guest", locked.payment, locked.subject, attempt.amount);
     await queueReservationMail(tx, "reservation.fee", locked.reservation, { moment: attempt.id, now });
     // The card is of no use any more, the guest enters one on the page.
     await wakePaymentWork(tx);
@@ -126,16 +124,16 @@ export async function applyIntentIn(
   if (state === "succeeded" && attempt.purpose !== "setup") await shareChanged(tx, attempt.id);
 
   if (attempt.purpose === "collect") {
-    await collectionOver(tx, locked.payment, locked.reservation, { ...attempt, withdrawnAt }, state === "succeeded", after, now);
+    await collectionOver(tx, locked, { ...attempt, withdrawnAt }, state === "succeeded", after, now);
   } else if (state === "succeeded") {
     await setPayment(tx, locked.payment.id, {
       settledAt: now,
       stripeCustomerId: idOf(intent.customer) ?? locked.payment.stripeCustomerId,
       stripePaymentMethodId: idOf(intent.payment_method),
     });
-    await guestHasPaid(tx, locked.payment, locked.reservation, after, now);
-  } else if (locked.payment.status === "open") {
-    await endHold(tx, locked.payment, locked.reservation, "expired", now);
+    await guestHasPaid(tx, locked.payment, locked.subject, after, now);
+  } else if (locked.payment.status === "open" && !locked.payment.invitedAt) {
+    await endHold(tx, locked.payment, locked.subject, after, now);
   }
   return true;
 }
@@ -144,31 +142,22 @@ export async function applyIntent(stripeAccount: string, intent: Intent): Promis
   await andThen((tx, after) => applyIntentIn(tx, stripeAccount, intent, after));
 }
 
-const waitsForPayment = (r: Reservation | null): r is Reservation =>
-  r?.status === "pending" && r.waitingFor === "payment";
-
-async function guestOf(tx: Tx, reservation: Reservation) {
-  const [guest] = await tx.select().from(guests).where(eq(guests.id, reservation.guestId)).limit(1);
-  return guest ?? null;
-}
-
-/** The card is saved or the deposit is there. */
-async function guestHasPaid(
-  tx: Tx,
-  payment: Payment,
-  reservation: Reservation | null,
-  after: AfterCommit,
-  now: Date,
-): Promise<void> {
-  if (payment.status === "open" && waitsForPayment(reservation)) {
+/** The card is saved or the money is there. */
+async function guestHasPaid(tx: Tx, payment: Payment, subject: Subject | null, after: AfterCommit, now: Date): Promise<void> {
+  if (payment.status === "open" && waitsForPayment(subject)) {
     await setPayment(tx, payment.id, { status: payment.kind === "card" ? "secured" : "paid", holdUntil: null, giveUpAt: null });
-    await goAhead(tx, payment, reservation, after, now);
+    // Where the terms are shown next to the card fields, paying accepts them.
+    // The booking form sends them along before the table is held.
+    if (!payment.browserKeyHash || payment.kind === "ticket") {
+      await tx.update(paymentTerms).set({ acceptedAt: now }).where(eq(paymentTerms.paymentId, payment.id));
+    }
+    await subjectGoesAhead(tx, subject, payment, after, now);
     announce(after, payment.kind === "card" ? "payment.card_saved" : "payment.paid", payment.id, payment.amount);
     return;
   }
-  // The table went to somebody else, or a person cancelled meanwhile.
+  // The place went to somebody else, or a person cancelled meanwhile.
   if (payment.status === "open") await setPayment(tx, payment.id, { status: "expired", endedAt: now });
-  if (payment.kind === "deposit") {
+  if (payment.kind !== "card") {
     const [fresh] = await tx.select().from(guestPayments).where(eq(guestPayments.id, payment.id));
     await requestRefund(tx, fresh, { amount: fresh.paid - fresh.refunded, reason: "late" });
   } else {
@@ -176,98 +165,55 @@ async function guestHasPaid(
   }
 }
 
-/**
- * The reservation no longer waits for the guest: confirmed, or a request for
- * the restaurant. From now on it exists for everybody: the activity log, the
- * devices, the mails and the webhooks.
- */
-async function goAhead(tx: Tx, payment: Payment, reservation: Reservation, after: AfterCommit, now: Date): Promise<void> {
-  const accepted = await termsOf(tx, payment.id);
-  const guest = await guestOf(tx, reservation);
-  const change = await changeReservationIn(tx, {
-    restaurantId: reservation.restaurantId,
-    id: reservation.id,
-    by: { guest },
-    now,
-    settlesPayment: true,
-    record: false,
-    patch: () => (accepted?.terms.request ? { status: "pending", waitingFor: "request" } : { status: "confirmed" }),
-    also: async (inner, { before, after: row }) => {
-      await recordReservationPaid({ guest }, { before, after: row, guest, kind: payment.status === "skipped" ? "skipped" : payment.kind }, inner);
-      await queueReservationMail(inner, row.status === "confirmed" ? "reservation.confirmed" : "reservation.received", row, { now });
-    },
-  });
-  if (!change.ok) throw new Error(`reservation ${reservation.id} could not go ahead: ${change.reason}`);
-  const row = change.after;
-  const { restaurantId } = row;
-  after.push(() => {
-    // The booking made both rows in one transaction, so their times are the same.
-    if (guest && guest.createdAt.getTime() === row.createdAt.getTime()) {
-      dispatchWebhook({ restaurantId, event: "guest.created", data: { guest } });
-    }
-    dispatchWebhook({ restaurantId, event: "reservation.created", data: { reservation: row, guest } });
-    if (row.status === "confirmed") {
-      dispatchWebhook({ restaurantId, event: "reservation.confirmed", data: { reservation: row, guest } });
-    }
-  });
-}
-
-/** The payment will not come: the table is free again. Nobody has heard of the booking, so nobody is told. */
-async function endHold(
-  tx: Tx,
-  payment: Payment,
-  reservation: Reservation | null,
-  status: "expired" | "cancelled",
-  now: Date,
-): Promise<void> {
+/** The payment will not come: the place is free again. */
+async function endHold(tx: Tx, payment: Payment, subject: Subject | null, after: AfterCommit, now: Date): Promise<void> {
   // First, or the change below would find a payment to end.
-  await setPayment(tx, payment.id, { status, endedAt: now });
-  if (!waitsForPayment(reservation)) return;
-  await changeReservationIn(tx, {
-    restaurantId: reservation.restaurantId,
-    id: reservation.id,
-    by: { system: "system" },
-    now,
-    settlesPayment: true,
-    record: { expired: "payment" },
-    patch: () => ({ status: "cancelled" }),
-  });
+  await setPayment(tx, payment.id, { status: "expired", endedAt: now });
+  if (waitsForPayment(subject)) await subjectLetsGo(tx, subject, payment, after, now);
 }
 
 /** The payment is given up although Stripe has not ended it. What comes later goes back. */
 export async function giveUpHold(paymentId: string, now: Date = new Date()): Promise<boolean> {
-  return db.transaction(async (tx) => {
+  return andThen(async (tx, after) => {
     const locked = await lockPayment(tx, paymentId);
     if (locked?.payment.status !== "open") return false;
-    await endHold(tx, locked.payment, locked.reservation, "expired", now);
+    await endHold(tx, locked.payment, locked.subject, after, now);
     return true;
   });
 }
 
 /**
  * The restaurant's account cannot take payments: the reservation goes
- * through without a guarantee, and says so (`skipped`).
+ * through without a guarantee, and says so (`skipped`). Nobody gets into an
+ * event or an activity for nothing: that payment ends, `refused_at` says
+ * why, and the place is free again.
  */
-export async function goWithoutGuarantee(paymentId: string, now: Date = new Date()): Promise<boolean> {
+export async function accountTakesNothing(paymentId: string, now: Date = new Date()): Promise<boolean> {
   return andThen(async (tx, after) => {
     const locked = await lockPayment(tx, paymentId);
-    if (locked?.payment.status !== "open" || !waitsForPayment(locked.reservation)) return false;
+    if (locked?.payment.status !== "open" || !waitsForPayment(locked.subject)) return false;
+    if (locked.payment.kind === "ticket") {
+      await setPayment(tx, paymentId, { status: "expired", refusedAt: now, endedAt: now });
+      await subjectLetsGo(tx, locked.subject, { ...locked.payment, refusedAt: now }, after, now);
+      // An attempt that is still open at Stripe has to end there too.
+      await wakePaymentWork(tx);
+      return true;
+    }
     await setPayment(tx, paymentId, { status: "skipped", endedAt: now });
-    await goAhead(tx, { ...locked.payment, status: "skipped" }, locked.reservation, after, now);
+    await subjectGoesAhead(tx, locked.subject, { ...locked.payment, status: "skipped" }, after, now);
     return true;
   });
 }
 
 async function collectionOver(
   tx: Tx,
-  payment: Payment,
-  reservation: Reservation | null,
+  { payment, subject, reservation }: { payment: Payment; subject: Subject | null; reservation: Reservation | null },
   attempt: Attempt,
   paid: boolean,
   after: AfterCommit,
   now: Date,
 ): Promise<void> {
-  await recordPayment(tx, { system: "stripe" }, paid ? "payment.collected" : "payment.not_collected", payment, reservation, attempt.amount);
+  await recordPayment(tx, { system: "stripe" }, paid ? "payment.collected" : "payment.not_collected", payment, subject, attempt.amount);
   if (!paid) return;
   // Staff may have taken the no-show back, or the restaurant has cancelled,
   // while Stripe was charging the card.
@@ -278,27 +224,28 @@ async function collectionOver(
   } else await requestRefund(tx, payment, { amount: attempt.amount, reason: "corrected", attemptId: attempt.id });
 }
 
-/** One line in the activity log about money, named after the reservation. */
+/** One line in the activity log about money, named after what it is for. */
 export async function recordPayment(
   tx: Tx,
   by: EventBy,
   action: "payment.collect_started" | "payment.waits_for_guest" | "payment.collected" | "payment.not_collected" | "payment.refund_requested" | "payment.refunded" | "payment.refund_failed" | "payment.disputed" | "payment.deducted" | "payment.not_deducted",
   payment: Payment,
-  reservation: Reservation | null,
+  subject: Subject | null,
   cents: number,
   mail?: MailRequest,
 ): Promise<void> {
   if (!payment.restaurantId) return;
-  const label = reservation ? reservationLabel(reservation, await guestOf(tx, reservation)) : null;
+  const about = subject && (await subjectEntity(tx, subject));
+  const label = about?.label ?? null;
   await recordEvent(
     by,
     {
       action,
       restaurantId: payment.restaurantId,
-      entity: { type: "reservation", id: payment.subjectId, label },
+      entity: { type: ENTITY_OF[payment.subjectType], id: payment.subjectId, label },
       summary: `${actionLabel(action)}, ${formatCents(cents, "de")}${label ? `: ${label}` : ""}`,
       meta: { cents },
-      realtime: reservation ? { date: reservation.date } : {},
+      realtime: about ? { date: about.date } : {},
       mail,
     },
     tx,

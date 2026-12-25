@@ -79,6 +79,7 @@ export const BOOKING_ERROR_CODES = [
   "EVENT_SIGNUP_DISABLED",
   "EVENT_SIGNUP_CLOSED",
   "EVENT_SOLD_OUT",
+  "TICKETS_UNAVAILABLE",
   "EVENT_NOT_ENOUGH_SEATS",
 ] as const;
 
@@ -190,6 +191,7 @@ const DE: BookingErrorMessages = {
   EVENT_SIGNUP_DISABLED: "Für diese Veranstaltung ist keine Anmeldung möglich",
   EVENT_SIGNUP_CLOSED: "Der Anmeldeschluss ist bereits erreicht",
   EVENT_SOLD_OUT: "Diese Veranstaltung ist ausgebucht",
+  TICKETS_UNAVAILABLE: "Hier kann zurzeit nicht bezahlt werden. Bitte versuchen Sie es später noch einmal oder rufen Sie das Restaurant an",
   EVENT_NOT_ENOUGH_SEATS: (p) =>
     num(p.seats) === 1 ? "Es ist nur noch 1 Platz frei" : `Es sind nur noch ${num(p.seats)} Plätze frei`,
 };
@@ -288,6 +290,7 @@ const EN: BookingErrorMessages = {
   EVENT_SIGNUP_DISABLED: "Sign-up is not available for this event",
   EVENT_SIGNUP_CLOSED: "The sign-up deadline has passed",
   EVENT_SOLD_OUT: "This event is sold out",
+  TICKETS_UNAVAILABLE: "Payment is not possible here right now. Please try again later or call the restaurant",
   EVENT_NOT_ENOUGH_SEATS: (p) =>
     num(p.seats) === 1 ? "Only 1 seat is left" : `Only ${num(p.seats)} seats are left`,
 };

@@ -43,7 +43,7 @@ describe("the page policy", () => {
     const pagesOf = (host: string) =>
       open.filter((rule) => matches(rule.has, host) && !(rule.missing && matches(rule.missing, host))).map((rule) => rule.source).sort();
     // Also under a restaurant's own name, or nobody can pay there.
-    for (const host of ["cafe.platzeo.de", "cafe.localhost", "reservierung.gasthaus.example"]) expect(pagesOf(host), host).toEqual(["/", "/pay"]);
+    for (const host of ["cafe.platzeo.de", "cafe.localhost", "reservierung.gasthaus.example"]) expect(pagesOf(host), host).toEqual(["/", "/manage/waitlist", "/pay"]);
     for (const host of ["www.platzeo.de", "platzeo.de", "mcp.platzeo.de", "oauth.platzeo.de", "localhost"]) expect(pagesOf(host), host).toEqual([]);
   });
 

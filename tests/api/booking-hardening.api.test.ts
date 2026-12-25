@@ -518,7 +518,7 @@ describe("verification and self-service links", () => {
       request(`/api/booking/${slug}/manage`, { json: { token, kind: "resource", action: "cancel" } });
     const cancelled = await cancel();
     expect(cancelled.status, cancelled.body).toBe(200);
-    expect(cancelled.json()).toEqual({ status: "cancelled", booking: { id: expect.any(String), status: "cancelled" } });
+    expect(cancelled.json()).toEqual({ status: "cancelled", booking: { id: expect.any(String), status: "cancelled" }, ticket: null });
     expect(code(await cancel())).toBe("ALREADY_CANCELLED");
     await waitForMail({ to: email, subject: "Buchung storniert" });
     // The time is free again.

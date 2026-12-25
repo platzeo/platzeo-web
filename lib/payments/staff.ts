@@ -66,7 +66,7 @@ export async function collectFee(action: Action & { now?: Date }): Promise<{ pay
     }
   }
   const attemptId = await db.transaction(async (tx) => {
-    const { payment, reservation } = await own(tx, action);
+    const { payment, subject, reservation } = await own(tx, action);
     if (await correctedFeeIsOut(tx, payment.id)) {
       throw new BillingError("REFUND_FIRST", "Die frühere Gebühr ist noch nicht erstattet. Erst danach ist eine neue möglich.", 409);
     }
@@ -117,7 +117,7 @@ export async function collectFee(action: Action & { now?: Date }): Promise<{ pay
         createdBy: action.userId,
       })
       .returning();
-    await recordPayment(tx, action.by, "payment.collect_started", payment, reservation, action.amount);
+    await recordPayment(tx, action.by, "payment.collect_started", payment, subject, action.amount);
     return attempt.id;
   });
 
@@ -157,21 +157,21 @@ export async function markDeducted(action: { restaurantId: string; reservationId
     const found = await paymentOfReservation(action.reservationId, tx);
     const locked = found && (await lockPayment(tx, found.id));
     if (!locked || locked.payment.restaurantId !== action.restaurantId) throw new BillingError("PAYMENT_NOT_FOUND", "Zahlung nicht gefunden", 404);
-    const { payment, reservation } = locked;
+    const { payment, subject } = locked;
     if (payment.kind !== "deposit" || payment.paid <= payment.refunded) {
       throw new BillingError("NO_DEPOSIT", "Zu dieser Reservierung gibt es keine Anzahlung.", 409);
     }
     if ((payment.deductedAt !== null) === action.deducted) return;
     await setPayment(tx, payment.id, { deductedAt: action.deducted ? new Date() : null, deductedBy: action.deducted ? action.userId : null });
-    await recordPayment(tx, action.by, action.deducted ? "payment.deducted" : "payment.not_deducted", payment, reservation, payment.paid - payment.refunded);
+    await recordPayment(tx, action.by, action.deducted ? "payment.deducted" : "payment.not_deducted", payment, subject, payment.paid - payment.refunded);
   });
 }
 
-/** Give back a collected fee or a deposit, in full or in part. */
+/** Give back a fee, a deposit or a paid ticket, in full or in part. */
 export async function refundPayment(action: Action & { note?: string | null }): Promise<Payment> {
   await checkFirst(action);
   const rows = await db.transaction(async (tx) => {
-    const { payment, reservation } = await own(tx, action);
+    const { payment, subject } = await own(tx, action);
     if (payment.refunded !== action.seen) {
       throw new BillingError("PAYMENT_CHANGED", "Hier wurde inzwischen etwas geändert. Bitte prüfen Sie den neuen Stand.", 409);
     }
@@ -191,7 +191,7 @@ export async function refundPayment(action: Action & { note?: string | null }): 
       );
     }
     const requested = await requestRefund(tx, payment, { amount: action.amount, reason: "staff", note: action.note, createdBy: action.userId });
-    await recordPayment(tx, action.by, "payment.refund_requested", payment, reservation, action.amount);
+    await recordPayment(tx, action.by, "payment.refund_requested", payment, subject, action.amount);
     return requested;
   });
   for (const { id } of rows) {

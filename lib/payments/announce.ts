@@ -1,7 +1,7 @@
 /** The webhooks about a payment, sent after the commit that recorded it. */
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { guestPayments, guests } from "@/lib/db/schema";
+import { eventSignups, guestPayments, guests } from "@/lib/db/schema";
 import { loggable } from "@/lib/stripe-error";
 import type { WebhookEvent } from "@/lib/webhook-payloads";
 import { dispatchWebhook } from "@/lib/webhooks";
@@ -20,12 +20,14 @@ export function announce(after: AfterCommit, event: PaymentEvent, paymentId: str
 
 async function send(event: PaymentEvent, paymentId: string, amount: number): Promise<void> {
   const [row] = await db
-    .select({ payment: guestPayments, guest: guests })
+    .select({ payment: guestPayments, guest: guests, signup: eventSignups })
     .from(guestPayments)
     .leftJoin(guests, eq(guests.id, guestPayments.guestId))
+    // A sign-up has a name and an address of its own and no guest record.
+    .leftJoin(eventSignups, and(eq(guestPayments.subjectType, "signup"), eq(eventSignups.id, guestPayments.subjectId)))
     .where(eq(guestPayments.id, paymentId));
   if (row?.payment.restaurantId) {
-    dispatchWebhook({ restaurantId: row.payment.restaurantId, event, data: { payment: row.payment, amount, guest: row.guest } });
+    dispatchWebhook({ restaurantId: row.payment.restaurantId, event, data: { payment: row.payment, amount, guest: row.guest ?? (row.signup && { ...row.signup, id: null }) } });
   }
 }
 

@@ -10,6 +10,7 @@ import { FOREIGN_IMAGE_MESSAGE } from "@/lib/own-image";
 import { isUniqueViolation, readJson, validationError } from "@/lib/api-errors";
 import { parseEventInstant } from "@/lib/event-rules";
 import { recordEvent, initial } from "@/lib/events";
+import { refuseOnline } from "@/lib/tickets/settings";
 import { slugTaken } from "./_lib/shared";
 
 export async function GET() {
@@ -69,6 +70,13 @@ export async function POST(request: NextRequest) {
     return validationError({ blockedTableIds: "Tisch nicht gefunden" });
   }
 
+  const refused = await refuseOnline(ctx.restaurantId, {
+    paymentMode: data.signupEnabled ? data.paymentMode : "on_site",
+    cents: data.signupPriceCents ?? 0,
+    priceField: "signupPriceCents",
+  });
+  if (refused) return refused;
+
   let created: typeof events.$inferSelect;
   try {
     [created] = await db
@@ -86,6 +94,8 @@ export async function POST(request: NextRequest) {
         signupCapacity: data.signupCapacity ?? null,
         signupClosesAt: data.signupClosesAt ? parseEventInstant(data.signupClosesAt) : null,
         signupPriceCents: data.signupPriceCents ?? null,
+        paymentMode: data.signupEnabled ? (data.paymentMode ?? "on_site") : "on_site",
+        ...(data.refundHours !== undefined ? { refundHours: data.refundHours } : {}),
         blockEnabled: data.blockEnabled ?? false,
         blockWholeHouse: data.blockWholeHouse ?? false,
         blockedTableIds: data.blockedTableIds ?? [],
@@ -107,6 +117,7 @@ export async function POST(request: NextRequest) {
       "signupEnabled",
       "signupCapacity",
       "signupPriceCents",
+      "paymentMode",
       "blockEnabled",
       "blockWholeHouse",
     ]),

@@ -6,6 +6,7 @@ import { restaurantIsLive } from "@/lib/availability";
 import { bookingErrorResponse, requestedBookingLang } from "@/lib/booking-errors";
 import { loadBookingGate } from "@/lib/billing/gate";
 import { shownSignupDeadline, signupClosesAtOf } from "@/lib/event-signup-deadline";
+import { canSell } from "@/lib/tickets/settings";
 import { restaurantImagePath } from "@/lib/restaurant-image";
 
 const CORS = { "Access-Control-Allow-Origin": "*" };
@@ -34,6 +35,7 @@ export async function GET(
       maxPartySize: restaurants.maxPartySize,
       status: restaurants.status,
       overPlanLimit: restaurants.overPlanLimit,
+      orgId: restaurants.orgId,
     })
     .from(restaurants)
     .where(eq(restaurants.slug, slug))
@@ -75,14 +77,17 @@ export async function GET(
     .groupBy(events.id)
     .orderBy(events.startsAt);
 
+  const sells = rows.some((r) => r.event.paymentMode === "online") && (await canSell(restaurant.orgId));
+
   const result = rows.map(({ event, signupCount }) => {
+    const online = event.paymentMode === "online" && !!event.signupPriceCents;
     // The deadline, and the start at the latest (V2G-502).
     const closesAt = signupClosesAtOf(event);
     // Why nobody can sign up, so the page can say it instead of showing
     // free seats next to a closed button. Same order as the sign-up route.
     const signupClosedReason: "paused" | "started" | "deadline" | "full" | null = !event.signupEnabled
       ? null
-      : !bookingOpen
+      : !bookingOpen || (online && !sells)
         ? "paused"
         : closesAt <= now
           ? event.startsAt <= now
@@ -106,6 +111,8 @@ export async function GET(
       signupCapacity: event.signupCapacity,
       signupClosesAt: shownSignupDeadline(event),
       signupPriceCents: event.signupPriceCents,
+      /** Paid with the sign-up, not at the restaurant. */
+      paidOnline: online,
       signupCount,
       signupOpen,
       signupClosedReason,

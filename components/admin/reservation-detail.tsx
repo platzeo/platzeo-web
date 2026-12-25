@@ -80,7 +80,10 @@ function actionsFor(reservation: Reservation, hasMail: boolean): ActionDef[] {
         target: "cancelled",
         variant: "destructive",
         confirm: {
-          question: "Der Gast bezahlt gerade. Trotzdem stornieren? Der Tisch wird frei, und was schon bezahlt ist, geht zurück.",
+          question:
+            reservation.payment?.state === "invited"
+              ? `Zusage zurücknehmen? Der Tisch wird frei.${mail}`
+              : "Der Gast bezahlt gerade. Trotzdem stornieren? Der Tisch wird frei, und was schon bezahlt ist, geht zurück.",
           yes: "Ja, stornieren",
         },
         done: "Reservierung storniert.",
@@ -553,6 +556,12 @@ export function ReservationDetail() {
         reservation.revision,
         action.money ? { [action.money.field]: moneyYes } : undefined,
       );
+      if (action.target === "confirmed" && result.waitingFor === "payment") {
+        showNotice({ text: "Zugesagt. Der Gast hat per E-Mail einen Link bekommen, um Karte oder Anzahlung zu hinterlegen. Bis dahin ist der Tisch gehalten." });
+        setConfirming(null);
+        closeModal();
+        return;
+      }
       const undoTo = action.back || reservation.offeredUntil ? undefined : UNDO_TARGET[`${previous}>${action.target}`];
       showNotice({
         text: `${action.done}${mailNote(result)}`,

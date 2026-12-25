@@ -178,7 +178,7 @@ export type WebhookResourceBooking = {
 
 export type WebhookPayment = {
   id: string;
-  /** card: a card on file. deposit: money paid ahead. */
+  /** card: a card on file. deposit: money paid ahead. ticket: an event or an activity, paid in full. */
   kind: string;
   /** open | secured | paid | expired | cancelled | released | skipped */
   status: string;
@@ -187,7 +187,10 @@ export type WebhookPayment = {
   paid: number;
   refunded: number;
   currency: string;
+  /** What it is for: one of the three. */
   reservationId: string | null;
+  signupId: string | null;
+  bookingId: string | null;
 };
 
 type CancelledBy = "guest" | "restaurant" | "expired";
@@ -223,7 +226,8 @@ export type WebhookData =
       payment: WebhookPayment;
       /** What this event is about, in cents: a refund can be a part of the payment. */
       amount: number;
-      guest: WebhookGuest | null;
+      /** Who signed up for an event has no id: they are not in the guest list. */
+      guest: WebhookGuest | Omit<WebhookGuest, "id"> | null;
     }
   | { guest: WebhookGuestProfile }
   | { card: WebhookLoyaltyCard; delta?: number; reward?: { id: string | null; title: string } };
@@ -299,13 +303,15 @@ export const WEBHOOK_FIELDS = {
   },
   payment: {
     id: "Kennung der Zahlung",
-    kind: "card für eine hinterlegte Karte, deposit für eine Anzahlung",
+    kind: "card für eine hinterlegte Karte, deposit für eine Anzahlung, ticket für eine bezahlte Veranstaltung oder Aktivität",
     status: "secured (Karte hinterlegt), paid (bezahlt), released (Karte gelöscht), cancelled oder expired",
     amount: "vereinbarter Höchstbetrag in Cent",
     paid: "davon bezahlt, in Cent",
     refunded: "davon erstattet oder auf dem Weg zurück, in Cent",
     currency: "eur",
-    reservationId: "Kennung der Reservierung",
+    reservationId: "Kennung der Reservierung, sonst null",
+    signupId: "Kennung der Anmeldung zu einer Veranstaltung, sonst null",
+    bookingId: "Kennung der Buchung einer Aktivität, sonst null",
   },
   card: {
     id: "Kennung der Karte",
@@ -458,6 +464,15 @@ function bookingPayload(row: Row): WebhookResourceBooking {
   };
 }
 
+/** Who signs up for an event is not in the guest list. */
+function paymentGuest(row: Row | null): WebhookGuest | Omit<WebhookGuest, "id"> | null {
+  const guest = guestPayload(row);
+  if (!guest || guest.id) return guest;
+  const { id: _none, ...person } = guest;
+  void _none;
+  return person;
+}
+
 function paymentPayload(row: Row): WebhookPayment {
   return {
     id: String(row.id ?? ""),
@@ -468,6 +483,8 @@ function paymentPayload(row: Row): WebhookPayment {
     refunded: int(row.refunded),
     currency: String(row.currency ?? "eur"),
     reservationId: row.subjectType === "reservation" ? text(row.subjectId) : null,
+    signupId: row.subjectType === "signup" ? text(row.subjectId) : null,
+    bookingId: row.subjectType === "activity" ? text(row.subjectId) : null,
   };
 }
 
@@ -547,7 +564,7 @@ export function webhookData(
     return {
       payment: paymentPayload(isRow(raw.payment) ? raw.payment : {}),
       amount: int(raw.amount),
-      guest: guestPayload(isRow(raw.guest) ? raw.guest : null),
+      guest: paymentGuest(isRow(raw.guest) ? raw.guest : null),
     };
   }
   if (event.startsWith("guest.")) {

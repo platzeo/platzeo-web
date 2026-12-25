@@ -10,16 +10,28 @@ import { disputeNotice, feeDueNotice, refundFailedNotice } from "@/lib/email/pay
 import type { NoticeMail } from "@/lib/email/restaurant-notices";
 import { reservationStart } from "@/lib/manage-links";
 import { paymentsConfigured } from "./config";
-import { formatMoment } from "./guarantee";
-import { OPEN_DISPUTES, stillOwed, termsOf } from "./store";
+import { OPEN_DISPUTES, stillOwed, termsOf, type Payment } from "./store";
+import { aboutLine, aboutPayment, adminTarget } from "./subjects";
 
 type Built = { mail: NoticeMail; day?: string } | { skip: string };
 type Reservation = typeof reservations.$inferSelect;
 
-/** "Müller, 8 Personen, Fr., 8.1., 19:00 Uhr" */
-export function aboutReservation(r: Pick<Reservation, "date" | "time" | "partySize">, lastName: string | null | undefined): string {
-  const party = r.partySize === 1 ? "1 Person" : `${r.partySize} Personen`;
-  return [lastName?.trim(), party, formatMoment(reservationStart(r), "de")].filter(Boolean).join(", ");
+const aboutReservation = (r: Pick<Reservation, "date" | "time" | "partySize">, lastName: string | null): string =>
+  aboutLine({ start: reservationStart(r), partySize: r.partySize, title: null, guest: { firstName: "", lastName: lastName ?? "", email: "", phone: null } });
+
+/** What a payment was for, also when it has been deleted since. */
+async function what(payment: Payment): Promise<{ about: string; ticket: boolean; target: Record<string, string> }> {
+  const [about, accepted] = [await aboutPayment(db, payment), await termsOf(db, payment.id)];
+  const { terms } = accepted ?? {};
+  return {
+    about: about
+      ? aboutLine(about)
+      : terms
+        ? aboutLine({ start: new Date(terms.visit), partySize: terms.partySize, title: terms.title ?? null, guest: null })
+        : "",
+    ticket: payment.subjectType !== "reservation",
+    target: about ? adminTarget(about) : {},
+  };
 }
 
 export async function buildDisputeMail(
@@ -28,24 +40,24 @@ export async function buildDisputeMail(
   linkTo: (target: Record<string, string>) => string,
 ): Promise<Built> {
   const [row] = await db
-    .select({ dispute: paymentDisputes, reservation: reservations, lastName: guests.lastName })
+    .select({ dispute: paymentDisputes, payment: guestPayments })
     .from(paymentDisputes)
     .innerJoin(guestPayments, eq(guestPayments.id, paymentDisputes.paymentId))
-    .innerJoin(reservations, eq(reservations.id, guestPayments.subjectId))
-    .leftJoin(guests, eq(guests.id, reservations.guestId))
     .where(and(eq(paymentDisputes.id, disputeId), eq(guestPayments.restaurantId, restaurant.id)));
   if (!row) return { skip: "gone" };
   if (!OPEN_DISPUTES.includes(row.dispute.state)) return { skip: "outdated" };
   const accepted = await termsOf(db, row.dispute.paymentId);
+  const { about, ticket, target } = await what(row.payment);
   return {
     mail: disputeNotice({
       restaurant: restaurant.name,
       cents: row.dispute.amount,
       inquiry: row.dispute.state.startsWith("warning_"),
-      about: aboutReservation(row.reservation, row.lastName),
+      about,
+      ticket,
       terms: accepted && { text: accepted.terms.text, acceptedAt: accepted.acceptedAt },
       dueBy: row.dispute.dueBy,
-      adminUrl: linkTo({ reservation: row.reservation.id }),
+      adminUrl: linkTo(target),
     }),
   };
 }
@@ -56,22 +68,22 @@ export async function buildRefundFailedMail(
   linkTo: (target: Record<string, string>) => string,
 ): Promise<Built> {
   const [row] = await db
-    .select({ refund: paymentRefunds, reservation: reservations, lastName: guests.lastName })
+    .select({ refund: paymentRefunds, payment: guestPayments })
     .from(paymentRefunds)
     .innerJoin(guestPayments, eq(guestPayments.id, paymentRefunds.paymentId))
-    .innerJoin(reservations, eq(reservations.id, guestPayments.subjectId))
-    .leftJoin(guests, eq(guests.id, reservations.guestId))
     .where(and(eq(paymentRefunds.id, refundId), eq(guestPayments.restaurantId, restaurant.id)));
   if (!row) return { skip: "gone" };
   const all = await db.select().from(paymentRefunds).where(eq(paymentRefunds.attemptId, row.refund.attemptId));
   if (!stillOwed(row.refund, all)) return { skip: "outdated" };
+  const { about, ticket, target } = await what(row.payment);
   return {
     mail: refundFailedNotice({
       restaurant: restaurant.name,
       cents: row.refund.amount,
-      about: aboutReservation(row.reservation, row.lastName),
+      about,
+      ticket,
       emptyBalance: row.refund.errorCode === "balance_insufficient" || row.refund.errorCode === "insufficient_funds",
-      adminUrl: linkTo({ reservation: row.reservation.id }),
+      adminUrl: linkTo(target),
     }),
   };
 }

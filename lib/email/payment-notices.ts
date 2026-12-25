@@ -19,6 +19,8 @@ export function disputeNotice(data: {
   inquiry: boolean;
   /** "Müller, 8 Personen, Fr., 8.1., 19:00 Uhr" */
   about: string;
+  /** For an event or an activity, not a reservation. */
+  ticket: boolean;
   /** What the guest accepted, and when. */
   terms: { text: string; acceptedAt: Date } | null;
   dueBy: Date | null;
@@ -35,12 +37,12 @@ export function disputeNotice(data: {
     ${paragraph(`${what}${due ? ` Bis ${due} können Sie bei Stripe widersprechen.` : ""} Ohne Widerspruch bekommt der Gast das Geld.`)}
     ${detailTable(
       [
-        detailRow("Reservierung", h(data.about), !data.terms),
+        detailRow(data.ticket ? "Buchung" : "Reservierung", h(data.about), !data.terms),
         ...(data.terms ? [detailRow(`Akzeptiert am ${formatMoment(data.terms.acceptedAt, "de")}`, h(data.terms.text), true)] : []),
       ].join("\n  "),
     )}
     ${data.terms ? paragraph("Dieser Text und der Zeitpunkt sind Ihr Nachweis für Stripe.") : ""}
-    ${primaryButton(data.adminUrl, "Reservierung öffnen")}`,
+    ${primaryButton(data.adminUrl, data.ticket ? "Buchung öffnen" : "Reservierung öffnen")}`,
       data.restaurant,
     ),
   };
@@ -50,6 +52,7 @@ export function refundFailedNotice(data: {
   restaurant: string;
   cents: number;
   about: string;
+  ticket: boolean;
   /** The money was paid out to the restaurant already. */
   emptyBalance: boolean;
   adminUrl: string;
@@ -64,9 +67,9 @@ export function refundFailedNotice(data: {
       `
     ${headline("Eine Erstattung ist nicht angekommen")}
     ${paragraph(`${amount} an einen Gast konnten nicht erstattet werden. ${why} Der Gast hat das Geld noch nicht.`)}
-    ${detailTable(detailRow("Reservierung", h(data.about), true))}
-    ${paragraph("Bitte versuchen Sie es in der Reservierung noch einmal, oder geben Sie dem Gast das Geld auf anderem Weg.")}
-    ${primaryButton(data.adminUrl, "Reservierung öffnen")}`,
+    ${detailTable(detailRow(data.ticket ? "Buchung" : "Reservierung", h(data.about), true))}
+    ${paragraph(`Bitte versuchen Sie es in der ${data.ticket ? "Buchung" : "Reservierung"} noch einmal, oder geben Sie dem Gast das Geld auf anderem Weg.`)}
+    ${primaryButton(data.adminUrl, data.ticket ? "Buchung öffnen" : "Reservierung öffnen")}`,
       data.restaurant,
     ),
   };

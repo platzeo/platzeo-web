@@ -36,6 +36,8 @@ export type PrivacyTemplateContext = {
     activities: boolean;
     loyalty: boolean;
     newsletter: boolean;
+    /** Guests can leave a card or pay on the booking page, or could and what they paid is kept. */
+    payments: boolean;
   };
   /** The connected services that get data of guests, each with its sentence in ./service-sentences.ts. */
   services: { newsletter: NewsletterKind | null; statistics: TrackingKind[] };
@@ -219,6 +221,44 @@ function sectionsDe(c: PrivacyTemplateContext): PrivacySection[] {
     });
   }
 
+  // What Stripe says about its cookies: https://stripe.com/cookie-settings
+  // and https://docs.stripe.com/disputes/prevention/advanced-fraud-detection.
+  if (c.offers.payments) {
+    sections.push({
+      title: "Zahlung",
+      body: (
+        <>
+          <p>
+            Bittet {n} bei einer Reservierung, einer Veranstaltung oder einer Aktivität um eine Karte, eine Anzahlung
+            oder den vollen Betrag, geben Sie Ihre Kartendaten in ein Formular von Stripe ein (Stripe Payments Europe,
+            Limited, Dublin, Irland). Die Kartendaten gehen direkt an Stripe, weder {n} noch Platzeo sehen oder speichern
+            sie. {n} und Platzeo speichern den Betrag, den Zeitpunkt, die Bedingungen, denen Sie zugestimmt haben, und
+            was erstattet wurde. Rechtsgrundlage ist der Vertrag mit Ihnen (Art. 6 Abs. 1 lit. b DSGVO). Stripe
+            verarbeitet Ihre Daten auch in eigener Verantwortung und außerhalb der EU, insbesondere in den USA; mehr
+            dazu steht in der{" "}
+            <a href="https://stripe.com/de/privacy" className={LINK} target="_blank" rel="noopener noreferrer">
+              Datenschutzerklärung von Stripe
+            </a>
+            .
+          </p>
+          <p className="mt-3">
+            Erst wenn das Kartenformular erscheint, lädt die Seite das Skript von Stripe. Es setzt dann diese Cookies,
+            mit denen Stripe Betrug erkennt:
+          </p>
+          <ul className={LIST}>
+            <li>__stripe_mid, für die Adresse der Buchungsseite, 1 Jahr</li>
+            <li>__stripe_sid, für die Adresse der Buchungsseite, 30 Minuten</li>
+            <li>m, für die Adresse m.stripe.com, 2 Jahre</li>
+          </ul>
+          <p className="mt-3">
+            Stripe erfasst dabei Angaben zu Browser und Gerät und wie das Formular bedient wird. Das ist für eine sichere
+            Kartenzahlung nötig (§ 25 Abs. 2 Nr. 2 TDDDG, Art. 6 Abs. 1 lit. f DSGVO).
+          </p>
+        </>
+      ),
+    });
+  }
+
   if (c.offers.newsletter) {
     sections.push({
       title: "Newsletter",
@@ -263,7 +303,10 @@ function sectionsDe(c: PrivacyTemplateContext): PrivacySection[] {
             {BOOKING_EVENTS_RETENTION_MONTHS} Monaten gelöscht.
           </p>
           <p className="mt-3">
-            Cookies setzt die Buchungsseite nicht. Im Speicher Ihres Browsers für diesen Tab liegen die
+            {c.offers.payments
+              ? "Cookies setzt die Buchungsseite nicht, solange kein Kartenformular erscheint; dann gilt, was unter „Zahlung“ steht."
+              : "Cookies setzt die Buchungsseite nicht."}{" "}
+            Im Speicher Ihres Browsers für diesen Tab liegen die
             Sitzungskennung und ein Entwurf Ihrer Eingaben, damit beim Neuladen nichts verloren geht; beides
             verlässt Ihren Browser nicht und verfällt, wenn Sie den Tab schließen. Rechtsgrundlage ist das
             berechtigte Interesse von {n} an einem sicheren und funktionierenden Buchungsformular (Art. 6 Abs. 1
@@ -487,6 +530,40 @@ function sectionsEn(c: PrivacyTemplateContext): PrivacySection[] {
     });
   }
 
+  if (c.offers.payments) {
+    sections.push({
+      title: "Payment",
+      body: (
+        <>
+          <p>
+            If {n} asks for a card, a deposit or the full amount for a reservation, an event or an activity, you enter
+            your card details in a form by Stripe (Stripe Payments Europe, Limited, Dublin, Ireland). The card details go
+            straight to Stripe; neither {n} nor Platzeo sees or stores them. {n} and Platzeo store the amount, the time,
+            the terms you agreed to and what was refunded. The legal basis is the contract with you (Art. 6(1)(b) GDPR).
+            Stripe also processes your data as a controller of its own and outside the EU, in particular in the USA; see{" "}
+            <a href="https://stripe.com/privacy" className={LINK} target="_blank" rel="noopener noreferrer">
+              Stripe&apos;s privacy policy
+            </a>
+            .
+          </p>
+          <p className="mt-3">
+            The page only loads Stripe&apos;s script when the card form appears. The script then sets these cookies, with
+            which Stripe detects fraud:
+          </p>
+          <ul className={LIST}>
+            <li>__stripe_mid, for the address of the booking page, 1 year</li>
+            <li>__stripe_sid, for the address of the booking page, 30 minutes</li>
+            <li>m, for the address m.stripe.com, 2 years</li>
+          </ul>
+          <p className="mt-3">
+            Stripe also records details of your browser and device and how the form is used. This is necessary for a secure
+            card payment (§ 25(2) no. 2 TDDDG, Art. 6(1)(f) GDPR).
+          </p>
+        </>
+      ),
+    });
+  }
+
   if (c.offers.newsletter) {
     sections.push({
       title: "Newsletter",
@@ -528,7 +605,10 @@ function sectionsEn(c: PrivacyTemplateContext): PrivacySection[] {
             it is linked to your reservation. It is deleted after {BOOKING_EVENTS_RETENTION_MONTHS} months.
           </p>
           <p className="mt-3">
-            The booking page sets no cookies. Your browser&apos;s storage for this tab holds the session id and a
+            {c.offers.payments
+              ? "The booking page sets no cookies as long as no card form appears; then what it says under “Payment” applies."
+              : "The booking page sets no cookies."}{" "}
+            Your browser&apos;s storage for this tab holds the session id and a
             draft of your entries, so that nothing is lost when the page reloads; neither leaves your browser,
             and both expire when you close the tab. The legal basis is the legitimate interest of {n} in a secure
             and working booking form (Art. 6(1)(f) GDPR) and § 25(2) no. 2 TDDDG.

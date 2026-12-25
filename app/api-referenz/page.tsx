@@ -366,7 +366,7 @@ const webhookEvents: { event: WebhookEvent; description: string }[] = [
   { event: "resource_booking.updated", description: "Buchung einer Aktivität geändert, auch bestätigt" },
   { event: "resource_booking.cancelled", description: "Buchung einer Aktivität storniert. cancelledBy nennt, durch wen." },
   { event: "payment.card_saved", description: "Gast hat zu einer Reservierung eine Karte hinterlegt" },
-  { event: "payment.paid", description: "Gast hat eine Anzahlung bezahlt" },
+  { event: "payment.paid", description: "Gast hat eine Anzahlung, eine Veranstaltung oder eine Aktivität bezahlt" },
   { event: "payment.collected", description: "Gebühr für No-Show oder späte Absage eingezogen" },
   { event: "payment.refunded", description: "Betrag ganz oder zum Teil erstattet" },
   { event: "payment.disputed", description: "Gast hat eine Zahlung bei seiner Bank beanstandet" },

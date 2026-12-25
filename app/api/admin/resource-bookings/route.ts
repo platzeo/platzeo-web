@@ -1,13 +1,14 @@
 import { type NextRequest } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
+import { withPayments } from "@/lib/payments/summary";
 import {
   resourceBookings,
   resourceBookingStatusEnum,
   resources,
   guests,
 } from "@/lib/db/schema";
-import { and, asc, count, desc, eq, getTableColumns, gt, gte, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, getTableColumns, gt, gte, inArray, isNull, lt, sql } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import { archivedBookingRefusal } from "@/lib/permissions/tenant";
 import { apiError, isUuid, readJson, validationError } from "@/lib/api-errors";
@@ -189,14 +190,14 @@ export async function GET(request: NextRequest) {
   ]);
 
   return Response.json({
-    bookings: rows.map((r) => ({
+    bookings: await withPayments(rows.map((r) => ({
       ...r.booking,
       resource: r.resource,
       guest: bookingGuestView(ctx, r.guest),
       // Whether a mail can reach the guest: the page says so before staff
       // cancel, also for a role that does not see the address.
       guestHasEmail: hasMailAddress(r.guest),
-    })),
+    })), "activity"),
     total,
     limit,
     offset,
@@ -204,7 +205,7 @@ export async function GET(request: NextRequest) {
   });
 }
 
-/** Requests nobody has answered yet and that are not over. */
+/** Requests nobody has answered yet and that are not over. One that waits for its payment waits for the guest. */
 async function openRequests(restaurantId: string): Promise<number> {
   const [row] = await db
     .select({ n: count() })
@@ -213,6 +214,7 @@ async function openRequests(restaurantId: string): Promise<number> {
       and(
         eq(resourceBookings.restaurantId, restaurantId),
         eq(resourceBookings.status, "pending"),
+        isNull(resourceBookings.waitingFor),
         gt(resourceBookings.endsAt, new Date()),
       ),
     );

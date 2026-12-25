@@ -4,12 +4,16 @@
 import type { Metadata } from "next";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { reservations, waitlistEntries } from "@/lib/db/schema";
+import { reservations, restaurants, waitlistEntries } from "@/lib/db/schema";
 import { resolveBookingLang } from "@/lib/booking-errors";
 import { dateStrInTz, timeStrInTz, todayStr } from "@/lib/dates";
 import { guestLangOf, storedGuestLang } from "@/lib/guest-language";
+import { guaranteeFor } from "@/lib/payments/guarantee";
+import { paymentOfReservation } from "@/lib/payments/store";
+import { bookingLink, paymentToken } from "@/lib/payments/token";
 import { getPublicRestaurant } from "@/lib/public-restaurant";
 import { redirectOldSlugOrNotFound } from "@/lib/slug-redirects";
+import { canSell } from "@/lib/tickets/settings";
 import { waitlistEntryIdFromToken } from "@/lib/waitlist/link";
 import { ManageFrame } from "../manage-frame";
 import { WaitlistClient, type WaitlistView } from "./waitlist-client";
@@ -27,6 +31,13 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   if (!r) return {};
   const lang = storedGuestLang((await searchParams).lang) ?? resolveBookingLang(r.bookingLanguage);
   return { title: `${LABEL[lang]} – ${r.pageTitle || r.name}`, robots: { index: false, follow: false } };
+}
+
+/** What taking the table will ask for: a card or a deposit. Null: nothing. */
+async function termsOfOffer(restaurantId: string, offer: typeof reservations.$inferSelect, lang: "de" | "en"): Promise<string | null> {
+  const [restaurant] = await db.select().from(restaurants).where(eq(restaurants.id, restaurantId));
+  const terms = guaranteeFor(restaurant, { date: offer.date, time: offer.time, partySize: offer.partySize, request: false, lang });
+  return terms && (await canSell(restaurant.orgId)) ? terms.text : null;
 }
 
 export default async function WaitlistPage({ params, searchParams }: Props) {
@@ -51,13 +62,17 @@ export default async function WaitlistPage({ params, searchParams }: Props) {
     const { entry, reservation } = found;
     const base = { date: entry.date, partySize: entry.partySize };
     const until = reservation?.offeredUntil ?? null;
-    if (entry.status === "booked" && reservation) view = { ...base, state: "booked", time: reservation.time.slice(0, 5) };
+    const payment = reservation?.waitingFor === "payment" ? await paymentOfReservation(reservation.id) : null;
+    if (payment?.status === "open") {
+      view = { ...base, state: "paying", time: reservation!.time.slice(0, 5), payToken: paymentToken(bookingLink(payment)) };
+    } else if (entry.status === "booked" && reservation) view = { ...base, state: "booked", time: reservation.time.slice(0, 5) };
     else if (reservation && until && until > new Date()) {
       view = {
         ...base,
         state: "offered",
         time: reservation.time.slice(0, 5),
         until: { date: dateStrInTz(until), time: timeStrInTz(until), today: dateStrInTz(until) === todayStr() },
+        terms: await termsOfOffer(r.id, reservation, lang),
       };
     } else view = { ...base, state: "waiting", from: entry.timeFrom.slice(0, 5), to: entry.timeTo.slice(0, 5) };
   }

@@ -40,6 +40,12 @@ import { inInactiveCategory } from "@/lib/resource-category";
 import { recordEvent, initial, shortGuestName } from "@/lib/events";
 import { shortDate } from "@/lib/events/diff";
 import { dispatchActivityBooking } from "@/lib/webhooks";
+import { accountForPayment } from "@/lib/payments/account";
+import { accountStillThere, guestPayment, openPayment } from "@/lib/payments/booking";
+import { paymentsConfigured } from "@/lib/payments/config";
+import type { PaymentLink } from "@/lib/payments/token";
+import { activityTerms, ownActivityBooking } from "@/lib/tickets/activity";
+import { canSell } from "@/lib/tickets/settings";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -245,16 +251,29 @@ export async function POST(
     partySize: data.partySize,
   });
 
-  const status =
-    resource.confirmationMode === "request" ? "pending" : "confirmed";
+  const byRequest = resource.confirmationMode === "request";
+  // Paid with the booking, or after the yes to a request. Nothing is sold
+  // while the restaurant's account takes no money.
+  const online = resource.paymentMode === "online" && priceCents > 0;
+  const paysNow = online && !byRequest;
+  const { account, usable } = paysNow && paymentsConfigured() ? await accountForPayment(restaurant.orgId) : { account: null, usable: false };
+  if (online && !(paysNow ? usable : await canSell(restaurant.orgId))) {
+    return bookingErrorResponse("TICKETS_UNAVAILABLE", 409, lang, undefined, CORS);
+  }
+  const status = byRequest || paysNow ? "pending" : "confirmed";
 
-  let created: { booking: typeof resourceBookings.$inferSelect; guest: typeof guests.$inferSelect };
+  let created: { booking: typeof resourceBookings.$inferSelect; guest: typeof guests.$inferSelect; paymentLink: PaymentLink | null };
 
   try {
     created = await db.transaction(async (tx) => {
       // Serialise bookings of this activity on the days it touches so the
       // unit count below and the insert are atomic.
       for (const lock of resourceLocks(resource, candidate)) await tx.execute(lock);
+
+      // Pressed again after a lost answer: the same browser goes on with its
+      // own payment, which holds the unit it would find taken below.
+      const own = paysNow && data.browserKey ? await ownActivityBooking(tx, data.browserKey, { resourceId: resource.id, startsAt, endsAt, partySize: data.partySize }) : null;
+      if (own) return own;
 
       // Candidate rows from a slightly wider window; the exact overlap
       // semantics (buffer after both bookings, strict comparison) live in
@@ -324,12 +343,27 @@ export async function POST(
           endsAt,
           partySize: data.partySize,
           status,
+          waitingFor: paysNow ? "payment" : null,
           priceCents,
           notes: data.notes ?? null,
           source: "online",
           lang: formLang,
         })
         .returning();
+      let paymentLink: PaymentLink | null = null;
+      if (paysNow) {
+        if (!account || !(await accountStillThere(tx, account))) throw BookingConflictError.code("TICKETS_UNAVAILABLE", lang);
+        paymentLink = await openPayment(tx, {
+          restaurantId: restaurant.id,
+          subject: { type: "activity", id: booking.id },
+          guestId: guest.id,
+          terms: activityTerms(resource, booking, lang, now),
+          account,
+          usable: true,
+          browserKey: data.browserKey,
+          now,
+        });
+      }
 
       await recordEvent(
         { guest: { id: guest.id, firstName: guest.firstName, lastName: guest.lastName } },
@@ -344,12 +378,14 @@ export async function POST(
           },
           changes: initial(booking, ["status", "partySize"]),
           realtime: { date: dateStrInTz(startsAt) },
+          // The restaurant hears of it when it is paid (lib/tickets/settle.ts).
+          ...(paysNow ? { summary: `Buchung angelegt, wartet auf die Zahlung: ${shortGuestName(guest)}, ${resource.name}`, mail: null } : {}),
         },
         tx,
       );
-      await queueActivityMail(tx, status === "pending" ? "activity.received" : "activity.confirmed", booking);
+      if (!paysNow) await queueActivityMail(tx, byRequest ? "activity.received" : "activity.confirmed", booking);
 
-      return { booking, guest };
+      return { booking, guest, paymentLink };
     });
   } catch (err) {
     if (err instanceof BookingConflictError) {
@@ -358,8 +394,9 @@ export async function POST(
     throw err;
   }
 
-  const { booking } = created;
-  dispatchActivityBooking(restaurant.id, { resource, guest: created.guest }, null, booking, "guest");
+  const { booking, paymentLink } = created;
+  const payment = paymentLink && (await guestPayment(paymentLink, slug));
+  if (!paymentLink) dispatchActivityBooking(restaurant.id, { resource, guest: created.guest }, null, booking, "guest");
 
   return Response.json(
     {
@@ -371,6 +408,7 @@ export async function POST(
         endsAt: booking.endsAt,
         priceCents: booking.priceCents,
       },
+      ...(payment ? { payment } : {}),
     },
     { headers: CORS, status: 201 },
   );
