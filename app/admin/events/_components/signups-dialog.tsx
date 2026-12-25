@@ -379,8 +379,7 @@ export function SignupsDialog({
                 </span>
                 {active.length > 0 && (
                   <span className="font-normal text-[var(--color-on-surface-variant)]">
-                    {" "}
-                    · {signupsWord(active.length)}
+                    {`, ${signupsWord(active.length)}`}
                   </span>
                 )}
               </p>

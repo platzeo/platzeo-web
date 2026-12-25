@@ -480,7 +480,7 @@ export function unpaidNotice(data: {
     subject: subjectLine(`Zusage verfallen: ${what}, ${shortDay(data.date)}, ${data.time} Uhr – ${data.guest.name || "Gast"}`),
     html: wrap(
       `
-    ${headline("Eine Zusage ist verfallen", TEXT_PRIMARY)}
+    ${headline("Eine Zusage ist verfallen")}
     ${paragraph("Guten Tag,")}
     ${paragraph(intro)}
     ${block([
