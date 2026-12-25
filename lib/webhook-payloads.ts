@@ -226,7 +226,8 @@ export type WebhookData =
       payment: WebhookPayment;
       /** What this event is about, in cents: a refund can be a part of the payment. */
       amount: number;
-      guest: WebhookGuest | null;
+      /** Who signed up for an event has no id: they are not in the guest list. */
+      guest: WebhookGuest | Omit<WebhookGuest, "id"> | null;
     }
   | { guest: WebhookGuestProfile }
   | { card: WebhookLoyaltyCard; delta?: number; reward?: { id: string | null; title: string } };
@@ -302,13 +303,15 @@ export const WEBHOOK_FIELDS = {
   },
   payment: {
     id: "Kennung der Zahlung",
-    kind: "card für eine hinterlegte Karte, deposit für eine Anzahlung",
+    kind: "card für eine hinterlegte Karte, deposit für eine Anzahlung, ticket für eine bezahlte Veranstaltung oder Aktivität",
     status: "secured (Karte hinterlegt), paid (bezahlt), released (Karte gelöscht), cancelled oder expired",
     amount: "vereinbarter Höchstbetrag in Cent",
     paid: "davon bezahlt, in Cent",
     refunded: "davon erstattet oder auf dem Weg zurück, in Cent",
     currency: "eur",
-    reservationId: "Kennung der Reservierung",
+    reservationId: "Kennung der Reservierung, sonst null",
+    signupId: "Kennung der Anmeldung zu einer Veranstaltung, sonst null",
+    bookingId: "Kennung der Buchung einer Aktivität, sonst null",
   },
   card: {
     id: "Kennung der Karte",

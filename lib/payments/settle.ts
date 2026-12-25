@@ -16,7 +16,6 @@
  */
 import { eq, or } from "drizzle-orm";
 import type Stripe from "stripe";
-import { db } from "@/lib/db";
 import { guestPayments, paymentAccounts, paymentAttempts, paymentTerms, type reservations } from "@/lib/db/schema";
 import { PermanentBillingError } from "@/lib/billing/errors";
 import { recordEvent, type EventBy, type Tx } from "@/lib/events";

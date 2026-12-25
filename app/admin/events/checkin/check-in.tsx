@@ -43,7 +43,6 @@ export function CheckIn({ code }: { code: string | null }) {
   useEffect(() => {
     if (!first.current) return;
     first.current = false;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setCanScan(detectorClass() !== null && !!navigator.mediaDevices?.getUserMedia);
     if (!code) return;
     lastRead.current = code;
