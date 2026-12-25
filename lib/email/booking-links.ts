@@ -32,7 +32,7 @@ const COPY = {
     title: "Your reservations",
     subject: (r: string) => `Your links – ${r}`,
     greeting: "Hello,",
-    intro: "here you can change or cancel:",
+    intro: "Here you can change or cancel:",
     dateTime: "Date &amp; time",
     persons: "Guests",
     table: "Table",

@@ -116,7 +116,7 @@ const SUBJECTS = {
     reminder: (r: string, day: VisitDay = "tomorrow") => `Reminder: your reservation ${VISIT_DAY.en[day]} – ${r}`,
     unanswered: (r: string, day: VisitDay = "tomorrow") => `Your request for ${VISIT_DAY.en[day]} is not confirmed yet – ${r}`,
     expired: (r: string) => `Reservation expired – ${r}`,
-    changeDeclined: (r: string) => `Your change is not possible – ${r}`,
+    changeDeclined: (r: string) => `Your change could not be made – ${r}`,
     verification: (r: string) => `Please confirm your reservation – ${r}`,
     magicLink: "Your sign-in link – platzeo",
     eventSignup: (title: string) => `Sign-up confirmed – ${title}`,

@@ -19,9 +19,9 @@ const TEXTS = {
   en: {
     title: "Change or cancel a reservation",
     intro: "We will send you the links to everything you have booked here.",
-    send: "Get the links by e-mail",
+    send: "Get the links by email",
     doneTitle: "Please check your inbox",
-    done: (email: string) => `If there is a reservation for ${email}, the e-mail will be there in a moment.`,
+    done: (email: string) => `If there is a reservation for ${email}, the email will be there in a moment.`,
   },
 } as const;
 

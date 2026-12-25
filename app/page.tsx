@@ -31,9 +31,12 @@ import {
  * A section is either 1/3 + 2/3 or three thirds. See globals.css.
  */
 
+/** The smallest price, which stands in the first screen. */
+const FROM_PRICE = euroAmount(Math.min(...PLAN_LIST.map((plan) => plan.priceCents)));
+
 export const metadata = marketingMetadata({
   title: "platzeo.de: Online-Reservierungen für Restaurants",
-  description: `Die Reservierungslösung für Gastronomen: eigene Buchungsseite, Tischplan, Warteliste und Gästeliste. ${TRIAL_DAYS} Tage kostenlos testen.`,
+  description: `Online-Reservierung für Restaurants: eigene Buchungsseite, Raumplan, Gästeliste und App. Ab ${FROM_PRICE} € im Monat inkl. USt., ${TRIAL_DAYS} Tage kostenlos testen.`,
   path: "/",
 });
 
@@ -48,12 +51,18 @@ const organisationJsonLd = {
   name: "platzeo.de",
   legalName: "Rath & Blume GbR",
   url: rootOrigin(),
-  logo: `${rootOrigin()}/logos/platzeo-header.svg`,
+  // Google shows no SVG, and no picture under 112 pixels.
+  logo: `${rootOrigin()}/icon-512.png`,
   email: "hallo@platzeo.de",
+  telephone: "+49 5121 9570705",
+  address: {
+    "@type": "PostalAddress",
+    streetAddress: "Weingärten 22",
+    postalCode: "31134",
+    addressLocality: "Hildesheim",
+    addressCountry: "DE",
+  },
 };
-
-/** The smallest price, which stands in the first screen. */
-const FROM_PRICE = euroAmount(Math.min(...PLAN_LIST.map((plan) => plan.priceCents)));
 
 const terraceSrcSet =
   "/photos/terrace-900.webp 900w, /photos/terrace-1600.webp 1600w, /photos/terrace-2400.webp 2400w";

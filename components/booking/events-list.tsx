@@ -85,8 +85,8 @@ const STRINGS = {
     signupUntil: (when: string, time: string) => `Sign up by ${when}, ${time}`,
     closed: {
       deadline: (day: string) => `Sign-up closed on ${day}`,
-      started: "Sign-up is no longer possible",
-      paused: "Sign-up is not possible at the moment",
+      started: "Sign-up has closed",
+      paused: "Sign-up is closed at the moment",
       full: "Sold out",
     },
     more: "Read more",
@@ -101,7 +101,7 @@ const STRINGS = {
     signupFailed: "The sign-up did not go through. Please try again.",
     doneTitle: "Sign-up confirmed",
     doneText:
-      "You will receive an email shortly with what is entered for you. The link in it lets you view and cancel your sign-up.",
+      "You will receive an email with your sign-up details shortly. The link in it lets you view and cancel your sign-up.",
     close: "Close",
   },
 } as const;

@@ -73,7 +73,8 @@ export const v1Reservation = z.strictObject({
   createdAt: z.string().nullable().describe(R.createdAt),
   updatedAt: z.string().nullable().describe(R.updatedAt),
 });
-export type V1Reservation = z.infer<typeof v1Reservation>;
+/** `payment` is left out where guests cannot pay, as in the description of the API. */
+export type V1Reservation = Omit<z.infer<typeof v1Reservation>, "payment"> & Partial<Pick<z.infer<typeof v1Reservation>, "payment">>;
 
 export const v1ReservationList = z.strictObject({
   reservations: z.array(v1Reservation),

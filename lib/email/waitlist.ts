@@ -67,12 +67,12 @@ const COPY = {
       subject: (r: string) => `You are on the waitlist – ${r}`,
       title: "You are on the waitlist",
       intro: (r: string) =>
-        `${strong(r)} will send you an email when a table becomes free for you. <strong>No table is reserved</strong> yet.`,
+        `${strong(r)} will send you an email when a table becomes available for you. <strong>No table is reserved</strong> yet.`,
       button: "View or delete your entry",
     },
     offer: {
-      subject: (r: string) => `A table has become free – ${r}`,
-      title: "A table has become free",
+      subject: (r: string) => `A table is available – ${r}`,
+      title: "A table is available",
       intro: (r: string, until: string) =>
         `${strong(r)} is holding it for you until <strong>${h(until)}</strong>. Please accept it by then.`,
       button: "Take the table",
@@ -80,15 +80,15 @@ const COPY = {
     ended: {
       subject: (r: string) => `The table is no longer held for you – ${r}`,
       title: "The table is no longer held for you",
-      expired: "the time to accept the table you were offered is over.",
-      withdrawn: (r: string) => `unfortunately ${strong(r)} had to take back the offer.`,
-      next: "You are still on the waitlist. You will get an email when another table becomes free.",
+      expired: "The time to accept the table you were offered is over.",
+      withdrawn: (r: string) => `Unfortunately ${strong(r)} had to withdraw the offer.`,
+      next: "You are still on the waitlist. You will get an email when another table becomes available.",
       button: "View or delete your entry",
     },
     closed: {
       subject: (_r: string, day: string) => `The waitlist for ${day} is closed`,
       title: "The waitlist is closed",
-      intro: (r: string) => `unfortunately ${strong(r)} can no longer offer you a table on this day. Your entry has been deleted.`,
+      intro: (r: string) => `Unfortunately ${strong(r)} can no longer offer you a table on this day. Your entry has been deleted.`,
       button: "",
     },
   },

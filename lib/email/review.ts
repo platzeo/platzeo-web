@@ -35,11 +35,11 @@ const COPY = {
     subject: (r: string) => `How was your visit? – ${r}`,
     title: "How was your visit?",
     greeting: (name: string) => `Dear ${h(name)},`,
-    intro: (r: string, date: string) => `you were a guest at ${strong(r)} on ${h(date)}. We would be glad to read your review.`,
+    intro: (r: string, date: string) => `Thank you for visiting ${strong(r)} on ${h(date)}. We would love to read your review.`,
     button: "Write a review",
     contact: "For questions, please contact",
     footer: "You are receiving this email because you booked a table online.",
-    end: "No more emails about reviews",
+    end: "Unsubscribe from review emails",
   },
 } satisfies Record<EmailLang, unknown>;
 

@@ -34,7 +34,7 @@ export type AccountForExport = {
 
 export const ACCOUNT_EXPORT_NOTE: Record<GuestAccountLang, string> = {
   de: "Diese Datei enthält, was zu Ihrem Gastkonto bei platzeo gespeichert ist: Ihre Kontodaten und, je Restaurant, was dort unter Ihrer E-Mail-Adresse geführt wird. Nicht enthalten ist, was ein Restaurant für sich selbst vermerkt hat: Notizen zu Ihrer Person und zu Ihrer Treuekarte, der Grund einzelner Buchungen auf der Karte und die Zahl nicht wahrgenommener Reservierungen. Darüber gibt Ihnen das jeweilige Restaurant Auskunft.",
-  en: "This file holds what is stored for your platzeo guest account: your account details and, per restaurant, what is kept there under your e-mail address. Not included is what a restaurant noted for its own use: notes about you and about your loyalty card, the reason given for a single booking on the card, and the number of reservations you did not show up for. Each restaurant informs you about those on request.",
+  en: "This file holds what is stored for your platzeo guest account: your account details and, per restaurant, what is kept there under your email address. Not included is what a restaurant noted for its own use: notes about you and about your loyalty card, the reason given for a single booking on the card, and the number of reservations you did not show up for. Each restaurant informs you about those on request.",
 };
 
 /** "platzeo-meine-daten-2026-10-08.json" / "platzeo-my-data-2026-10-08.json" */

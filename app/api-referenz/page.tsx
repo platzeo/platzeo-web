@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { connection } from "next/server";
 import { z } from "zod";
 import { MarketingPageShell } from "@/components/marketing/marketing-page";
 import {
@@ -10,8 +11,10 @@ import {
   textLinkClass,
 } from "@/components/marketing/page-shell";
 import { marketingMetadata } from "@/components/marketing/site";
-import { V1_ENDPOINTS, type V1Endpoint } from "@/lib/api-v1-openapi";
+import { V1_ERRORS } from "@/lib/api-v1-error-codes";
+import { V1_ENDPOINTS, aboutPayments, type V1Endpoint } from "@/lib/api-v1-openapi";
 import { v1CreateReservation, v1Guest, v1Reservation } from "@/lib/api-v1-schemas";
+import { paymentsConfigured } from "@/lib/payments/config";
 import {
   WEBHOOK_FIELDS,
   WEBHOOK_PAYLOAD_VERSION,
@@ -146,7 +149,7 @@ const apiEndpoints: ApiEndpoint[] = [
     details: [
       "hours enthält jeden Wochentag als Text: die Zeiten des Tages, mehrere durch Komma getrennt, oder „Geschlossen“ („Closed“ auf Englisch). Endet eine Öffnungszeit nach Mitternacht, steht dort die Uhrzeit des Folgetags, zum Beispiel 17:00–01:00.",
       "Parameter lang: de oder en, die Sprache der Wörter in der Antwort. Ohne Angabe gilt die Sprache Ihrer Buchungsseite. Ein anderer Wert wird mit 400 INVALID_PARAMETER abgelehnt.",
-      "address und phone sind leere Texte, wenn nichts hinterlegt ist. cuisine ist immer eine leere Liste: Eine Küchenart lässt sich in platzeo nicht hinterlegen. Der Schlüssel bleibt für ältere Versionen des WordPress-Plugins erhalten.",
+      "address und phone sind leere Texte, wenn nichts hinterlegt ist. cuisine nennt die Küchen, die Sie im Admin unter Buchungsseite → Verzeichnis gewählt haben, höchstens drei. Ohne Auswahl ist die Liste leer.",
     ],
     response: `{
   "name": "Ihr Restaurant",
@@ -161,7 +164,7 @@ const apiEndpoints: ApiEndpoint[] = [
     "saturday": "11:30–14:30, 17:30–22:30",
     "sunday": "10:00–14:30"
   },
-  "cuisine": []
+  "cuisine": ["Italienisch", "Pizza"]
 }`,
   },
   {
@@ -186,114 +189,6 @@ const apiEndpoints: ApiEndpoint[] = [
   "partySize": 2,
   "count": 3
 }`,
-  },
-];
-
-const errors: { status: string; code: string; description: string }[] = [
-  {
-    status: "400",
-    code: "INVALID_PARAMETER",
-    description:
-      "Ein Parameter hat einen ungültigen Wert. Das Feld parameter nennt ihn, bei Zahlen nennen min und max die Grenzen.",
-  },
-  {
-    status: "400",
-    code: "PARTY_SIZE_TOO_SMALL",
-    description: "partySize ist kleiner als die kleinste Gruppe, die das Restaurant online annimmt. Das Feld min nennt sie.",
-  },
-  {
-    status: "400",
-    code: "PARTY_SIZE_TOO_LARGE",
-    description: "partySize ist größer als die größte Gruppe, die das Restaurant online annimmt. Das Feld max nennt sie.",
-  },
-  {
-    status: "400",
-    code: "UNKNOWN_PARAMETER",
-    description: "Der Endpunkt kennt den Parameter nicht. Das Feld parameter nennt ihn.",
-  },
-  {
-    status: "400",
-    code: "INVALID_JSON",
-    description: "Der Body ist kein JSON-Objekt.",
-  },
-  {
-    status: "400",
-    code: "VALIDATION_FAILED",
-    description: "Felder des Body fehlen oder sind ungültig. Das Feld errors nennt je Feld den Grund, zum Beispiel guest.email.",
-  },
-  {
-    status: "401",
-    code: "UNAUTHENTICATED",
-    description:
-      "Kein Schlüssel oder Token, oder es ist unbekannt, widerrufen oder abgelaufen.",
-  },
-  {
-    status: "403",
-    code: "FORBIDDEN",
-    description:
-      "Dem Schlüssel oder Token fehlt die Berechtigung. Das Feld permission nennt sie.",
-  },
-  {
-    status: "403",
-    code: "TENANT_LOCKED",
-    description: "Das Restaurant ist gesperrt.",
-  },
-  {
-    status: "404",
-    code: "NOT_FOUND",
-    description:
-      "Den Eintrag oder den Endpunkt gibt es nicht, oder er gehört zu einem anderen Restaurant als der Schlüssel oder das Token.",
-  },
-  {
-    status: "400, 403",
-    code: "OUTSIDE_OPENING_HOURS, RESTAURANT_CLOSED, TOO_SOON, TOO_FAR_AHEAD, DATE_IN_PAST, SAME_DAY_CLOSED, CUSTOM_FIELD_REQUIRED, BOOKING_DISABLED",
-    description: "Die Buchungsregeln des Restaurants lassen diese Reservierung nicht zu. error sagt, welche.",
-  },
-  {
-    status: "409",
-    code: "NO_TABLES_AVAILABLE, SLOT_NOT_AVAILABLE, EVENT_BLOCKED",
-    description: "Zu dieser Zeit ist beim Anlegen kein Tisch frei.",
-  },
-  {
-    status: "409",
-    code: "NO_FREE_TABLE",
-    description: "Zum Bestätigen oder für die geänderte Zeit oder Personenzahl ist kein Tisch frei. Die Reservierung bleibt, wie sie war.",
-  },
-  {
-    status: "400",
-    code: "NO_CHANGES",
-    description: "Der Body nennt nichts, was sich ändern soll.",
-  },
-  {
-    status: "409",
-    code: "RESERVATION_CHANGED",
-    description: "Jemand hat dasselbe seit Ihrer revision geändert. changed nennt die Felder, reservation den heutigen Stand.",
-  },
-  {
-    status: "409",
-    code: "OFFER_WAITS_FOR_GUEST",
-    description: "Der Tisch ist einem Gast von der Warteliste angeboten (offeredUntil ist gesetzt). Annehmen kann nur der Gast, stornieren geht.",
-  },
-  {
-    status: "409",
-    code: "INVALID_STATUS_CHANGE",
-    description: "Dieser Status kann nicht auf den jetzigen folgen. Die Felder from und to nennen beide.",
-  },
-  {
-    status: "409",
-    code: "IDEMPOTENCY_KEY_REUSED",
-    description: "Der Idempotency-Key gehört schon zu einer Anfrage mit anderem Inhalt.",
-  },
-  {
-    status: "405",
-    code: "METHOD_NOT_ALLOWED",
-    description: "Der Header Allow nennt die Methoden, die der Endpunkt kennt.",
-  },
-  {
-    status: "429",
-    code: "RATE_LIMITED",
-    description:
-      "Mehr als 100 Anfragen in einer Minute. Der Header Retry-After nennt die Wartezeit in Sekunden.",
   },
 ];
 
@@ -464,7 +359,7 @@ ${JSON.stringify(
 )}`;
 
 const widgetSnippet = `<div data-platzeo-booking="ihr-slug"></div>
-<script async src="https://platzeo.de/widget.js"></script>`;
+<script async src="https://www.platzeo.de/widget.js"></script>`;
 
 const widgetOptionsSnippet = `<div
   data-platzeo-booking="ihr-slug"
@@ -481,10 +376,10 @@ const iframeSnippet = `<iframe
   title="Reservierung"
   style="width:100%;border:0;min-height:560px"
 ></iframe>
-<script async src="https://platzeo.de/widget.js"></script>`;
+<script async src="https://www.platzeo.de/widget.js"></script>`;
 
 const eventsSnippet = `document.addEventListener("platzeo:booking-confirmed", (e) => {
-  // e.detail = { id, slug, step: "done", status }
+  // e.detail = { id, slug, step: "done", partySize, status }
   // status: "confirmed" | "pending" | "unverified"
   if (e.detail.status === "confirmed") {
     gtag("event", "reservation", { restaurant: e.detail.slug });
@@ -513,9 +408,9 @@ const widgetApiSnippet = `<div id="reservierung"></div>
     Platzeo.mount("#reservierung", "ihr-slug", { lang: "de", sections: "events" });
   });
 </script>
-<script async src="https://platzeo.de/widget.js"></script>`;
+<script async src="https://www.platzeo.de/widget.js"></script>`;
 
-const widgetCspSnippet = `Content-Security-Policy: script-src https://platzeo.de; frame-src https://ihr-slug.platzeo.de`;
+const widgetCspSnippet = `Content-Security-Policy: script-src https://www.platzeo.de; frame-src https://ihr-slug.platzeo.de`;
 
 /*
  * Layout (DESIGN.md §7): every part of the reference is a section on the
@@ -555,8 +450,8 @@ function FieldRows({ fields }: { fields: [string, string][] }) {
 }
 
 /** An endpoint as its schemas describe it (lib/api-v1-openapi.ts). */
-function EndpointBlock({ endpoint: e }: { endpoint: V1Endpoint }) {
-  const body = e.body ? fieldsOf(e.body) : [];
+function EndpointBlock({ endpoint: e, shown }: { endpoint: V1Endpoint; shown: (name: string) => boolean }) {
+  const body = e.body ? fieldsOf(e.body).filter(([name]) => shown(name)) : [];
   const required = e.body === v1CreateReservation || e.path === "/webhooks";
   return (
     <div className={`${blockClass} pb-4`}>
@@ -603,7 +498,15 @@ function EndpointRows({ endpoints }: { endpoints: Endpoint[] }) {
   );
 }
 
-export default function ApiRefPage() {
+export default async function ApiRefPage() {
+  // Whether guests can pay is known where the page runs, not where it is built.
+  await connection();
+  const payments = paymentsConfigured();
+  /** Nothing about payments before guests can pay. */
+  const shown = (name: string) => payments || !aboutPayments(name);
+  const fieldsShown = (schema: z.ZodType) =>
+    fieldsOf(schema).filter(([name]) => shown(name)).map(([name, meaning]): [string, string] => [name, meaning.replace(" Pflicht.", "")]);
+
   return (
     <MarketingPageShell>
       <PageHeader
@@ -640,7 +543,7 @@ export default function ApiRefPage() {
                 Schlüssel beginnen mit <code className={inlineCode}>plz_live_</code> und
                 werden im Admin unter{" "}
                 <Link href="/admin/settings/api-keys" className={textLinkClass}>
-                  Einstellungen, Verbindungen, API-Schlüssel
+                  Einstellungen → Verbindungen → API-Schlüssel
                 </Link>{" "}
                 erstellt. Ein Schlüssel gehört zu genau einem Restaurant, trägt die
                 Berechtigungen, die Sie ihm geben, und kann ein Ablaufdatum haben. platzeo
@@ -730,7 +633,7 @@ export default function ApiRefPage() {
               <h2 className={sectionTitle}>Reservierungen, Gäste und Webhooks</h2>
             </div>
             {newerEndpoints.map((e) => (
-              <EndpointBlock key={`${e.method} ${e.path}`} endpoint={e} />
+              <EndpointBlock key={`${e.method} ${e.path}`} endpoint={e} shown={shown} />
             ))}
             <div className={blockClass}>
               <h3 className={subTitle}>Eine Reservierung anlegen</h3>
@@ -751,7 +654,7 @@ export default function ApiRefPage() {
             </div>
             <div className={blockClass}>
               <h3 className={subTitle}>Felder einer Reservierung</h3>
-              <FieldRows fields={fieldsOf(v1Reservation, "").map(([k, v]) => [k, v.replace(" Pflicht.", "")])} />
+              <FieldRows fields={fieldsShown(v1Reservation)} />
               <pre className={codeBlock}>{reservationSample}</pre>
               <p className={bodyText}>
                 <code className={inlineCode}>revision</code> steigt mit jeder Änderung. Senden Sie die gelesene
@@ -762,7 +665,7 @@ export default function ApiRefPage() {
             </div>
             <div className={blockClass}>
               <h3 className={subTitle}>Felder eines Gastes</h3>
-              <FieldRows fields={fieldsOf(v1Guest, "").map(([k, v]) => [k, v.replace(" Pflicht.", "")])} />
+              <FieldRows fields={fieldsShown(v1Guest)} />
             </div>
             <div className={blockClass}>
               <h3 className={subTitle}>Änderungen abholen</h3>
@@ -791,14 +694,13 @@ export default function ApiRefPage() {
               <code className={inlineCode}>Cache-Control: no-store</code>).
             </p>
             <div className={rowList}>
-              {errors.map((e) => (
+              {V1_ERRORS.filter((e) => shown(e.code)).map((e) => (
                 <div
                   key={`${e.status}-${e.code}`}
                   className={row}
                 >
                   <code className={rowKey}>
-                    {e.status}
-                    {e.code ? ` ${e.code}` : ""}
+                    {e.status} {e.code}
                   </code>
                   <p>{e.description}</p>
                 </div>
@@ -813,8 +715,9 @@ export default function ApiRefPage() {
               <p className={sectionText}>
                 Anwendungen, die im Namen einer Person auf ein Restaurant zugreifen, nutzen den
                 Authorization-Code-Ablauf mit PKCE. Es gibt kein Client-Secret, dafür ist PKCE
-                mit S256 Pflicht. Clients registriert platzeo. Das WordPress-Plugin ist der
-                Client <code className={inlineCode}>wordpress-plugin</code>.
+                mit S256 Pflicht. Clients für die API registriert platzeo, das WordPress-Plugin ist der
+                Client <code className={inlineCode}>wordpress-plugin</code>. KI-Assistenten, die den MCP-Server
+                nutzen, registrieren sich selbst.
               </p>
             </div>
             <EndpointRows endpoints={oauthEndpoints} />
@@ -890,13 +793,13 @@ export default function ApiRefPage() {
               <h2 className={sectionTitle}>Webhooks</h2>
               <p className={sectionText}>
                 platzeo ruft Ihre Adresse auf, wenn im Restaurant etwas passiert. Webhooks
-                richten Sie im Admin unter <em>Einstellungen, Verbindungen, Webhooks</em> ein: Adresse,
+                richten Sie im Admin unter <em>Einstellungen → Verbindungen → Webhooks</em> ein: Adresse,
                 Ereignisse, eigene Header, Zeitlimit und Wiederholungen. Eine Anwendung mit
                 API-Schlüssel kann ihre Webhooks über die API selbst einrichten. Die Adresse muss öffentlich erreichbar sein und https verwenden.
               </p>
             </div>
             <div className={rowList}>
-              {webhookEvents.map((e) => (
+              {webhookEvents.filter((e) => shown(e.event)).map((e) => (
                 <div key={e.event} className={row}>
                   <code className={rowKey}>{e.event}</code>
                   <p>{e.description}</p>
@@ -927,7 +830,11 @@ export default function ApiRefPage() {
                 <code className={inlineCode}>guest</code> (über den Link in der E-Mail),{" "}
                 <code className={inlineCode}>restaurant</code> oder{" "}
                 <code className={inlineCode}>expired</code> (die E-Mail-Adresse wurde nicht
-                rechtzeitig bestätigt). Gast-Ereignisse tragen{" "}
+                rechtzeitig bestätigt). <code className={inlineCode}>cancelledBy</code> steht auch in{" "}
+                <code className={inlineCode}>event_signup.cancelled</code> und{" "}
+                <code className={inlineCode}>resource_booking.cancelled</code>, in{" "}
+                <code className={inlineCode}>waitlist.removed</code> steht{" "}
+                <code className={inlineCode}>removedBy</code>. Gast-Ereignisse tragen{" "}
                 <code className={inlineCode}>data.guest</code>. Treue-Ereignisse tragen{" "}
                 <code className={inlineCode}>data.card</code>,{" "}
                 <code className={inlineCode}>loyalty.stamp.added</code> dazu{" "}
@@ -941,7 +848,7 @@ export default function ApiRefPage() {
                 <code className={inlineCode}>null</code> bei einem Stempelprogramm, dessen
                 Belohnung keine eigene Kennung hat.
               </p>
-              {webhookFieldGroups.map((group) => (
+              {webhookFieldGroups.filter((group) => shown(group.title.replace("data.", ""))).map((group) => (
                 <div key={group.title}>
                   <p className={bodyText}>
                     <code className={inlineCode}>{group.title}</code>: {group.note}
@@ -956,7 +863,7 @@ export default function ApiRefPage() {
                   </div>
                 </div>
               ))}
-              {webhookDataExamples.map((example) => (
+              {webhookDataExamples.filter((example) => shown(example.event)).map((example) => (
                 <div key={example.event}>
                   <p className={bodyText}>
                     <code className={inlineCode}>{example.event}</code>
