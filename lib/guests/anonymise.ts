@@ -62,6 +62,7 @@ import { detachGuestReservations } from "@/lib/reservation-change";
 import { settleText } from "@/lib/sms/credits";
 import { entriesOfDeletedBookings } from "./deleted-bookings";
 import { deleteSeriesOf } from "@/lib/series";
+import { forgetGuest } from "@/lib/vouchers/people";
 import { mergedInto } from "./merge";
 import { signupsOfGuest } from "./signups";
 
@@ -227,6 +228,9 @@ export async function anonymiseGuest(
     .returning({ id: guestMailOutbox.id, channel: guestMailOutbox.channel });
   // A text between two attempts holds a credit.
   for (const row of unsent) if (row.channel === "sms") await settleText(tx, row.id, "unsent");
+
+  // ── Vouchers they bought or were given ─────────────────────────
+  await forgetGuest(tx, restaurantId, guest.email);
 
   // ── The newsletter service ─────────────────────────────────────
   // Before the log below, which can be all that knows of the sign-up.

@@ -178,6 +178,10 @@ function rawFor(event: WebhookEvent): Record<string, unknown> {
   if (event.startsWith("waitlist.")) {
     return { entry: { ...guest, date: reservation.date, timeFrom: "19:00:00", timeTo: "20:00:00", partySize: 4, status: "offered" }, reservation };
   }
+  if (event.startsWith("voucher.")) {
+    const voucher = { id: "v-1", code: "INTERN", oldCodes: ["INTERN"], value: 10000, soldBy: "online", validUntil: "2029-12-31", buyerEmail: "INTERN", recipientName: "INTERN", message: "INTERN" };
+    return { voucher, balance: 3650, amount: 6350 };
+  }
   if (event.startsWith("payment.")) {
     return { payment: { id: "p-1", kind: "card", status: "paid", subjectType: "reservation", subjectId: reservation.id, amount: 4000, paid: 4000, refunded: 0, currency: "eur", stripeCustomerId: "INTERN" }, amount: 4000, guest };
   }
@@ -239,6 +243,9 @@ describe("what the receiver gets", () => {
       } else if (event.startsWith("payment.")) {
         expect(Object.keys(data.payment), event).toEqual(Object.keys(WEBHOOK_FIELDS.payment));
         expect(data).toMatchObject({ amount: 4000, payment: { reservationId: reservation.id }, guest: { id: guest.id } });
+      } else if (event.startsWith("voucher.")) {
+        expect(Object.keys(data.voucher), event).toEqual(Object.keys(WEBHOOK_FIELDS.voucher));
+        expect(data).toMatchObject({ amount: 6350, voucher: { id: "v-1", value: 10000, balance: 3650 } });
       } else {
         expect(Object.keys(data.card), event).toEqual(Object.keys(WEBHOOK_FIELDS.card));
         expect(data.card).toMatchObject({ id: card.id, cardNumber: card.cardNumber, guestId: guest.id, stamps: 3 });

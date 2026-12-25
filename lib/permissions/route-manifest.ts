@@ -409,11 +409,26 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
   ...p(["GET", "POST", "PUT", "DELETE"], `${P}/my-organisation/payments`, "org.payments.manage"),
   ...p("GET", "/api/admin/payments", "payments.read"),
   ...p("GET", "/api/admin/payments/export", "payments.read"),
-  ...p("GET", "/api/admin/payments/[id]", ["reservations.read", "events.signups.read", "resources.bookings.read"]),
+  ...p("GET", "/api/admin/payments/[id]", ["reservations.read", "events.signups.read", "resources.bookings.read", "vouchers.read"]),
   ...p("GET", "/api/admin/reservations/[id]/payment", "reservations.read"),
   ...p("POST", "/api/admin/reservations/[id]/payment", "reservations.status"),
   ...p("POST", "/api/admin/payments/[id]/collect", "payments.manage"),
   ...p("POST", "/api/admin/payments/[id]/refund", "payments.manage"),
+
+  // ── Gift vouchers ───────────────────────────────────────────────
+  ...p("POST", `${A}/vouchers`, "vouchers.sell"),
+  ...p("POST", `${A}/vouchers/search`, "vouchers.read"),
+  ...p("POST", `${A}/vouchers/lookup`, "vouchers.redeem"),
+  ...p(["POST", "DELETE"], `${A}/vouchers/redeem`, "vouchers.redeem"),
+  ...p("GET", `${A}/vouchers/books`, "vouchers.manage"),
+  ...p("GET", `${A}/vouchers/export`, "vouchers.manage"),
+  ...p("GET", `${A}/vouchers/[id]`, "vouchers.read"),
+  ...p("GET", `${A}/vouchers/[id]/pdf`, "vouchers.sell"),
+  ...p("POST", `${A}/vouchers/[id]/send`, "vouchers.sell"),
+  ...p("POST", `${A}/vouchers/[id]/pay-out`, "vouchers.manage"),
+  ...p("POST", `${A}/vouchers/[id]/forget`, "vouchers.manage"),
+  ...p("GET", `${A}/settings/vouchers`, "vouchers.read"),
+  ...p("PUT", `${A}/settings/vouchers`, "vouchers.manage"),
 
   // ── /api/billing (routes owned by the billing work) ─────────────
   ...p("POST", `${B}/addon`, "billing.manage"),

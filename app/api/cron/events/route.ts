@@ -20,6 +20,8 @@ import { dispatchCreated } from "@/lib/reservation-webhooks";
 import { continueSeries } from "@/lib/series";
 import { settleUnansweredTexts } from "@/lib/sms/credits";
 import { drainGuestTexts } from "@/lib/sms/drain";
+import { deliverDue } from "@/lib/vouchers/mail";
+import { forgetOldVouchers } from "@/lib/vouchers/people";
 import { drainWebhookOutbox, pruneWebhooks } from "@/lib/webhooks";
 
 /**
@@ -36,6 +38,7 @@ import { drainWebhookOutbox, pruneWebhooks } from "@/lib/webhooks";
  *  - `mail`: mails to restaurants about what guests did online, and in the
  *    morning the summary of the day for the restaurants that asked for one
  *    (lib/events/mail/drain.ts).
+ *  - Vouchers are sent on the day the buyer chose (lib/vouchers/mail.ts).
  *  - `guestMail`: mails to guests (lib/events/mail/guest-drain.ts).
  *  - `guestTexts`: text messages to them (lib/sms/drain.ts).
  *  - `newsletter`: sign-ups and withdrawals for the connected newsletter
@@ -82,6 +85,7 @@ async function push() {
   // The drains catch their own errors.
   const waitlist = await checkWaitlists();
   await attempt("change requests", () => outdateChangeRequests());
+  await attempt("vouchers", () => deliverDue());
   const [guestMail, guestTexts, webhooks, mail, domains, newsletter, payments, noShows] = await Promise.all([
     drainGuestMail(),
     drainGuestTexts(),
@@ -117,6 +121,7 @@ async function prune() {
     bookingEvents: await attempt("booking events", () => pruneBookingEvents()),
     imports: await attempt("imports", () => pruneImports()),
     waitlist: await attempt("waitlist", () => pruneWaitlist()),
+    vouchers: await attempt("vouchers", () => forgetOldVouchers()),
     series: await attempt("series", () => nextOfSeries()),
     unansweredTexts: await attempt("unanswered texts", () => settleUnansweredTexts()),
   };

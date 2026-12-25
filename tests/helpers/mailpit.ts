@@ -18,6 +18,7 @@ export interface Mail {
   /** Every href in the HTML body, in document order. */
   links: string[];
   date: Date;
+  attachments: { name: string; type: string; size: number }[];
 }
 
 interface MailpitSummary {
@@ -31,6 +32,7 @@ interface MailpitMessage extends MailpitSummary {
   From: { Address: string } | null;
   HTML: string;
   Text: string;
+  Attachments: { FileName: string; ContentType: string; Size: number }[] | null;
 }
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
@@ -83,6 +85,7 @@ async function load(id: string): Promise<Mail> {
     text: m.Text ?? "",
     links: extractLinks(m.HTML ?? ""),
     date: new Date(m.Created),
+    attachments: (m.Attachments ?? []).map((a) => ({ name: a.FileName, type: a.ContentType, size: a.Size })),
   };
 }
 

@@ -12,6 +12,7 @@ import { ProfileForm } from "./profile-form";
 import { BookingRulesForm } from "./booking-rules-form";
 import { NotificationsForm } from "./notifications-form";
 import { GuestMessages } from "./guest-messages";
+import { VouchersForm } from "./vouchers-form";
 import { DataExport } from "./data-export";
 import { DataImport } from "./data-import";
 import { useAccess } from "@/components/access-provider";
@@ -158,6 +159,9 @@ function Settings() {
 
           {/* ── What guests are sent, and in whose words ── */}
           {activeTab === "messages" && <GuestMessages restaurant={r} onSaved={setRestaurant} />}
+
+          {/* ── Selling gift vouchers ── */}
+          {activeTab === "vouchers" && <VouchersForm />}
 
           {/* ── Own account (name, login e-mail, password) ── */}
           {activeTab === "account" && <AccountSettings />}

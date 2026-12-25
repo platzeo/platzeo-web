@@ -19,6 +19,7 @@ import { lockReasonFor } from "@/lib/platform/lock-info";
 import type { ActiveSelection } from "./access";
 import { allAccountsOf } from "@/lib/payments/account";
 import { paymentsConfigured } from "@/lib/payments/config";
+import { voucherUse, type VoucherUse } from "@/lib/vouchers/settings";
 import {
   allowedWhileArchived,
   archivedAccess,
@@ -67,6 +68,8 @@ export type AccessOverview = {
   restaurantState: "active" | "none" | "lost";
   /** off: guests cannot pay on this server. connected: the organisation has or had a Stripe account. */
   guestPayments: "off" | "available" | "connected";
+  /** What there is to do with vouchers in the organisation: they count in all of its restaurants. */
+  vouchers: VoucherUse;
   /** Role in the active restaurant: a built-in role key or "custom". */
   role: string | null;
   roleLabel: string | null;
@@ -207,6 +210,8 @@ export async function overviewFor(
       : access && (await allAccountsOf(access.restaurant.orgId).catch(() => [])).length > 0
         ? "connected"
         : "available",
+    // Better an entry too many than a waiter who cannot redeem.
+    vouchers: access ? await voucherUse(access.restaurant).catch(() => "live" as const) : "none",
     role: access?.role ?? null,
     roleLabel: access ? describeRole(access) : null,
     customRole: access?.customRole ?? null,

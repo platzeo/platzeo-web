@@ -20,6 +20,7 @@ import {
   PartyPopper,
   Gamepad2,
   LifeBuoy,
+  Ticket,
   type LucideIcon,
 } from "lucide-react";
 import { useAdminStore } from "@/lib/store";
@@ -29,7 +30,7 @@ import { NAVIGATION_HELD_EVENT } from "@/lib/use-unsaved-changes";
 import { useAccess } from "@/components/access-provider";
 import { RestaurantSwitcher } from "@/components/admin/restaurant-switcher";
 import { useRoleContext } from "@/components/admin/access/role-context";
-import { ADMIN_NAV, inSettings, mayOpen } from "@/lib/permissions/navigation";
+import { ADMIN_NAV, VOUCHERS_PAGE, inSettings, mayOpen, vouchersInMenu } from "@/lib/permissions/navigation";
 import { useSoleOwner } from "@/components/organisation/sole-owner";
 
 // Entries, labels and the permission each needs come from
@@ -45,6 +46,7 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   "/admin/analytics": BarChart3,
   "/admin/booking-page": Palette,
   "/admin/loyalty": Gift,
+  "/admin/vouchers": Ticket,
   "/admin/settings": Settings,
 };
 
@@ -84,7 +86,9 @@ export function Sidebar() {
   const hasAreaAbove = overview.accountPermissions.length > 0 && !soleOwner;
   const platformWide = overview.accountPermissions.includes("platform.restaurants.read");
   // Only what this person may open in the active restaurant.
-  const navItems = ADMIN_NAV.filter((entry) => mayOpen(entry, overview.permissions)).map((entry) => ({
+  const navItems = ADMIN_NAV.filter(
+    (entry) => mayOpen(entry, overview.permissions) && (entry.href !== VOUCHERS_PAGE || vouchersInMenu(overview.vouchers, overview.permissions)),
+  ).map((entry) => ({
     ...entry,
     icon: NAV_ICONS[entry.href] ?? LayoutDashboard,
   }));

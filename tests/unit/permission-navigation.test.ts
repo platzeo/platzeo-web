@@ -19,6 +19,7 @@ const ALL_NAV = [
   "Auswertung",
   "Buchungsseite",
   "Treueprogramm",
+  "Gutscheine",
   "Einstellungen",
 ];
 
@@ -38,7 +39,7 @@ const ROLES: Array<{
     // Both hold `settings.profile` (the notification mails) and
     // `integrations.oauth.authorize` (connected applications). Only the
     // owner holds `settings.export`, the data export (S3PR-05).
-    settings: ["Profil", "Öffnungszeiten", "Buchungseinstellungen", "Benachrichtigungen", "Nachrichten an Gäste", "Tische & Raumplan", "Team", "Rollen", "Verbindungen", "Team-App", "Abrechnung", "Zahlungen", "Datenimport", "Datenexport", "Protokoll", "Mein Konto"],
+    settings: ["Profil", "Öffnungszeiten", "Buchungseinstellungen", "Benachrichtigungen", "Nachrichten an Gäste", "Gutscheine", "Tische & Raumplan", "Team", "Rollen", "Verbindungen", "Team-App", "Abrechnung", "Zahlungen", "Datenimport", "Datenexport", "Protokoll", "Mein Konto"],
   },
   {
     role: "manager",
@@ -47,19 +48,19 @@ const ROLES: Array<{
     home: "/admin/dashboard",
     // Both hold `settings.profile` (the notification mails) and
     // `integrations.oauth.authorize` (connected applications).
-    settings: ["Profil", "Öffnungszeiten", "Buchungseinstellungen", "Benachrichtigungen", "Nachrichten an Gäste", "Tische & Raumplan", "Team", "Rollen", "Verbindungen", "Team-App", "Datenimport", "Mein Konto"],
+    settings: ["Profil", "Öffnungszeiten", "Buchungseinstellungen", "Benachrichtigungen", "Nachrichten an Gäste", "Gutscheine", "Tische & Raumplan", "Team", "Rollen", "Verbindungen", "Team-App", "Datenimport", "Mein Konto"],
   },
   {
     role: "host",
     label: "Empfang",
-    nav: ["Übersicht", "Kalender", "Reservierungen", "Veranstaltungen", "Aktivitäten", "Tische", "Gäste", "Auswertung", "Treueprogramm", "Einstellungen"],
+    nav: ["Übersicht", "Kalender", "Reservierungen", "Veranstaltungen", "Aktivitäten", "Tische", "Gäste", "Auswertung", "Treueprogramm", "Gutscheine", "Einstellungen"],
     home: "/admin/dashboard",
     settings: ["Verbindungen", "Mein Konto"],
   },
   {
     role: "service",
     label: "Service",
-    nav: ["Übersicht", "Kalender", "Reservierungen", "Tische", "Einstellungen"],
+    nav: ["Übersicht", "Kalender", "Reservierungen", "Tische", "Gutscheine", "Einstellungen"],
     home: "/admin/dashboard",
     settings: ["Verbindungen", "Mein Konto"],
   },

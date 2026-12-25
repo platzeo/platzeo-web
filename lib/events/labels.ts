@@ -90,6 +90,10 @@ export const FIELD_LABELS: Record<string, string> = {
   guaranteeFromPartySize: "No-Show-Schutz: ab Personenzahl",
   guaranteeDeadlineHours: "No-Show-Schutz: Stunden vor dem Besuch",
   guaranteePayHours: "No-Show-Schutz: Stunden zum Bezahlen nach der Zusage",
+  vouchersEnabled: "Gutscheine verkaufen",
+  voucherAmounts: "Beträge der Gutscheine",
+  voucherMin: "Kleinster freier Betrag",
+  voucherMax: "Größter freier Betrag",
   capacityUnit: "Kapazität zählt in",
   tableWarningMinutes: "Tischwarnung (Minuten)",
 

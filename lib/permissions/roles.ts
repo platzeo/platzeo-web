@@ -85,6 +85,9 @@ const HOST: RestaurantPermission[] = [
   "loyalty.redeem",
   "loyalty.cards.issue",
   "loyalty.cards.update",
+  "vouchers.redeem",
+  "vouchers.read",
+  "vouchers.sell",
   "analytics.read",
   "settings.read",
   "api.restaurants.read",
@@ -101,6 +104,7 @@ const SERVICE: RestaurantPermission[] = [
   "tables.set_status",
   "loyalty.scan",
   "loyalty.stamp",
+  "vouchers.redeem",
   "settings.read",
 ];
 

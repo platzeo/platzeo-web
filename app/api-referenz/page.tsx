@@ -430,6 +430,11 @@ const webhookFieldGroups: { title: string; note: string; fields: Record<string, 
     fields: WEBHOOK_FIELDS.payment,
   },
   {
+    title: "data.voucher",
+    note: "In allen Ereignissen, die mit voucher. beginnen. data.amount ist der Betrag, um den es geht, in Cent. Der Code des Gutscheins wird nie gesendet.",
+    fields: WEBHOOK_FIELDS.voucher,
+  },
+  {
     title: "data.card",
     note: "In allen Ereignissen, die mit loyalty. beginnen. Der QR-Code der Karte wird nie gesendet.",
     fields: WEBHOOK_FIELDS.card,

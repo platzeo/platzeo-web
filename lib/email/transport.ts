@@ -59,6 +59,7 @@ export interface MailMessage {
   unsubscribeUrl?: string;
   /** A calendar entry (lib/calendar-file), read by the mail program and attached as a file. */
   calendar?: { method: "REQUEST" | "CANCEL"; content: string };
+  attachments?: { filename: string; content: Buffer; contentType: string }[];
 }
 
 /** How handing one mail to the mail server went. */
@@ -125,6 +126,7 @@ export async function deliverMail({
   messageId,
   calendar,
   unsubscribeUrl,
+  attachments,
 }: MailMessage): Promise<Delivery> {
   // A guest without an e-mail address is stored with a placeholder
   // (lib/guest-placeholder.ts). Nothing is ever sent there.
@@ -158,6 +160,7 @@ export async function deliverMail({
         ? { headers: { "List-Unsubscribe": `<${unsubscribeUrl}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } }
         : {}),
       ...(calendar ? { icalEvent: { ...calendar, filename: "reservierung.ics" } } : {}),
+      ...(attachments ? { attachments } : {}),
     });
     console.log(`[email] Sent (${recipientCount(list)}) messageId:`, info.messageId);
     return { ok: true };

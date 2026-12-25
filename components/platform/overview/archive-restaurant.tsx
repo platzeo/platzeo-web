@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import type { ArchiveImpact } from "@/lib/organisation/archive";
 import type { CancelAheadReport, UnreachedBooking } from "@/lib/organisation/archive-cancel";
 import type { ArchivedLocation } from "@/lib/organisation/overview";
+import { formatCents } from "@/lib/payments/guarantee";
 
 /*
  * Archiving a restaurant and bringing it back, on the organisation's
@@ -55,6 +56,15 @@ function aheadSentence(impact: ArchiveImpact): string | null {
   const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} und ${parts[parts.length - 1]}`;
   const total = impact.upcomingReservations + impact.upcomingEventSignups + impact.upcomingActivityBookings;
   return `${list} ${total === 1 ? "liegt" : "liegen"} noch vor. Was soll damit geschehen?`;
+}
+
+/** What guests still have on vouchers of the restaurant, or null. */
+function vouchersSentence({ openVouchers, vouchersCountElsewhere }: ArchiveImpact): string | null {
+  if (openVouchers === 0) return null;
+  const left = `Auf verkauften Gutscheinen sind noch ${formatCents(openVouchers, "de")}.`;
+  return vouchersCountElsewhere
+    ? `${left} Sie gelten weiter in Ihren anderen Restaurants.`
+    : `${left} Einlösen kann sie dann niemand mehr, auszahlen und erstatten können Sie weiterhin.`;
 }
 
 type Cancelled = Pick<
@@ -328,6 +338,7 @@ export function ArchiveAction({
         {impact ? (
           <>
             <p>{teamSentence(impact)}</p>
+            {vouchersSentence(impact) && <p className="text-[var(--color-on-surface)]">{vouchersSentence(impact)}</p>}
             {aheadText && (
               <fieldset className="min-w-0 pt-1">
                 <legend className="text-[var(--color-on-surface)]">{aheadText}</legend>

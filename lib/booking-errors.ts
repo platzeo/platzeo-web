@@ -80,6 +80,8 @@ export const BOOKING_ERROR_CODES = [
   "EVENT_SIGNUP_CLOSED",
   "EVENT_SOLD_OUT",
   "TICKETS_UNAVAILABLE",
+  "VOUCHER_LETTERS",
+  "VOUCHER_WORDS_LONG",
   "EVENT_NOT_ENOUGH_SEATS",
 ] as const;
 
@@ -192,6 +194,8 @@ const DE: BookingErrorMessages = {
   EVENT_SIGNUP_CLOSED: "Der Anmeldeschluss ist bereits erreicht",
   EVENT_SOLD_OUT: "Diese Veranstaltung ist ausgebucht",
   TICKETS_UNAVAILABLE: "Hier kann zurzeit nicht bezahlt werden. Bitte versuchen Sie es später noch einmal oder rufen Sie das Restaurant an",
+  VOUCHER_LETTERS: (p) => `Diese Zeichen können wir nicht drucken: ${str(p.letters)}`,
+  VOUCHER_WORDS_LONG: "Ihre Worte haben zu viele Zeilen für den Gutschein. Bitte fassen Sie sie kürzer",
   EVENT_NOT_ENOUGH_SEATS: (p) =>
     num(p.seats) === 1 ? "Es ist nur noch 1 Platz frei" : `Es sind nur noch ${num(p.seats)} Plätze frei`,
 };
@@ -291,6 +295,8 @@ const EN: BookingErrorMessages = {
   EVENT_SIGNUP_CLOSED: "The sign-up deadline has passed",
   EVENT_SOLD_OUT: "This event is sold out",
   TICKETS_UNAVAILABLE: "Payment is not possible here right now. Please try again later or call the restaurant",
+  VOUCHER_LETTERS: (p) => `We can't print these characters: ${str(p.letters)}`,
+  VOUCHER_WORDS_LONG: "Your words have too many lines for the voucher. Please shorten them",
   EVENT_NOT_ENOUGH_SEATS: (p) =>
     num(p.seats) === 1 ? "Only 1 seat is left" : `Only ${num(p.seats)} seats are left`,
 };

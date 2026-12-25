@@ -20,6 +20,7 @@ export const SETTINGS_SECTIONS = [
   { id: "booking", label: "Buchungseinstellungen" },
   { id: "notifications", label: "Benachrichtigungen" },
   { id: "messages", label: "Nachrichten an Gäste" },
+  { id: "vouchers", label: "Gutscheine" },
   { id: "tables", label: "Tische & Raumplan", href: "/admin/settings/tables", leaves: true },
   { id: "team", label: "Team", href: "/admin/settings/team" },
   { id: "roles", label: "Rollen", href: "/admin/settings/roles" },

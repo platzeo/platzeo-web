@@ -184,6 +184,8 @@ export interface BookingPageShellProps {
   loyaltyHref?: string | null;
   /** Where a guest without the mail asks for the links again. */
   manageHref?: string;
+  /** Address of the page that sells vouchers, while the restaurant sells them online. */
+  voucherHref?: string | null;
   /** The restaurant's statistics services: the page asks the guest first. */
   tracking?: TrackingConfig | null;
   /** Rendered after the form — Aktivitäten, Veranstaltungen, bridges. */
@@ -204,6 +206,7 @@ export function BookingPageShell({
   className,
   loyaltyHref,
   manageHref,
+  voucherHref,
   tracking,
   children,
 }: BookingPageShellProps) {
@@ -384,16 +387,27 @@ export function BookingPageShell({
             </div>
           )}
 
-          {manageHref && (
-            // The links are 44 px high for a finger.
+          {(manageHref || (!inactive && (loyaltyHref || voucherHref))) && (
+            // A link is 44 px high for a finger.
             <p className="flex flex-wrap gap-x-6 text-sm text-[var(--color-on-surface-variant)] pt-3">
-              <a href={`${manageHref}?lang=${lang}`} target={mode === "embed" ? "_blank" : undefined} rel="noopener" className={LINK_BELOW}>
-                {t.manageLink}
-              </a>
-              {loyaltyHref && !inactive && (
-                <a href={loyaltyHref} className={LINK_BELOW}>
-                  {t.loyaltyLink}
-                </a>
+              {[
+                // A closed page still leads to the table a guest has.
+                { href: manageHref && `${manageHref}?lang=${lang}`, label: t.manageLink },
+                { href: !inactive && voucherHref, label: t.voucherLink },
+                { href: !inactive && loyaltyHref, label: t.loyaltyLink },
+              ].map(
+                ({ href, label }) =>
+                  href && (
+                    <a
+                      key={href}
+                      href={href}
+                      target={mode === "embed" ? "_blank" : undefined}
+                      rel="noopener"
+                      className="inline-flex min-h-11 items-center underline underline-offset-2 hover:text-[var(--color-on-surface)]"
+                    >
+                      {label}
+                    </a>
+                  ),
               )}
             </p>
           )}
@@ -418,8 +432,6 @@ export function BookingPageShell({
     </Root>
   );
 }
-
-const LINK_BELOW = "inline-flex min-h-11 items-center underline underline-offset-2 hover:text-[var(--color-on-surface)]";
 
 /* ── Legal footer ───────────────────────────────────────────────────────── */
 

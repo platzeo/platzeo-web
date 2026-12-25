@@ -38,6 +38,8 @@ const BOOKING_CARE: Permission[] = [
   "events.signups.manage",
   "resources.bookings.update",
   "payments.manage",
+  // Guests still have money on its vouchers.
+  "vouchers.manage",
 ];
 
 /**
