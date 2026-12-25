@@ -151,7 +151,7 @@ export function ProfileForm({
               onChange={(e) => set("description", e.target.value)}
               aria-invalid={errors.description ? true : undefined}
               aria-describedby={errors.description ? "beschreibung-error" : undefined}
-              className="input-underline w-full py-2 text-sm pointer-coarse:text-base text-[var(--color-on-surface)] bg-transparent resize-none [field-sizing:content] max-h-60"
+              className="input-underline w-full py-2 text-sm pointer-coarse:text-base text-[var(--color-on-surface)] bg-transparent resize-none [field-sizing:content] min-h-11 max-h-60"
             />
             {errors.description && (
               <p id="beschreibung-error" className="text-xs text-[var(--color-error)] mt-0.5">{errors.description}</p>

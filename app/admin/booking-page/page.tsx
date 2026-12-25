@@ -1103,7 +1103,7 @@ function BookingPageEditor() {
                     readOnly
                     value={embedCode}
                     rows={5}
-                    className="input-underline pointer-coarse:min-h-11 w-full py-2 text-sm text-[var(--color-on-surface)] bg-transparent resize-none [field-sizing:content] font-mono text-xs pointer-coarse:text-sm"
+                    className="input-underline pointer-coarse:min-h-11 w-full py-2 text-sm text-[var(--color-on-surface)] bg-transparent resize-none [field-sizing:content] font-mono text-xs pointer-coarse:text-base"
                   />
                   <p className="text-xs text-[var(--color-on-surface-variant)] leading-relaxed mt-2">
                     Optionen als URL-Parameter, z.&nbsp;B. <code>/embed?id=platzeo-1&amp;compact=1</code>:
@@ -1137,7 +1137,7 @@ function BookingPageEditor() {
                     readOnly
                     value={jsEmbedCode}
                     rows={3}
-                    className="input-underline pointer-coarse:min-h-11 w-full py-2 text-sm text-[var(--color-on-surface)] bg-transparent resize-none [field-sizing:content] font-mono text-xs pointer-coarse:text-sm"
+                    className="input-underline pointer-coarse:min-h-11 w-full py-2 text-sm text-[var(--color-on-surface)] bg-transparent resize-none [field-sizing:content] font-mono text-xs pointer-coarse:text-base"
                   />
                   <div className="mt-2">
                     <CopyButton copied={copied === "jsEmbed"} label="Code kopieren" onClick={() => copyToClipboard(jsEmbedCode, "jsEmbed")} />

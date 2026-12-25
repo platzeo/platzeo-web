@@ -31,7 +31,7 @@ test("a guest moves the reservation from the mail to a later time", { tag: ["@ph
 
   await expect(page.getByText("Ihre Reservierung ist geändert.")).toBeVisible();
   await expect(page.getByText("19:30 Uhr")).toBeVisible();
-  await expect(page.getByText("3 Personen")).toBeVisible();
+  await expect(page.locator("dl")).toContainText(/Personen\s*3/);
   await waitForMail({ to: email, subject: "Reservierung geändert" });
   expect(issues.all()).toEqual([]);
 });
