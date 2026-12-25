@@ -12,13 +12,13 @@ import { contactHref } from "@/lib/contact/rules";
 export const metadata = marketingMetadata({
   title: "Über uns: wer hinter platzeo.de steht",
   description:
-    "Warum es platzeo.de gibt, wer es entwickelt und wofür wir stehen: feste Preise ohne Provision und Hosting in Deutschland.",
+    "Warum es platzeo.de gibt, wer es entwickelt und wofür wir stehen: feste Preise, keine Provision auf Reservierungen und Hosting in Deutschland.",
   path: "/ueber-uns",
 });
 
 const values = [
   {
-    title: "Keine Provision",
+    title: "Keine Provision auf Reservierungen",
     description: "Sie zahlen einen festen Preis im Monat, egal wie viele Gäste kommen.",
   },
   {
@@ -28,7 +28,7 @@ const values = [
   },
   {
     title: "Hosting in Deutschland",
-    description: "Die Daten liegen in Deutschland, und auf unseren Seiten laufen keine Tracker von anderen.",
+    description: "Die Daten liegen in Deutschland, und auf platzeo.de laufen keine Tracker anderer Anbieter.",
   },
   {
     title: "Nur, was es gibt",
@@ -49,7 +49,7 @@ export default function UeberUnsPage() {
           <p>
             Reservierungssysteme für Restaurants sind oft teuer, oder sie
             verlangen eine Gebühr für jeden Gast. Wir wollten eines, das wenig
-            kostet und nichts am Gast verdient.
+            kostet und für eine Reservierung nichts je Gast verlangt.
           </p>
           <p>
             platzeo.de ist für Gastronomen, die ihre Gäste und ihre Daten nicht
