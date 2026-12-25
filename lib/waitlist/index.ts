@@ -303,7 +303,7 @@ export async function offerTable(
       },
       tx,
     );
-    await queueWaitlistMail(tx, "waitlist.offer", offered, { moment: reservation.id, now });
+    await queueWaitlistMail(tx, "waitlist.offer", offered, { moment: reservation.id, offerId: reservation.id, now });
     // Last: it holds the counter of the plan until the end.
     usage = await consumeReservationQuota(tx, { restaurantId: restaurant.id, reservationId: reservation.id, now });
     return { ok: true, entry: offered, reservation };
