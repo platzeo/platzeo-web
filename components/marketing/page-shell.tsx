@@ -25,7 +25,7 @@ export const pageTitleClass =
 
 /** Section headings (h2). The home page uses the same class. */
 export const headingClass =
-  "text-[clamp(1.875rem,3.3vw,2.875rem)] font-extrabold leading-[1.08] tracking-[-0.028em] text-[var(--color-on-surface)]";
+  "text-[clamp(1.875rem,3vw,2.5rem)] font-extrabold leading-[1.08] tracking-[-0.028em] text-[var(--color-on-surface)]";
 
 /** Item headings inside a section (h3). */
 export const itemHeadingClass =

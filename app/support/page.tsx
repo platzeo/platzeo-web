@@ -23,7 +23,7 @@ const priorityPlan = PLANS[PRIORITY_SUPPORT_PLAN].name;
 export const metadata = marketingMetadata({
   title: "Support: Hilfe und Kontakt | platzeo.de",
   description:
-    "So erreichen Sie den Support von platzeo.de: per E-Mail, per Telefon, über die Dokumentation und über die Statusseite.",
+    "So erreichen Sie den Support von platzeo.de: per E-Mail, per Telefon, mit dem Kontaktformular und über die Dokumentation.",
   path: "/support",
 });
 
@@ -51,12 +51,6 @@ const channels = [
     description: "Die häufigsten Fragen finden Sie in unserer Hilfe.",
     href: "/dokumentation",
     cta: "Zur Dokumentation",
-  },
-  {
-    title: "Status",
-    description: "Zeigt, ob Website, Buchungsseiten, API und Mailversand gerade laufen, mit Antwortzeiten und den Störungen der letzten Wochen.",
-    href: "https://status.platzeo.de/",
-    cta: "Zum Systemstatus",
   },
 ];
 
@@ -95,7 +89,7 @@ export default async function SupportPage({ searchParams }: { searchParams: Prom
         title="Support"
       />
 
-      <section className="marketing-gutter grid grid-cols-1 gap-x-8 gap-y-10 pb-[72px] sm:grid-cols-2 lg:grid-cols-3 lg:pb-32">
+      <section className="marketing-gutter grid grid-cols-1 gap-x-8 gap-y-10 pb-[72px] sm:grid-cols-3 lg:pb-32">
         {channels.map(({ title, description, href, cta }) => (
           <Item key={title} title={title} as="h2">
             <p>{description}</p>

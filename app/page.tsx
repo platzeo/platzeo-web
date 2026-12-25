@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { MarketingNav } from "@/components/marketing/nav";
 import { MarketingFooter } from "@/components/marketing/footer";
-import { SkipLink } from "@/components/marketing/page-shell";
+import { SkipLink, headingClass } from "@/components/marketing/page-shell";
 import { DEMO_SLUG, marketingMetadata } from "@/components/marketing/site";
 import { contactHref } from "@/lib/contact/rules";
 import { restaurantOrigin, rootOrigin } from "@/lib/restaurant-url";
@@ -14,6 +14,7 @@ import {
   SUPPORT_REPLY_PRIORITY,
   TRIAL_DAYS,
   VAT_INCLUDED,
+  VAT_INCLUDED_SHORT,
 } from "@/lib/billing/plans";
 import {
   FOUNDING_PARTNER_OFFER,
@@ -62,8 +63,7 @@ const terraceSrcSet =
 const screenClass =
   "w-full border border-[var(--color-surface-container-high)] object-cover object-left-top sm:object-top";
 
-const headingClass =
-  "text-[clamp(1.875rem,3.3vw,2.875rem)] font-extrabold leading-[1.08] tracking-[-0.028em] text-[var(--color-on-surface)]";
+
 
 function ArrowLink({
   href,
@@ -109,7 +109,7 @@ function Hero() {
         <div className="mt-5 grid grid-cols-1 gap-x-8 gap-y-7 lg:mt-9 lg:grid-cols-3 lg:items-end">
           <p className="max-w-[560px] text-lg font-medium leading-normal lg:col-span-2 lg:text-xl">
             Eigene Buchungsseite, Raumplan und Gästeliste. Ab {FROM_PRICE}&nbsp;€ im
-            Monat, keine Provision.
+            Monat {VAT_INCLUDED_SHORT}, keine Provision.
           </p>
           <div className="flex flex-col gap-1 lg:items-start">
             <Link
@@ -136,7 +136,7 @@ function Hero() {
 // decision W-020 / M-019). The wording lives in lib/billing/plan-texts.ts.
 function FoundingPartners() {
   return (
-    <section className="marketing-gutter grid grid-cols-1 items-start gap-x-8 gap-y-3.5 pb-[72px] pt-16 lg:grid-cols-3 lg:pb-[120px] lg:pt-[104px]">
+    <section className="marketing-gutter grid grid-cols-1 items-start gap-x-8 gap-y-3.5 py-16 lg:grid-cols-3 lg:py-28">
       <h2 className={headingClass}>Gründungspartner zahlen {FOUNDING_PARTNER_DISCOUNT} weniger</h2>
       <div className="flex flex-col items-start gap-3 lg:col-span-2 lg:gap-5">
         <p className="max-w-[640px] lg:text-xl lg:leading-[1.55]">
@@ -153,7 +153,7 @@ function FoundingPartners() {
 /* ─── Booking page ─────────────────────────────────────────────── */
 function BookingPage() {
   return (
-    <section className="marketing-gutter grid grid-cols-1 items-center gap-x-8 gap-y-8 pb-[72px] lg:grid-cols-3 lg:pb-32">
+    <section className="marketing-gutter grid grid-cols-1 items-center gap-x-8 gap-y-8 pb-[72px] pt-16 lg:grid-cols-3 lg:pb-32 lg:pt-28">
       <div className="flex flex-col gap-3.5 lg:gap-[18px]">
         <h2 className={headingClass}>
           Eine Buchungsseite, die nach Ihrem Restaurant aussieht
@@ -173,7 +173,7 @@ function BookingPage() {
           />
           <img
             src="/photos/booking-mobile.webp"
-            alt="Buchungsseite eines Restaurants mit Foto, Personenwahl und Kalender"
+            alt="Buchungsseite eines Cafés mit Personenwahl, Kalender und Uhrzeiten"
             loading="lazy"
             className={`${screenClass} rounded-l-[10px] border-r-0 max-sm:h-[560px] lg:h-[560px]`}
           />
@@ -463,13 +463,13 @@ export default function HomePage() {
       <MarketingNav overlay />
       <main id="inhalt" tabIndex={-1} className="outline-none">
         <Hero />
-        <FoundingPartners />
         <BookingPage />
         <Admin />
         <Features />
         <HowItWorks />
         <Integrations />
         <Pricing />
+        <FoundingPartners />
       </main>
       <MarketingFooter />
     </div>

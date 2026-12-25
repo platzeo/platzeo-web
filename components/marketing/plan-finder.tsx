@@ -186,9 +186,6 @@ function Question({
   return (
     <div className="flex max-w-[640px] flex-col gap-5 lg:gap-8">
       <div className="flex flex-col gap-2 lg:gap-2.5">
-        {index === 0 && (
-          <p className="font-bold text-[var(--color-primary)]">Welcher Tarif passt zu Ihnen?</p>
-        )}
         <h1
           ref={headingRef}
           tabIndex={-1}
