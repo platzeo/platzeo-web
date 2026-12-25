@@ -613,3 +613,52 @@ describe("GET /api/cron/events?job=prune", () => {
     expect(again.json()).toMatchObject({ guestRetention: { guests: 0 } });
   });
 });
+
+describe("a guest who gets the newsletter", () => {
+  it("keeps name, address and consent, and nothing else, until they unsubscribe", async () => {
+    const place = await createBookableRestaurant();
+    const since = monthsAgo(48);
+    const g = await guest(place.restaurant.id, 48, {
+      vip: true,
+      allergies: "Sellerie",
+      noShowCount: 1,
+      marketingConsent: true,
+      marketingConsentAt: since,
+      marketingConsentText: "Ja, gern den Newsletter.",
+    });
+    const visit = await reservation(g, 40);
+    const [connection] = await db
+      .insert(schema.connections)
+      .values({ restaurantId: place.restaurant.id, kind: "brevo", settings: { list: "7", template: "3" } })
+      .returning();
+    await db.insert(schema.newsletterContacts).values({ connectionId: connection.id, guestId: g.id, email: g.email, wanted: "on", status: "done" });
+    const contact = async () => (await db.select().from(schema.newsletterContacts).where(eq(schema.newsletterContacts.connectionId, connection.id)))[0];
+
+    expect(await retention.runGuestRetention(NOW)).toMatchObject({ subscribers: 1, failed: 0 });
+    expect(await guestRow(g.id)).toMatchObject({
+      firstName: g.firstName,
+      lastName: g.lastName,
+      email: g.email,
+      marketingConsent: true,
+      marketingConsentAt: since,
+      marketingConsentText: "Ja, gern den Newsletter.",
+      phone: "",
+      notes: null,
+      vip: false,
+      allergies: null,
+      noShowCount: 0,
+    });
+    const after = await reservationRow(visit.id);
+    expect(after).toMatchObject({ notes: null, occasion: null, customFields: null });
+    expect(after.guestId).not.toBe(g.id);
+    expect(await contact()).toMatchObject({ guestId: g.id, email: g.email, wanted: "on", status: "done" });
+
+    // Nothing left to do the next night, and everything goes once they unsubscribed.
+    expect(await retention.runGuestRetention(NOW)).toMatchObject({ subscribers: 0, guests: 0 });
+    await db.update(schema.guests).set({ marketingConsent: false }).where(eq(schema.guests.id, g.id));
+    await db.update(schema.newsletterContacts).set({ wanted: "off" }).where(eq(schema.newsletterContacts.id, (await contact()).id));
+    expect(await retention.runGuestRetention(NOW)).toMatchObject({ subscribers: 0, guests: 1 });
+    expect(await guestRow(g.id)).toBeUndefined();
+    expect(await contact()).toMatchObject({ wanted: "erased" });
+  });
+});

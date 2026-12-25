@@ -1549,7 +1549,7 @@ Am Gast sehen Sie, dass er den Newsletter gewünscht hat, und können ihn mit *A
 
 Meldet sich ein Gast über den Link im Newsletter ab, weiß das nur der Dienst. In platzeo bleibt seine Zustimmung stehen.
 
-Gäste mit Newsletter anonymisiert platzeo nicht nach ${GUEST_RETENTION_MONTHS} Monaten ohne Besuch. Sie bleiben, bis sie abbestellen.
+Nach ${GUEST_RETENTION_MONTHS} Monaten ohne Besuch bleiben von einem Gast mit Newsletter nur Name, E-Mail-Adresse und Einwilligung, bis er abbestellt. Telefonnummer, Notizen, Allergien und die früheren Besuche gehören dann nicht mehr zu ihm.
 
 Hat Ihr Restaurant eine eigene Datenschutzerklärung, finden Sie bei jedem verbundenen Newsletter- und Statistikdienst einen Text dafür zum Kopieren.
 
@@ -2223,7 +2223,7 @@ platzeo anonymisiert Gästedaten automatisch ${GUEST_RETENTION_MONTHS} Monate na
 
 Dabei werden Name, E-Mail, Telefon, Notizen, der Anlass und die Antworten auf Zusatzfelder entfernt. Die Reservierungen selbst (Datum, Uhrzeit, Personenzahl, Status) bleiben ohne Personenbezug für Ihre Statistik erhalten.
 
-Ausgenommen sind Gäste mit einem verknüpften Gästekonto: Ihre Daten bleiben, solange das Konto besteht. Auch Gäste, die Ihren Newsletter bekommen, bleiben, bis sie ihn abbestellen. Eine Treuekarte allein hält einen Gast nicht: Wurde sie ${GUEST_RETENTION_MONTHS} Monate lang weder gestempelt noch eingelöst, wird der Gast wie jeder andere anonymisiert. Die Prüfung läuft jede Nacht. platzeo hält dabei nur fest, wie viele Gäste anonymisiert wurden, nie wer.
+Ausgenommen sind Gäste mit einem verknüpften Gästekonto: Ihre Daten bleiben, solange das Konto besteht. Von Gästen, die Ihren Newsletter bekommen, bleiben nur Name, E-Mail-Adresse und Einwilligung, bis sie ihn abbestellen. Eine Treuekarte allein hält einen Gast nicht: Wurde sie ${GUEST_RETENTION_MONTHS} Monate lang weder gestempelt noch eingelöst, wird der Gast wie jeder andere anonymisiert. Die Prüfung läuft jede Nacht. platzeo hält dabei nur fest, wie viele Gäste anonymisiert wurden, nie wer.
 
 ## Aktivitätsprotokoll
 

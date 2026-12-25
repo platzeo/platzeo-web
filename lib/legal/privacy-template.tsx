@@ -305,7 +305,7 @@ function sectionsDe(c: PrivacyTemplateContext): PrivacySection[] {
             Stempel oder Punkte gesammelt oder eingelöst haben; eine Treuekarte, die {GUEST_RETENTION_MONTHS}{" "}
             Monate lang nicht genutzt wurde, verhindert die Anonymisierung nicht. Ausgenommen sind Gäste, deren
             Profil mit einem Gäste-Konto bei Platzeo verbunden ist, solange die Verbindung besteht.{" "}
-            {c.offers.newsletter && <>Haben Sie den Newsletter bestellt, bleiben Ihre Angaben gespeichert, bis Sie ihn abbestellen. </>}
+            {c.offers.newsletter && <>Haben Sie den Newsletter bestellt, bleiben danach nur Ihr Name, Ihre E-Mail-Adresse und Ihre Einwilligung gespeichert, bis Sie ihn abbestellen. </>}
             Anmeldungen zu
             Veranstaltungen ohne Gästeprofil werden {GUEST_RETENTION_MONTHS} Monate nach der Veranstaltung
             geleert.
@@ -567,7 +567,7 @@ function sectionsEn(c: PrivacyTemplateContext): PrivacySection[] {
             collecting or redeeming stamps or points on it count as a visit; a loyalty card not used for{" "}
             {GUEST_RETENTION_MONTHS} months does not prevent the anonymisation. Excepted are guests whose profile is
             linked to a Platzeo guest account, as long as the link exists.{" "}
-            {c.offers.newsletter && <>If you ordered the newsletter, your details are kept until you unsubscribe. </>}
+            {c.offers.newsletter && <>If you ordered the newsletter, only your name, your email address and your consent are kept after that, until you unsubscribe. </>}
             Event sign-ups without a guest profile are emptied {GUEST_RETENTION_MONTHS} months
             after the event.
           </p>

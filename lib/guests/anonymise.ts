@@ -38,6 +38,7 @@ import {
   eventSignups,
   events,
   guestMailOutbox,
+  guestPayments,
   guests,
   loyaltyCards,
   loyaltyPrograms,
@@ -101,11 +102,16 @@ const mentionsAny = (body: AnyColumn, ids: string[]) =>
  * Anonymise one guest inside the caller's transaction. The caller has locked
  * the guest row (`FOR UPDATE`) and decided that the guest may go. The shared
  * rows (walk-ins, "Gelöschter Gast") must never be passed in.
+ *
+ * `keepSubscription`: the guest gets the newsletter. Everything goes as for
+ * anybody else, the visits too, but the row stays with name, address and
+ * consent, and the newsletter service hears nothing.
  */
 export async function anonymiseGuest(
   tx: Tx,
   guest: GuestToAnonymise,
   now: Date = new Date(),
+  keepSubscription = false,
 ): Promise<AnonymisedCounts> {
   const restaurantId = guest.restaurantId;
   // Records that were merged into this one are the same person.
@@ -218,8 +224,10 @@ export async function anonymiseGuest(
 
   // ── The newsletter service ─────────────────────────────────────
   // Before the log below, which can be all that knows of the sign-up.
-  const consented = guest.marketingConsent || (await askedInLog(tx, restaurantId, guestIds));
-  await leaveNewsletter(tx, { ...guest, consented }, true);
+  if (!keepSubscription) {
+    const consented = guest.marketingConsent || (await askedInLog(tx, restaurantId, guestIds));
+    await leaveNewsletter(tx, { ...guest, consented }, true);
+  }
 
   // ── Audit log ──────────────────────────────────────────────────
   // Entries about this guest name them ("A. Müller, 12.10. 19:00 Uhr").
@@ -289,7 +297,18 @@ export async function anonymiseGuest(
     );
 
   // ── The guest ──────────────────────────────────────────────────
-  await tx.delete(guests).where(and(eq(guests.id, guest.id), eq(guests.restaurantId, restaurantId)));
+  const row = and(eq(guests.id, guest.id), eq(guests.restaurantId, restaurantId));
+  if (keepSubscription) {
+    // A payment stays with its visit. Deleting the row takes the link away by itself.
+    await tx.update(guestPayments).set({ guestId: null }).where(eq(guestPayments.guestId, guest.id));
+    // Not review_ended_at: that the guest wants no review mails still counts.
+    await tx
+      .update(guests)
+      .set({ phone: "", notes: null, vip: false, allergies: null, noShowCount: 0, reviewAskedAt: null, updatedAt: now })
+      .where(row);
+  } else {
+    await tx.delete(guests).where(row);
+  }
 
   return {
     reservations: reservationIds.length,
