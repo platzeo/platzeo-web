@@ -2,7 +2,7 @@ import { pruneAccountTokens } from "@/lib/account-retention";
 import { pruneBookingEvents } from "@/lib/analytics/booking-events-retention";
 import { pruneRateLimits } from "@/lib/api-rate-limit";
 import { pruneApiIdempotencyKeys } from "@/lib/api-v1-idempotency";
-import { allDone, attempt, cronRefusal, runCronJob } from "@/lib/cron";
+import { answerJob, attempt, cronRefusal } from "@/lib/cron";
 import { checkDueDomains } from "@/lib/custom-domain";
 import { drainRestaurantMail } from "@/lib/events/mail/drain";
 import { drainGuestMail } from "@/lib/events/mail/guest-drain";
@@ -50,7 +50,7 @@ import { drainWebhookOutbox, pruneWebhooks } from "@/lib/webhooks";
  *  - `noShows`: reservations nobody came for (lib/no-shows.ts).
  * All run next to each other: many waitlists, a webhook receiver that is slow
  * or a long import hold up nothing else. A part that fails counts as null or
- * `broken` in the answer, and the run as failed.
+ * `broken` in the answer, and the run as failed (500).
  *
  * prune (nightly): makes the next dates of reservations that repeat
  * (lib/series), anonymises guests 36 months after their last visit or
@@ -72,8 +72,8 @@ export async function GET(request: Request) {
   if (refusal) return refusal;
 
   const job = new URL(request.url).searchParams.get("job") ?? "push";
-  if (job === "push") return Response.json(await runCronJob("push", push, allDone));
-  if (job === "prune") return Response.json(await runCronJob("prune", prune, allDone));
+  if (job === "push") return answerJob("push", push);
+  if (job === "prune") return answerJob("prune", prune);
   return Response.json({ error: "Unknown job" }, { status: 400 });
 }
 
@@ -83,16 +83,16 @@ async function push() {
     // The drains and the waitlists catch their own errors.
     drainPushOutbox(),
     checkWaitlists(),
-    attempt("change requests", () => outdateChangeRequests()),
+    attempt("push", "change requests", () => outdateChangeRequests()),
     drainGuestMail(),
     drainGuestTexts(),
     drainWebhookOutbox(),
     drainRestaurantMail({ summaries: true }),
     checkDueDomains(),
     drainNewsletter(),
-    attempt("payments", () => workOnPayments()),
-    attempt("no-shows", () => markNoShows()),
-    attempt("imports", () => resumeImports()),
+    attempt("push", "payments", () => workOnPayments()),
+    attempt("push", "no-shows", () => markNoShows()),
+    attempt("push", "imports", () => resumeImports()),
   ]);
   const { broken, ...push } = sent;
   return {
@@ -105,25 +105,31 @@ async function push() {
 
 async function prune() {
   // Guests first: the entry this writes is younger than anything pruned.
-  const guestRetention = await runGuestRetention();
+  const guestRetention = await attempt("prune", "guest retention", () => guestsPastRetention());
   const events = await pruneEvents();
-  const webhooks = await attempt("webhooks", () => pruneWebhooks());
+  const webhooks = await attempt("prune", "webhooks", () => pruneWebhooks());
   return {
     job: "prune",
     ...events,
     guestRetention,
     webhookOutbox: webhooks?.webhookOutbox ?? null,
     webhookDeliveries: webhooks?.webhookDeliveries ?? null,
-    rateLimits: await attempt("rate limits", () => pruneRateLimits()),
-    idempotencyKeys: await attempt("idempotency keys", () => pruneIdempotencyKeys()),
-    apiIdempotencyKeys: await attempt("API idempotency keys", () => pruneApiIdempotencyKeys()),
-    accountTokens: await attempt("account tokens", () => pruneAccountTokens()),
-    bookingEvents: await attempt("booking events", () => pruneBookingEvents()),
-    imports: await attempt("imports", () => pruneImports()),
-    waitlist: await attempt("waitlist", () => pruneWaitlist()),
-    series: await attempt("series", () => nextOfSeries()),
-    unansweredTexts: await attempt("unanswered texts", () => settleUnansweredTexts()),
+    rateLimits: await attempt("prune", "rate limits", () => pruneRateLimits()),
+    idempotencyKeys: await attempt("prune", "idempotency keys", () => pruneIdempotencyKeys()),
+    apiIdempotencyKeys: await attempt("prune", "API idempotency keys", () => pruneApiIdempotencyKeys()),
+    accountTokens: await attempt("prune", "account tokens", () => pruneAccountTokens()),
+    bookingEvents: await attempt("prune", "booking events", () => pruneBookingEvents()),
+    imports: await attempt("prune", "imports", () => pruneImports()),
+    waitlist: await attempt("prune", "waitlist", () => pruneWaitlist()),
+    series: await attempt("prune", "series", () => nextOfSeries()),
+    unansweredTexts: await attempt("prune", "unanswered texts", () => settleUnansweredTexts()),
   };
+}
+
+/** A guest that could not be anonymised is tried again tomorrow, and the run counts as failed. */
+async function guestsPastRetention() {
+  const report = await runGuestRetention();
+  return report.failed > 0 ? { ...report, broken: true as const } : report;
 }
 
 async function nextOfSeries() {
