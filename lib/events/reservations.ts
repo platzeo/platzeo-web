@@ -116,13 +116,15 @@ export async function recordReservationCreated(
     awaitingVerification?: boolean;
     /** Booked like a guest books, also when a program did it through the API. */
     online?: boolean;
+    /** One of many entered at once: only the first tells the devices and the open screens. */
+    silent?: boolean;
   },
   tx?: Tx,
 ): Promise<void> {
   try {
     const r = input.reservation;
     const guest = await guestOf(r, input.guest, tx ?? db);
-    const common = base(r, guest);
+    const common = { ...base(r, guest), ...(input.silent ? { realtime: false as const } : {}) };
     const label = common.entity!.label!;
     await recordEvent(
       by,
@@ -133,7 +135,7 @@ export async function recordReservationCreated(
           ? `Reservierung angelegt, E-Mail-Bestätigung steht aus: ${label}`
           : `Reservierung angelegt: ${label}`,
         changes: [...change("status", null, r.status), ...(await tableChange(null, r, tx ?? db))],
-        push: input.awaitingVerification
+        push: input.awaitingVerification || input.silent
           ? null
           : pushFor(r.status === "seated" ? "reservation.arrived" : "reservation.created", r, guest),
         mail: input.awaitingVerification ? null : bookingMail(input.online ?? "guest" in by, r),
@@ -157,6 +159,8 @@ export async function recordReservationChanged(
     guest?: GuestName | null;
     /** The unconfirmed booking ran out of time; nobody acted. */
     expired?: boolean;
+    /** One of many changed at once: only the first tells the devices and the open screens. */
+    silent?: boolean;
   },
   tx?: Tx,
 ): Promise<void> {
@@ -176,7 +180,7 @@ export async function recordReservationChanged(
     const guest = await guestOf(after, input.guest, conn);
     // A guest acting through the manage link is named after the reservation's guest.
     if ("guest" in by && !by.guest) by = { guest };
-    const common = base(after, guest);
+    const common = { ...base(after, guest), ...(input.silent ? { realtime: false as const } : {}) };
     const label = common.entity!.label!;
     const statusChanged = before.status !== after.status;
     const byGuest = "guest" in by;
@@ -195,7 +199,7 @@ export async function recordReservationChanged(
             action: "reservation.cancelled",
             summary: `Reservierung storniert: ${label}`,
             changes,
-            push: pushFor("reservation.cancelled", after, guest),
+            push: input.silent ? null : pushFor("reservation.cancelled", after, guest),
             mail: byGuest ? { kind: "reservation.cancelled", entityId: after.id } : null,
           };
     } else if (statusChanged) {

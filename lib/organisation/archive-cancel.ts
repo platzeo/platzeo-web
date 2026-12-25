@@ -37,6 +37,7 @@ import { isPlaceholderEmail } from "@/lib/guest-placeholder";
 import { changeReservationIn } from "@/lib/reservation-change";
 import { statusMoments } from "@/lib/reservation-moments";
 import { bookingAuditLabel } from "@/lib/resource-admin";
+import { endAllSeries } from "@/lib/series";
 import { dispatchActivityBooking, dispatchSignup, dispatchWebhook } from "@/lib/webhooks";
 
 type Restaurant = typeof restaurants.$inferSelect;
@@ -101,6 +102,9 @@ export async function cancelBookingsAhead(
   const restaurantId = restaurant.id;
 
   // ── Table reservations ──
+  // First: this waits for a job that is making dates right now, and what it
+  // made is then among the reservations read below.
+  await endAllSeries(tx, restaurantId);
   const candidates = await tx
     .select({ reservation: reservations, guest: guests })
     .from(reservations)

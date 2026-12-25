@@ -164,6 +164,7 @@ export function WalkInModal() {
         source: "walkin",
         status: "seated",
       });
+      closeModal();
       const names = (combined.length > 1 ? combined : [tableId])
         .map((id) => tables.find((t) => t.id === id)?.name)
         .filter(Boolean)

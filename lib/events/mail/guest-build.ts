@@ -81,6 +81,7 @@ import {
   signupSnapshot,
   visitKey,
   type ActivitySnapshot,
+  type SeriesNote,
   type SignupSnapshot,
   type WaitlistSnapshot,
 } from "./guest-queue";
@@ -119,6 +120,7 @@ type Payload = {
   declined?: boolean;
   selfSignup?: boolean;
   snapshot?: Record<string, unknown>;
+  series?: SeriesNote;
 };
 
 // ── Links ─────────────────────────────────────────────────────────
@@ -282,6 +284,7 @@ async function buildReservation(row: GuestMailRow, now: Date): Promise<BuiltGues
     notes: reservation.notes,
     customFields: reservation.customFields,
     today: reservation.date === dateStrInTz(now),
+    series: payload.series,
   };
   const withLink = async () => ({
     ...params,

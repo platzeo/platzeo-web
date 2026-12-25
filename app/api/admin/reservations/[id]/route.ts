@@ -66,7 +66,7 @@ async function loadForAnswer(ctx: RestaurantContext, id: string) {
   const requestKind =
     row.reservation.status === "cancelled" ? await cancelledRequestKind(restaurantId, row.reservation.id) : null;
   return {
-    ...reservationAnswer(ctx, row.reservation, row.guest),
+    ...(await reservationAnswer(ctx, row.reservation, row.guest)),
     declined: requestKind === "declined",
     withdrawn: requestKind === "withdrawn",
     changeRequest: (await openChangeRequests([row.reservation.id])).get(row.reservation.id) ?? null,

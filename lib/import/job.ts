@@ -465,6 +465,8 @@ async function importBatch(
       // What the row says, not what the guest had or gets from another row.
       phone: row.guest.phone || null,
       reminderSentAt: zonedDateTime(addDaysStr(r.date, -1), r.time),
+      // Whether these guests came is kept in the other system, at least for now.
+      autoNoShowOff: true,
       createdAt: now,
       updatedAt: now,
     };

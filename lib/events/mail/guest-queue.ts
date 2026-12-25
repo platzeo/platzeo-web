@@ -112,7 +112,14 @@ export async function queueGuestMail(conn: DbOrTx, request: GuestMailRequest, ab
 
 // ── Reservations ──────────────────────────────────────────────────
 
+/** What a mail about one date says about the series it belongs to. */
+export type SeriesNote =
+  | { kind: "created"; intervalWeeks: number; until: string | null; closed: string[] }
+  /** The same happened to every later date, but for those cancelled because the house is closed and those agreed on their own. */
+  | { kind: "changed" | "cancelled"; closed: string[]; kept: string[] };
+
 export type ReservationMailOptions = {
+  series?: SeriesNote;
   moment?: Date | string | null;
   /** The visit before a change. */
   previous?: Pick<Reservation, "date" | "time" | "partySize">;
@@ -136,7 +143,7 @@ export async function queueReservationMail(
   reservation: Pick<Reservation, "id" | "restaurantId" | "phone" | "date" | "time">,
   options: ReservationMailOptions = {},
 ): Promise<number | null> {
-  const { previous, byGuest, ending, lang, again } = options;
+  const { previous, byGuest, ending, lang, again, series } = options;
   const id = await queueGuestMail(
     conn,
     {
@@ -151,6 +158,7 @@ export async function queueReservationMail(
         ...(ending ? { ending } : {}),
         ...(lang ? { lang } : {}),
         ...(again ? { again: true } : {}),
+        ...(series ? { series } : {}),
       },
       now: options.now,
     },
@@ -249,7 +257,7 @@ export function guestMailForChange(
  */
 export async function queueMailForChange(
   tx: DbOrTx,
-  change: { before: Reservation; after: Reservation; ending?: ReservationMailOptions["ending"] | null },
+  change: { before: Reservation; after: Reservation; ending?: ReservationMailOptions["ending"] | null; series?: SeriesNote },
 ): Promise<GuestNotified | null> {
   const { before, after } = change;
   // A table offered to somebody on the waitlist was never requested or
@@ -265,6 +273,7 @@ export async function queueMailForChange(
   }
   await queueReservationMail(tx, `reservation.${kind}`, after, {
     moment: after.updatedAt,
+    series: change.series,
     ...(kind === "changed" ? { previous: before } : {}),
     ...(kind === "reopened" ? { ending: change.ending ?? "declined" } : {}),
   });

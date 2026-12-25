@@ -136,8 +136,10 @@ describe("whose number", () => {
       json: { date: TOMORROW, time: "12:00", partySize: 2, guestFirstName: "Anna", guestLastName: "Becker", guestEmail: email, source: "phone" },
     });
     expect(made.status, made.body).toBe(201);
-    const { id, phone: kept } = made.json<Json>();
+    const { id, guestId, phone: kept } = made.json<Json>();
     expect(kept).toBeNull();
+    const picked = await request("/api/admin/reservations", { jar: h.jar, json: { date: TOMORROW, time: "20:00", partySize: 2, guestId, source: "phone" } });
+    expect(picked.json<Json>()).toMatchObject({ guestId, phone: null });
     await cancel(h, id);
     await waitForMail({ to: email, subject: "storniert" });
     expect(await rowOf(id)).toBeUndefined();
@@ -194,6 +196,13 @@ describe("whose number", () => {
       expect(made.body).not.toContain(entered.guestPhone);
     }
     expect(ids).toEqual([expect.any(String), ids[0]]);
+
+    const repeated = { ...entered, time: "14:00", intervalWeeks: 1, until: addDaysStr(TOMORROW, 14), guestFirstName: "Stamm", guestPhone: number().typed };
+    const series = await request("/api/admin/reservation-series", { jar: theirs, json: repeated });
+    expect(series.status, series.body).toBe(201);
+    expect(series.body).not.toContain(repeated.guestPhone);
+    const dates = await db.select().from(schema.reservations).where(eq(schema.reservations.seriesId, series.json<Json>().seriesId));
+    expect(dates.map((r) => r.phone)).toEqual([repeated.guestPhone, repeated.guestPhone, repeated.guestPhone]);
   });
 
   it("a guest without an e-mail address gets the text alone", async () => {

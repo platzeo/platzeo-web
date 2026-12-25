@@ -226,7 +226,7 @@ test("the table form refuses a name that another table has", async ({ page, cont
   await page.goto("/admin/settings/tables");
   await expect(page.locator("[data-table-id]").first()).toBeVisible();
 
-  await page.locator("header").getByRole("button", { name: /Tisch/ }).click();
+  await page.locator("header").getByRole("button", { name: "Tisch", exact: true }).click();
   const form = page.getByRole("dialog").filter({ hasText: "Neuer Tisch" });
   await form.getByLabel("Name").fill("t1");
   await form.getByRole("button", { name: "Erstellen" }).click();

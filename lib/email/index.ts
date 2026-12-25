@@ -1,7 +1,9 @@
 import { sendMail, type MailMessage } from "./transport";
 import { withRestaurantBrand } from "./brand";
 import { dateStrInTz, timeStrInTz } from "@/lib/dates";
+import type { SeriesNote } from "@/lib/events/mail/guest-queue";
 import { eventTimeRange } from "./event-time";
+import { seriesLine } from "./series-line";
 import { getLoyaltyStrings } from "@/lib/loyalty/guest-i18n";
 import {
   bookingConfirmedHtml,
@@ -78,6 +80,8 @@ export interface SendReservationEmailParams {
   today?: boolean;
   /** The restaurant's own words (lib/events/mail/guest-texts). */
   own?: ReservationEmailData["own"];
+  /** The visit is one of a series, and the mail is about more than this date. */
+  series?: SeriesNote;
 }
 
 const SUBJECTS = {
@@ -159,6 +163,7 @@ function buildData(params: SendReservationEmailParams): ReservationEmailData {
     comingUrl: params.comingUrl,
     byGuest: params.byGuest,
     own: params.own,
+    series: params.series ? seriesLine(params.series, lang) : null,
   };
 }
 

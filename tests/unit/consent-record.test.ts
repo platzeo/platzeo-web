@@ -22,6 +22,8 @@ function sample(): GuestExport {
       email: "greta@example.com",
       phone: null,
       notes: null,
+    vip: false,
+    allergies: null,
       marketingConsent: true,
       marketingConsentAt: at("2026-10-11T17:45:00Z"),
       marketingConsentText: NEWSLETTER,

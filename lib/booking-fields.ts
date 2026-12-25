@@ -48,6 +48,8 @@ export const BOOKING_RULE_BOUNDS = {
   tableWarningMinutes: { min: 0, max: 240 },
   guestChangeHours: { min: 0, max: 336 },
   waitlistOfferMinutes: { min: 15, max: 1440 },
+  noShowWarnAfter: { min: 1, max: 20 },
+  autoNoShowMinutes: { min: 5, max: 240 },
 } as const;
 
 /** The longest visit staff can enter: a day. */

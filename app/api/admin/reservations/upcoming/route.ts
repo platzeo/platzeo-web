@@ -8,7 +8,7 @@ import {
 import { eq, and, count, gte, lte, sql } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import { reservationWindow } from "@/lib/permissions/day-plan";
-import { reservationAnswer } from "@/lib/reservation-answer";
+import { reservationAnswers } from "@/lib/reservation-answer";
 import { todayStr } from "@/lib/dates";
 import { countOpenRequests } from "@/lib/open-requests";
 
@@ -76,8 +76,9 @@ export async function GET(request: NextRequest) {
     .limit(limit)
     .offset(offset);
 
+  const answer = await reservationAnswers(ctx, rows.map((r) => r.guest));
   const result = rows.map((r) => ({
-    ...reservationAnswer(ctx, r.reservation, r.guest),
+    ...answer(r.reservation, r.guest),
     table: r.table,
   }));
 

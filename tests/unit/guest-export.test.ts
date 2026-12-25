@@ -31,6 +31,8 @@ function sample(overrides: Partial<GuestExport> = {}): GuestExport {
       email: "j.weissmueller@example.com",
       phone: "+49 176 20000013",
       notes: "Allergie: Nüsse; sitzt gern am Fenster",
+      vip: true,
+      allergies: "Nüsse",
       marketingConsent: true,
       marketingConsentAt: at("2026-05-01T10:00:00Z"),
       marketingConsentText: "Ich möchte den Newsletter erhalten",

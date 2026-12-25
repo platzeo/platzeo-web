@@ -118,6 +118,7 @@ export const ACTIONS = {
   "reservation.guest_coming": a("reservations", "Gast hat zugesagt", "reservation"),
   "reservation.change_requested": a("reservations", "Gast möchte die Reservierung ändern", "reservation"),
   "reservation.change_declined": a("reservations", "Gewünschte Änderung abgelehnt", "reservation"),
+  "reservation.series_gaps": a("reservations", "Termine einer Serie ohne Tisch oder ausgelassen", "reservation"),
   "waitlist.joined": a("reservations", "Auf die Warteliste gesetzt", "reservation"),
   "waitlist.fits": a("reservations", "Tisch frei für die Warteliste", "reservation"),
   "waitlist.offered": a("reservations", "Tisch von der Warteliste angeboten", "reservation"),

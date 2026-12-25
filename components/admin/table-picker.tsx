@@ -58,6 +58,59 @@ interface TablePickerProps {
   onStartLimit?: (limit: OnlineLimits["startLimit"]) => void;
 }
 
+const NOTHING = {
+  tables: [] as TableAvailability[],
+  combinations: [] as CombinationGroup[],
+  warningMinutes: 30,
+  /** The next time at which a table for the party is free, when none is now. */
+  nextAvailableTime: null as string | null,
+  startLimit: null as OnlineLimits["startLimit"],
+};
+
+/** Which tables are free for this day, time and party. What is known stays on screen while the next answer is on its way. */
+export function useTableAvailability({
+  active,
+  date,
+  time,
+  partySize,
+  excludeReservationId,
+}: {
+  active: boolean;
+  date: string;
+  time: string;
+  partySize: number;
+  excludeReservationId?: string;
+}) {
+  const [answer, setAnswer] = useState({ ...NOTHING, for: "" });
+  const query =
+    active && date && time
+      ? `date=${date}&time=${time}&partySize=${partySize}${excludeReservationId ? `&exclude=${excludeReservationId}` : ""}`
+      : "";
+
+  useEffect(() => {
+    if (!query) return;
+    let cancelled = false;
+    fetch(`/api/admin/tables/availability?${query}`, { credentials: "include" })
+      .then((r) => (r.ok ? r.json() : {}))
+      .catch(() => ({}))
+      .then((data: Partial<typeof NOTHING>) => {
+        if (cancelled) return;
+        setAnswer({
+          tables: data.tables ?? [],
+          combinations: data.combinations ?? [],
+          warningMinutes: data.warningMinutes ?? 30,
+          nextAvailableTime: data.nextAvailableTime || null,
+          startLimit: data.startLimit ?? null,
+          for: query,
+        });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [query]);
+
+  return { ...answer, loading: answer.for !== query };
+}
 
 export function TablePicker({
   value,
@@ -73,51 +126,18 @@ export function TablePicker({
 }: TablePickerProps) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
-  const [tables, setTables] = useState<TableAvailability[]>([]);
-  const [combinations, setCombinations] = useState<CombinationGroup[]>([]);
-  const [warningMinutes, setWarningMinutes] = useState(30);
-  const [loading, setLoading] = useState(false);
+  const { tables, combinations, warningMinutes, startLimit, loading } = useTableAvailability({
+    active: true,
+    date,
+    time,
+    partySize,
+    excludeReservationId,
+  });
+  useEffect(() => {
+    onStartLimit?.(startLimit);
+  }, [onStartLimit, startLimit]);
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-
-  // Fetch availability when date/time/partySize change
-  useEffect(() => {
-    if (!date || !time) return;
-
-    let cancelled = false;
-    // The loading state of the request this effect starts.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setLoading(true);
-
-    fetch(
-      `/api/admin/tables/availability?date=${date}&time=${time}&partySize=${partySize}${
-        excludeReservationId ? `&exclude=${excludeReservationId}` : ""
-      }`,
-      { credentials: "include" },
-    )
-      .then((r) => r.json())
-      .then((data) => {
-        if (cancelled) return;
-        setTables(data.tables || []);
-        setCombinations(data.combinations || []);
-        setWarningMinutes(data.warningMinutes ?? 30);
-        onStartLimit?.(data.startLimit ?? null);
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setTables([]);
-          setCombinations([]);
-          onStartLimit?.(null);
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [date, time, partySize, excludeReservationId, onStartLimit]);
 
   // Close on outside click
   useEffect(() => {

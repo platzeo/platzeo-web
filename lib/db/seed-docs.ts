@@ -221,6 +221,8 @@ Jeder Tisch hat:
 - *Online buchbar*: ob Gäste den Tisch über die Buchungsseite bekommen können
 - Tags wie *Fensterplatz*, nach denen Ihr Team beim Eintragen einer Reservierung filtern kann
 
+Mit *Mehrere* legen Sie gleiche Tische auf einmal an, zum Beispiel acht Tische mit vier Plätzen ab Nummer 12 im Garten.
+
 Die Aufenthaltsdauer gilt für das ganze Restaurant (**Einstellungen → Buchungseinstellungen**), nicht je Tisch.
 
 ## Kombinierbare Tische
@@ -439,12 +441,19 @@ Nicht jede Reservierung kommt online. Für Telefon- und Spontangäste stehen zwe
 
 Die Schaltfläche *Reservierung* (in der Reservierungsliste heißt sie *Neue Reservierung*) öffnet das Formular *Neue Reservierung anlegen*:
 
-1. Datum, Uhrzeit, Personenzahl
-2. Name des Gastes, dazu E-Mail oder Telefon (eines von beiden genügt). Ist die E-Mail-Adresse schon bekannt, wird die Reservierung diesem Gast zugeordnet.
-3. Kanal (Telefon, Walk-in oder Online), optional Anlass und Notizen
-4. Tisch auswählen oder bei *Automatisch* bleiben: dann nimmt platzeo den besten freien Tisch.
+1. Personen, Datum und Uhrzeit
+2. *Gast*: Tippen Sie den Namen oder die Telefonnummer. Bekannte Gäste erscheinen darunter, mit Enter übernehmen Sie den markierten. Ein neuer Gast braucht einen Namen und eine Telefonnummer oder E-Mail-Adresse.
+3. Enter speichert, und das Formular ist leer für den nächsten Anruf.
 
-Die Reservierung wird als *Bestätigt* angelegt. Im Feld *Status* können Sie stattdessen *Anfrage (unbestätigt)* oder *Sofort platziert* wählen. Ist eine E-Mail-Adresse eingetragen, erhält der Gast eine Bestätigung mit dem Link zu seiner Reservierung, beim Status *Anfrage* stattdessen die Nachricht, dass seine Anfrage eingegangen ist. Den Versand können Sie im Formular abwählen. Mit dem Kanal *Walk-in* oder dem Status *Sofort platziert* wird keine E-Mail verschickt.
+Den Tisch wählt platzeo selbst: den kleinsten freien, der passt. Unter *Mehr* finden Sie E-Mail, Tisch, Bereich, Tags, Anlass, Status, Notiz und *Wiederholen*. Im Kalender öffnet ein Klick auf eine freie Zeit dasselbe Formular mit Tag und Uhrzeit.
+
+Die Reservierung wird als *Bestätigt* angelegt, im Feld *Status* können Sie stattdessen *Anfrage (unbestätigt)* wählen. Ist eine E-Mail-Adresse bekannt, erhält der Gast eine Bestätigung mit dem Link zu seiner Reservierung, beim Status *Anfrage* stattdessen die Nachricht, dass seine Anfrage eingegangen ist. Den Versand können Sie unter *Mehr* abwählen.
+
+## Stammtisch
+
+Mit *Wiederholen* unter *Mehr* legen Sie eine Reservierung jede Woche, alle 2 oder alle 4 Wochen an, bis zu einem Datum oder ohne Ende. Ohne Ende legt platzeo die Termine ein halbes Jahr voraus an und ergänzt sie jede Nacht. Tage, an denen Sie zu dieser Uhrzeit nicht geöffnet haben, lässt platzeo aus. Ist an einem Termin kein Tisch frei, wird er ohne Tisch angelegt. Beides steht nach dem Speichern im Formular, bei später ergänzten Terminen sagt es Ihnen eine E-Mail.
+
+Der Gast erhält eine Bestätigung für alle Termine und vor jedem Termin die übliche Erinnerung. Beim Bearbeiten und Stornieren wählen Sie, ob nur dieser Termin gemeint ist oder dieser und alle folgenden. Termine, die Sie oder der Gast einzeln geändert haben, bleiben dabei, wie sie sind.
 
 ## Walk-in
 
@@ -473,6 +482,7 @@ platzeo.de legt zu jeder Reservierung mit einem Namen ein Gästeprofil an. Ist d
 
 - Name, E-Mail, Telefon
 - Notizen (intern)
+- Allergien und ob der Gast VIP ist
 - ob der Gast den Newsletter abonniert hat
 - alle Reservierungen des Gastes
 - Statistik: Reservierungen, Besuche, Personen gesamt und im Schnitt, No-Shows und stornierte Reservierungen
@@ -480,7 +490,9 @@ platzeo.de legt zu jeder Reservierung mit einem Namen ein Gästeprofil an. Ist d
 
 ## Gäste finden
 
-Unter **Gäste** suchen Sie nach Name, E-Mail oder Telefon. Die Filter *Stammgäste*, *Treueprogramm* und *No-Shows* grenzen die Liste ein. Ein Klick auf einen Gast öffnet sein Profil. Dort ändern Sie auch Name, Kontaktdaten und Notizen.
+Unter **Gäste** suchen Sie nach Name, E-Mail oder Telefon. Die Filter *Stammgäste*, *Treueprogramm* und *No-Shows* grenzen die Liste ein. Ein Klick auf einen Gast öffnet sein Profil. Dort ändern Sie auch Name, Kontaktdaten, Allergien, VIP und Notizen.
+
+In der Reservierungsliste, im Kalender und in den Details einer Reservierung steht, was über den Gast bekannt ist: Besuche, No-Shows, Allergien, VIP und die Notiz. Rollen ohne Zugriff auf Gästedaten sehen nur den Namen.
 
 ## Doppelte Gäste
 
@@ -522,9 +534,13 @@ Mit *Stornierung zurücknehmen* ist eine stornierte Reservierung wieder bestäti
 
 Ist der Gast nicht erschienen, wählen Sie in den Details *No-Show markieren*. Der No-Show wird im Gästeprofil gezählt und erscheint in den Auswertungen unter **Analytics**. Die Gästeliste hat dafür den Filter *No-Shows*. *No-Show zurücknehmen* macht die Markierung rückgängig.
 
-## Keine automatische No-Show-Erkennung
+## No-Shows von selbst markieren
 
-Ist die reservierte Uhrzeit vorbei und der Gast noch nicht am Tisch, kennzeichnet das Dashboard die Reservierung als *Verspätet*. Den Status ändert platzeo nicht von selbst: Ob es ein No-Show ist, entscheiden Sie.`,
+Ist die reservierte Uhrzeit vorbei und der Gast noch nicht am Tisch, kennzeichnet das Dashboard die Reservierung als *Verspätet*. Unter **Einstellungen → Buchungseinstellungen** schalten Sie *No-Shows von selbst markieren* ein: platzeo setzt eine bestätigte Reservierung dann nach der eingestellten Zeit auf *No-Show*, wenn seit der gebuchten Uhrzeit niemand etwas an ihr geändert hat. Übernommene Reservierungen aus einem anderen System, Gäste, die schon einmal am Tisch saßen, und zurückgenommene No-Shows lässt es in Ruhe. Im Aktivitätsprotokoll steht dafür *Platzeo*, und *No-Show zurücknehmen* macht es rückgängig.
+
+## Gäste, die öfter nicht kommen
+
+Ab zwei No-Shows zeigt platzeo sie am Gast an. Die Zahl ändern Sie in den Buchungseinstellungen unter *Warnen ab … No-Shows*. Mit *Online-Buchungen danach erst anfragen* wird eine Online-Buchung dieses Gastes zu einer Anfrage, die Sie bestätigen oder ablehnen. Der Gast bekommt dieselbe Antwort wie bei jeder Anfrage. Hat jemand anders dieselbe Telefonnummer, gilt das auch, und an der Reservierung steht *Gleiche Nummer wie …*: Es kann derselbe Gast mit einer anderen E-Mail-Adresse sein oder jemand aus der Familie.`,
       },
       {
         slug: "eigene-texte",

@@ -75,7 +75,7 @@ type LoyaltyProgramRow = Row<typeof loyaltyPrograms>;
 /** A guest of GET /api/admin/guests, with the figures of the list. */
 export type GuestListItem = Pick<
   GuestRow,
-  "id" | "restaurantId" | "firstName" | "lastName" | "email" | "phone" | "notes" | "noShowCount" | "createdAt" | "updatedAt"
+  "id" | "restaurantId" | "firstName" | "lastName" | "email" | "phone" | "notes" | "noShowCount" | "vip" | "createdAt" | "updatedAt"
 > & {
   reservationCount: number;
   completedCount: number;
@@ -120,6 +120,11 @@ export type ReservationGuest = Pick<GuestRow, "id" | "firstName" | "lastName"> &
   Partial<Omit<GuestRow, "id" | "firstName" | "lastName">> & {
     /** Whether a mail can reach the guest; sent to every role, the address is not. */
     hasEmail?: boolean;
+    /** Visits before today and the last of them (lib/guests/shown.ts); with `guests.read`. */
+    visits?: number;
+    lastVisit?: string | null;
+    /** Somebody else with this number who often did not come. */
+    sameNumberAs?: { name: string; noShowCount: number } | null;
   };
 
 /** A reservation with its guest and its (first) table, as the lists send it. */

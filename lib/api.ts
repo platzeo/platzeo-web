@@ -50,8 +50,10 @@ import type {
   WebhookRow,
 } from "@/lib/api-types";
 import type { CustomDomainAnswer } from "@/lib/custom-domain/view";
+import type { FoundGuest } from "@/lib/guests/search";
+import type { SeriesOutcome } from "@/lib/series";
 
-export type { DuplicateGuest, ImportCheck };
+export type { DuplicateGuest, FoundGuest, ImportCheck };
 /** An import as JSON: its dates are strings. */
 export type DescribedImport = Omit<ImportState, "finishedAt" | "undoUntil"> & {
   finishedAt: string | null;
@@ -254,6 +256,8 @@ export const api = {
     getGuestMail: (id: string) => request<{ failed: FailedGuestMail | null; text: SentGuestText | null }>(`/api/admin/reservations/${id}/mail`),
     resendGuestMail: (id: string) =>
       request<{ state: "sent" | "waiting" | "failed" | "skipped" }>(`/api/admin/reservations/${id}/mail`, { method: "POST" }),
+    /** The few guests that match what is being typed. */
+    findGuests: (text: string) => request<FoundGuest[]>(`/api/admin/guests?q=${encodeURIComponent(text)}`),
     /** The guest with exactly this e-mail address, if there is one. */
     lookupGuest: (email: string) =>
       request<GuestLookup[]>(`/api/admin/guests?email=${encodeURIComponent(email)}`),
@@ -277,12 +281,29 @@ export const api = {
         method: "PATCH",
         body: JSON.stringify(data),
       }),
+    /** A reservation that repeats (lib/series). */
+    createSeries: (data: Record<string, unknown>) =>
+      request<{ seriesId: string; first: CreatedReservation; outcome: SeriesOutcome }>("/api/admin/reservation-series", {
+        method: "POST",
+        body: JSON.stringify(data),
+      }),
+    getSeries: (id: string) =>
+      request<{ id: string; intervalWeeks: number; until: string | null }>(`/api/admin/reservation-series/${id}`),
+    /** Changes or cancels one date and all that follow. */
+    updateSeries: (id: string, data: Record<string, unknown>) =>
+      request<{ outcome: SeriesOutcome; guestNotified: UpdatedReservation["guestNotified"] }>(
+        `/api/admin/reservation-series/${id}`,
+        { method: "PATCH", body: JSON.stringify(data) },
+      ),
     getTables: () => request<TableWithArea[]>("/api/admin/tables"),
     createTable: (data: Record<string, unknown>) =>
       request<TableRow>("/api/admin/tables", {
         method: "POST",
         body: JSON.stringify(data),
       }),
+    /** Several at once: "8 tables for 4, from number 12 on". */
+    createTables: (data: { count: number; seats: number; firstNumber: number; prefix: string; areaId: string | null }) =>
+      request<TableRow[]>("/api/admin/tables/several", { method: "POST", body: JSON.stringify(data) }),
     updateTable: (id: string, data: Record<string, unknown>) =>
       request<TableRow>(`/api/admin/tables/${id}`, {
         method: "PUT",

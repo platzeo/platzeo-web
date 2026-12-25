@@ -19,6 +19,8 @@ export type GuestExport = {
     email: string;
     phone: string | null;
     notes: string | null;
+    vip: boolean;
+    allergies: string | null;
     marketingConsent: boolean;
     /** When the newsletter consent was given and to which sentence (0069); null for older consents. */
     marketingConsentAt: Date | null;
@@ -170,6 +172,8 @@ export function exportAsObject(data: GuestExport) {
       email: displayEmail(g.email),
       telefon: g.phone ?? "",
       notizen: g.notes ?? "",
+      vip: g.vip,
+      allergien: g.allergies ?? "",
       newsletter: g.marketingConsent,
       newsletterZugestimmtAm: iso(g.marketingConsentAt),
       newsletterZustimmungstext: g.marketingConsentText ?? "",
@@ -284,13 +288,15 @@ export function exportAsCsv(data: GuestExport, tz: string = DEFAULT_TIMEZONE): s
     "",
     ...section(
       "Gast",
-      ["Vorname", "Nachname", "E-Mail", "Telefon", "Notizen", "Newsletter", "Newsletter zugestimmt am", "Newsletter-Zustimmungstext", "No-Shows", "Gastkonto", "Angelegt am", "Geändert am"],
+      ["Vorname", "Nachname", "E-Mail", "Telefon", "Notizen", "VIP", "Allergien", "Newsletter", "Newsletter zugestimmt am", "Newsletter-Zustimmungstext", "No-Shows", "Gastkonto", "Angelegt am", "Geändert am"],
       [[
         g.firstName,
         g.lastName,
         displayEmail(g.email),
         g.phone ?? "",
         g.notes ?? "",
+        yesNo(g.vip),
+        g.allergies ?? "",
         yesNo(g.marketingConsent),
         when(g.marketingConsentAt),
         g.marketingConsentText ?? "",

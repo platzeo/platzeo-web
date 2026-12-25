@@ -7,6 +7,7 @@ import { CalendarPicker } from "@/components/admin/calendar-picker";
 import { ExportReservations } from "@/components/admin/export-reservations";
 import { PrintDay } from "@/components/admin/print-day";
 import { WaitlistDay } from "@/components/admin/waitlist-day";
+import { GuestFacts } from "@/components/admin/guest-facts";
 import { Button } from "@/components/ui/button";
 import { StatusRibbon } from "@/components/ui/status-ribbon";
 import { useAdminStore, mapApiReservation } from "@/lib/store";
@@ -469,6 +470,7 @@ export default function ReservationsPage() {
                                 {r.occasion ? ` · ${r.occasion}` : ""}
                                 {` · ${SOURCE_LABELS[r.source] ?? r.source}`}
                               </p>
+                              <GuestFacts guest={r.guest} className="mt-1" />
                             </div>
                           </div>
                           <RowStatus reservation={r} className="flex-shrink-0" />
@@ -495,6 +497,7 @@ export default function ReservationsPage() {
                               {email}
                             </p>
                           )}
+                          <GuestFacts guest={r.guest} className="mt-0.5" />
                         </div>
                         <span className="hidden @3xl:block self-center text-sm text-[var(--color-on-surface)] whitespace-nowrap">
                           {r.partySize} <span className="text-xs text-[var(--color-on-surface-variant)]">Pers.</span>

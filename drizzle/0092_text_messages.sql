@@ -6,7 +6,8 @@
 --    there and never to the number of the guest record, which anybody can
 --    change who books with the same e-mail address. Reservations made
 --    before this get no text. Its changes are counted like those of the
---    other fields (0074).
+--    other fields (0074). reservation_series.phone: the number for every date
+--    that is made of a series.
 -- 3. guest_mail_outbox.channel: the texts wait in the same queue as the
 --    mails. A server of the version before would send such a row as a mail;
 --    there is none until a restaurant switches texts on, long after the
@@ -39,6 +40,7 @@ CREATE TABLE IF NOT EXISTS "sms_settings" (
 );
 
 ALTER TABLE "reservations" ADD COLUMN IF NOT EXISTS "phone" varchar(50);
+ALTER TABLE "reservation_series" ADD COLUMN IF NOT EXISTS "phone" varchar(50);
 
 ALTER TABLE "guest_mail_outbox" ADD COLUMN IF NOT EXISTS "channel" varchar(8) DEFAULT 'mail' NOT NULL;
 ALTER TABLE "guest_mail_outbox" ADD COLUMN IF NOT EXISTS "provider_id" varchar(64);

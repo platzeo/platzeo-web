@@ -83,13 +83,15 @@ export type ReservationChangeInput = {
   /** A reservation this caller may not see is answered like a missing one. */
   visible?: (current: Reservation) => boolean;
   /** Details of the entry in the activity log; false: the caller writes its own in `also`. */
-  record?: false | { expired?: boolean; guest?: { id?: string; firstName?: string | null; lastName?: string | null } | null };
+  record?: false | { expired?: boolean; silent?: boolean; guest?: { id?: string; firstName?: string | null; lastName?: string | null } | null };
   /** More work in the same transaction, after the change. A throw undoes it all. */
   also?: (
     tx: Tx,
     /** `requestEnding`: `before` was cancelled as a request, and how. */
     change: { before: Reservation; after: Reservation; requestEnding: CancelledRequestEnding | null },
   ) => Promise<void>;
+  /** Part of a change to a whole series: the date is no exception because of it. */
+  ofSeries?: boolean;
   /** The offer to somebody on the waitlist is accepted with this change (lib/waitlist). */
   answersOffer?: boolean;
   now?: Date;
@@ -128,7 +130,7 @@ export type ReservationChange =
 /** Who sits where right now, one at a time per restaurant. See above for the order. */
 export const floorLock = (restaurantId: string) => bookingLock(restaurantId, "floor");
 
-const isDeadlock = (err: unknown): boolean => {
+export const isDeadlock = (err: unknown): boolean => {
   for (let e = err; e; e = (e as { cause?: unknown }).cause) {
     if ((e as { code?: unknown }).code === "40P01") return true;
   }
@@ -390,6 +392,12 @@ export async function changeReservationIn(tx: Tx, input: ReservationChangeInput)
       // An offer to the waitlist that was accepted, or brought back after it
       // ended, is a reservation like any other.
       ...(before.offeredUntil && before.status !== next.status && next.status !== "cancelled" ? { offeredUntil: null } : {}),
+      // A date of a series that somebody changed or cancelled on its own.
+      ...(before.seriesId && !input.ofSeries && (next.status === "cancelled" || touched.some((field) => field !== "status"))
+        ? { seriesException: true }
+        : {}),
+      // Somebody was here, or a person said that the no-show is none.
+      ...(next.status === "seated" || before.status === "no_show" ? { autoNoShowOff: true } : {}),
       updatedAt: now,
     })
     .where(eq(reservations.id, id))
@@ -531,6 +539,7 @@ export async function releaseTable(tx: Tx, by: EventBy, restaurantId: string, ta
       restaurantId,
       id,
       by,
+      ofSeries: true,
       patch: (current) =>
         reservationTableIds(current).includes(tableId)
           ? { tableId: current.tableId === tableId ? null : current.tableId, combinedTableIds: [] }

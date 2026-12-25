@@ -27,7 +27,7 @@ export type EventBy =
   | PlatformContext
   | AccountContext
   | { guest: { id?: string | null; firstName?: string | null; lastName?: string | null } | null }
-  | { system: "stripe" | "cron" | "system" }
+  | { system: "stripe" | "cron" | "system" | "platzeo" }
   | { user: Person; via?: string | null }
   | { unknown: true };
 
@@ -48,6 +48,8 @@ const SYSTEM_NAMES: Record<string, string> = {
   stripe: "Stripe",
   cron: "Automatisch (Zeitplan)",
   system: "System",
+  // What the restaurant switched on for itself: marking no-shows, a series that goes on.
+  platzeo: "Platzeo",
 };
 
 export function personName(person: Person | null | undefined): string {

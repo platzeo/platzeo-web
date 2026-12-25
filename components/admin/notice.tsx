@@ -54,7 +54,7 @@ export function AdminNotice() {
             : "bg-[var(--color-inverse-surface)] text-[var(--color-inverse-on-surface,#fff)]",
         )}
       >
-        <p className="flex-1 min-w-0 py-2 leading-snug">{notice.text}</p>
+        <p className="flex-1 min-w-0 py-2 leading-snug whitespace-pre-line">{notice.text}</p>
         {notice.action && (
           <button
             type="button"
