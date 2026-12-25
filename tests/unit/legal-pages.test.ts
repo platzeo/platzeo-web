@@ -17,8 +17,10 @@ import { BOOKING_EVENTS_MONTHS } from "@/components/marketing/privacy-facts";
 import { PLAN_LIST, RESERVATION_PACK } from "@/lib/billing/plans";
 import { GUEST_RETENTION_MONTHS } from "@/lib/guests/retention-period";
 
-vi.mock("@/components/marketing/page-shell", () => ({
+vi.mock("@/components/marketing/marketing-page", () => ({
   MarketingPageShell: ({ children }: { children: ReactNode }) => createElement("main", null, children),
+}));
+vi.mock("@/components/marketing/page-shell", () => ({
   PageHeader: ({ title, subtitle }: { title: string; subtitle?: string }) =>
     createElement("header", null, createElement("h1", null, title), subtitle ? createElement("p", null, subtitle) : null),
 }));

@@ -40,7 +40,7 @@ type Draft = {
 const LINK = "font-medium text-[var(--color-primary)] hover:underline [overflow-wrap:anywhere]";
 
 const PLACEHOLDERS: Partial<Record<ImpressumField, string>> = {
-  legalName: "z. B. Maria Muster oder Muster Gastro GmbH",
+  legalName: "z. B. Muster Gastro GmbH",
   representative: "z. B. Geschäftsführerin Maria Muster",
   street: "z. B. Hauptstraße 1",
   postalCode: "z. B. 31134",
@@ -114,7 +114,7 @@ export function ImpressumFields({
     });
   }
 
-  function field(name: ImpressumField, props: { label?: string; type?: string; inputMode?: "email" | "tel" | "text"; autoComplete?: string; hint?: string } = {}) {
+  function field(name: ImpressumField, props: { label?: string; placeholder?: string; type?: string; inputMode?: "email" | "tel" | "text"; autoComplete?: string; hint?: string } = {}) {
     const id = impressumFieldId(name);
     const shownError = touched.has(name) || error ? problems[name] : undefined;
     return (
@@ -126,7 +126,7 @@ export function ImpressumFields({
           inputMode={props.inputMode}
           autoComplete={props.autoComplete ?? "off"}
           value={(value[name] as string | undefined) ?? ""}
-          placeholder={PLACEHOLDERS[name]}
+          placeholder={props.placeholder ?? PLACEHOLDERS[name]}
           onChange={(e) => set(name, e.target.value)}
           onBlur={() => setTouched((t) => new Set(t).add(name))}
           error={shownError}
@@ -172,6 +172,7 @@ export function ImpressumFields({
           <>
             {field("legalName", {
               label: value.legalForm === "einzelunternehmen" ? "Vor- und Nachname" : form.register ? "Name der Firma, wie im Register" : "Name der Gesellschaft",
+              placeholder: value.legalForm === "einzelunternehmen" ? "z. B. Maria Muster" : undefined,
               autoComplete: value.legalForm === "einzelunternehmen" ? "name" : "organization",
             })}
             {!form.person && field("representative")}
