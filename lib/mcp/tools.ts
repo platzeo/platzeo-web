@@ -9,6 +9,7 @@
  * Descriptions are in English for the model; the routes' messages, which the
  * assistant passes on to the person, are German.
  */
+import { paymentsConfigured } from "@/lib/payments/config";
 import { paymentWords, type PaymentBrief } from "@/lib/payments/words";
 import { z } from "zod";
 import { and, asc, eq } from "drizzle-orm";
@@ -95,6 +96,10 @@ const RESTAURANT_FIELDS = [
 const SHIFT_FIELDS = ["dayOfWeek", "name", "startTime", "endTime", "guestsPerStart", "isActive"] as const;
 const TABLE_FIELDS = ["id", "name", "areaId", "minCapacity", "maxCapacity", "isOnlineBookable", "isCombinable", "status"] as const;
 const AREA_FIELDS = ["id", "name", "isActive", "isOnlineBookable", "sortOrder", "color"] as const;
+
+/** Deposits and cards are not mentioned where guests cannot pay. */
+const PAYMENTS = paymentsConfigured();
+const keepPaymentField = z.boolean().optional().describe("The guest cancelled too late: keep the deposit or the card.");
 
 const revisionField = z
   .number()
@@ -487,7 +492,7 @@ const BOOKINGS: McpTool[] = [
     name: "list_reservations",
     title: "Reservierungen ansehen",
     description:
-      "Reservations of one day, ordered by time, with guest and table. Or, with `search`, reservations whose guest name, email or phone matches. Without a date: today. A pending one says in `waitingFor` what it waits for: the guest's payment, the guest's email verification or the restaurant's answer (request). While it waits for payment it can only be cancelled.",
+      `Reservations of one day, ordered by time, with guest and table. Or, with \`search\`, reservations whose guest name, email or phone matches. Without a date: today. A pending one says in \`waitingFor\` what it waits for: ${PAYMENTS ? "the guest's payment, " : ""}the guest's email verification or the restaurant's answer (request).${PAYMENTS ? " While it waits for payment it can only be cancelled." : ""}`,
     needs: ["reservations.read"],
     input: z.object({
       date: dateField.optional(),
@@ -659,7 +664,7 @@ const BOOKINGS: McpTool[] = [
     name: "set_reservation_status",
     title: "Status setzen",
     description:
-      "Moves a reservation on: confirmed (a request is accepted; the guest is told. A group that has to leave a card or a deposit first stays pending with waitingFor \"payment\" and gets a link for it), seated, completed, no_show, or pending (back to an open request). A pending reservation with offeredUntil is a table offered to a guest on the waitlist: only the guest can accept it. Cancelling or declining is cancel_reservation.",
+      `Moves a reservation on: confirmed (a request is accepted; the guest is told${PAYMENTS ? '. A group that has to leave a card or a deposit first stays pending with waitingFor "payment" and gets a link for it' : ""}), seated, completed, no_show, or pending (back to an open request). A pending reservation with offeredUntil is a table offered to a guest on the waitlist: only the guest can accept it. Cancelling or declining is cancel_reservation.`,
     needs: ["reservations.status"],
     input: z.object({
       id: uuidField("reservation"),
@@ -682,13 +687,13 @@ const BOOKINGS: McpTool[] = [
     name: "cancel_reservation",
     title: "Reservierung stornieren",
     description:
-      "Cancels a reservation, or declines an open request. The guest is told by email. A deposit goes back and a card on file is removed, unless keepPayment is true, which only counts after the free cancellation period. A fee that was collected already stays; owners and managers can refund it in the admin. Ask the person before calling, and name the deposit if there is one.",
+      `Cancels a reservation, or declines an open request. The guest is told by email.${PAYMENTS ? " A deposit goes back and a card on file is removed, unless keepPayment is true, which only counts after the free cancellation period. A fee that was collected already stays; owners and managers can refund it in the admin." : ""} Ask the person before calling${PAYMENTS ? ", and name the deposit if there is one" : ""}.`,
     needs: ["reservations.cancel"],
     input: z.object({
       id: uuidField("reservation"),
       confirm: confirmField,
       revision: revisionField,
-      keepPayment: z.boolean().optional().describe("The guest cancelled too late: keep the deposit or the card."),
+      ...((PAYMENTS ? { keepPayment: keepPaymentField } : {}) as { keepPayment: typeof keepPaymentField }),
     }),
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
     run: async ({ id, revision, keepPayment }) =>
