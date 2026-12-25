@@ -180,6 +180,7 @@ describe("one run", () => {
   let onTheDay: Guest;
   let bookedAhead: Guest;
   let waiting: Guest;
+  let giver: Guest;
 
   let oldVisit: typeof schema.reservations.$inferSelect;
   let report: Awaited<ReturnType<typeof retention.runGuestRetention>>;
@@ -278,6 +279,10 @@ describe("one run", () => {
       email: waiting.email,
     });
 
+    // And one who bought a voucher the other day.
+    giver = await guest(r, 48);
+    await db.insert(schema.vouchers).values({ restaurantId: r, code: "RETAINTEST23", value: 5000, soldBy: "online", buyerEmail: giver.email });
+
     walkIn = await guest(r, 60, { firstName: "Walk-in", lastName: "", email: WALKIN_GUEST_EMAIL, phone: "", notes: null });
     await reservation(walkIn, 59);
 
@@ -290,7 +295,7 @@ describe("one run", () => {
     for (const g of [forgotten, neverCame, blockedCard, elsewhere, dayBefore]) {
       expect(await guestRow(g.id), g.lastName).toBeUndefined();
     }
-    for (const g of [regular, cardHolder, withAccount, bowler, eventGoer, fresh, walkIn, stamped, onTheDay, bookedAhead, waiting]) {
+    for (const g of [regular, cardHolder, withAccount, bowler, eventGoer, fresh, walkIn, stamped, onTheDay, bookedAhead, waiting, giver]) {
       expect(await guestRow(g.id), g.lastName).toMatchObject({
         firstName: g.firstName,
         lastName: g.lastName,

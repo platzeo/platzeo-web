@@ -112,7 +112,7 @@ const CHANGE_STATUS_EN: Record<string, string> = {
 };
 const WAITLIST_STATUS_EN: Record<string, string> = { waiting: "Waiting", offered: "Table offered", booked: "Reserved" };
 const PAYMENT_KIND_EN: Record<string, string> = { card: "Card on file", deposit: "Deposit", ticket: "Ticket" };
-const PAYMENT_SUBJECT_EN: Record<string, string> = { reservation: "Reservation", signup: "Event", activity: "Activity" };
+const PAYMENT_SUBJECT_EN: Record<string, string> = { reservation: "Reservation", signup: "Event", activity: "Activity", voucher: "Voucher" };
 const PAYMENT_STATUS_EN: Record<string, string> = {
   open: "Open",
   secured: "Card on file",
@@ -198,6 +198,20 @@ function restaurantBlockEn(data: RestaurantForAccount) {
       notes: b.notes ?? "",
       channel: word(SOURCE_EN, b.source),
       bookedAt: iso(b.createdAt),
+    })),
+    vouchers: data.vouchers.map((v) => ({
+      valueEuro: v.value / 100,
+      boughtAt: iso(v.soldAt),
+      validUntil: v.validUntil,
+      for: v.recipientName,
+      message: v.message,
+      sentTo: v.deliverTo ?? "",
+    })),
+    withdrawals: data.withdrawals.map((w) => ({
+      name: w.name,
+      contract: w.contract,
+      email: w.email ?? "",
+      receivedAt: iso(w.receivedAt),
     })),
     requestedChanges: data.changeRequests.map((c) => ({
       reservationDate: c.reservationDate,

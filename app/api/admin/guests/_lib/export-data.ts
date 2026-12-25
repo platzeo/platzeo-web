@@ -7,7 +7,7 @@
  *  - event signups carry their own name and address and at most a guest
  *    account, so they belong to the guest when the address is the same or
  *    the account is;
- *  - places on the waitlist carry an address only;
+ *  - places on the waitlist and vouchers carry an address only;
  *  - a payment names the guest or what it was for.
  * Every query is limited to the restaurant. A new table with guests in it
  * comes in here, or tests/unit/guest-export.test.ts says why not.
@@ -32,7 +32,7 @@ import {
   tables,
   waitlistEntries,
 } from "@/lib/db/schema";
-import { vouchersOfGuest } from "@/lib/vouchers/people";
+import { vouchersOfGuest, withdrawalsOfGuest } from "@/lib/vouchers/people";
 import { zonedDateTime } from "@/lib/dates";
 import { isPlaceholderEmail, isSharedGuestEmail } from "@/lib/guest-placeholder";
 import { newsletterAskedAt, newsletterAskedKind } from "@/lib/integrations/newsletter";
@@ -151,6 +151,7 @@ export async function loadGuestRecords(
     .where(and(eq(resourceBookings.guestId, guest.id), eq(resourceBookings.restaurantId, restaurantId)))
     .orderBy(desc(resourceBookings.startsAt));
   const voucherRows = await vouchersOfGuest(restaurantId, guest.email);
+  const withdrawalRows = await withdrawalsOfGuest(restaurantId, guest.email);
 
   const reservationOf = new Map(reservationRows.map((r) => [r.id, r]));
   const changeRows = reservationRows.length
@@ -176,10 +177,11 @@ export async function loadGuestRecords(
     .orderBy(desc(reservationSeries.createdAt));
 
   // By what they were for as well: a ticket for an event names no guest.
-  const paidFor = new Map<string, { title: string | null; visit: Date }>([
+  const paidFor = new Map<string, { title: string | null; visit: Date | null }>([
     ...reservationRows.map((r) => [r.id, { title: null, visit: zonedDateTime(r.date, r.time.slice(0, 5)) }] as const),
     ...signupRows.map((s) => [s.signup.id, { title: s.eventTitle, visit: s.startsAt }] as const),
     ...bookingRows.map((b) => [b.booking.id, { title: b.resourceName, visit: b.booking.startsAt }] as const),
+    ...voucherRows.map((v) => [v.id, { title: null, visit: null }] as const),
   ]);
   const paymentRows = await db
     .select()
@@ -261,6 +263,7 @@ export async function loadGuestRecords(
       message: v.message,
       deliverTo: v.deliverTo,
     })),
+    withdrawals: withdrawalRows.map((w) => ({ name: w.name, contract: w.contract, email: w.email, receivedAt: w.receivedAt })),
     resourceBookings: bookingRows.map(({ booking, resourceName }) => ({
       resourceName,
       startsAt: booking.startsAt,

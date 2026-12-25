@@ -54,6 +54,7 @@ function sample(): GuestExport {
     eventSignups: [],
     resourceBookings: [],
     vouchers: [],
+    withdrawals: [],
     changeRequests: [],
     waitlist: [],
     series: [],

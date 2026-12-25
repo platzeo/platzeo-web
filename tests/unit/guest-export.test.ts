@@ -110,6 +110,7 @@ function sample(overrides: Partial<GuestExport> = {}): GuestExport {
       },
     ],
     vouchers: [],
+    withdrawals: [],
     resourceBookings: [
       {
         resourceName: "Kegelbahn 1",
@@ -254,6 +255,7 @@ describe("guest export as JSON", () => {
       "veranstaltungen",
       "aktivitaeten",
       "gutscheine",
+      "widerrufe",
       "aenderungswuensche",
       "warteliste",
       "regelmaessigeReservierungen",
@@ -277,7 +279,7 @@ describe("guest export as JSON", () => {
 });
 
 /** Their addresses are no guest's. */
-const STAFF = ["restaurants", "users", "teamInvitations"];
+const STAFF = ["organisations", "restaurants", "users", "teamInvitations", "emailChangeRequests"];
 
 /** Tables with guests in them that the export leaves out, and why. */
 const NOT_EXPORTED: Record<string, string> = {
@@ -296,6 +298,7 @@ const NOT_EXPORTED: Record<string, string> = {
   paymentAttempts: "the sums are in the payment",
   paymentRefunds: "the sums are in the payment",
   paymentDisputes: "between the restaurant and the bank",
+  voucherEntries: "the restaurant's books: redeemed by whoever has the code",
   paymentFeeReturns: "between platzeo and the restaurant",
 };
 
@@ -307,7 +310,7 @@ describe("what the export covers", () => {
     // Whatever has an address of its own or names a guest, and all that hangs on it.
     const personal = new Set(["guestAccounts"]);
     for (const { name, columns } of tables) {
-      if (!STAFF.includes(name) && columns.some((c) => c.name === "email" || c.name === "guest_id")) personal.add(name);
+      if (!STAFF.includes(name) && columns.some((c) => /(^|_)email$/.test(c.name) || c.name === "guest_id")) personal.add(name);
     }
     const nameOf = new Map(tables.map((t) => [t.table, t.name]));
     for (let before = 0; before !== personal.size; ) {
@@ -317,7 +320,9 @@ describe("what the export covers", () => {
       }
     }
 
-    const source = readFileSync(join(WEB_DIR, "app/api/admin/guests/_lib/export-data.ts"), "utf8");
+    const source = ["app/api/admin/guests/_lib/export-data.ts", "lib/vouchers/people.ts"]
+      .map((file) => readFileSync(join(WEB_DIR, file), "utf8"))
+      .join("\n");
     const exported = new Set([...source.matchAll(/\.(?:from|innerJoin|leftJoin)\((\w+)/g)].map((m) => m[1]));
     const missing = [...personal].filter((name) => !exported.has(name) && !(name in NOT_EXPORTED));
     expect(missing, "put these into export-data.ts, or name them in NOT_EXPORTED with a reason").toEqual([]);

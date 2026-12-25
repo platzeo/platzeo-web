@@ -89,6 +89,8 @@ export type GuestExport = {
   }>;
   /** Bought by this guest. */
   vouchers: Array<{ value: number; soldAt: Date; validUntil: string; recipientName: string; message: string; deliverTo: string | null }>;
+  /** Declared on "Vertrag widerrufen". */
+  withdrawals: Array<{ name: string; contract: string; email: string | null; receivedAt: Date }>;
   /** Changes the guest asked for on the manage page. `reservationDate` and `reservationTime`: of the reservation as it is now. */
   changeRequests: Array<{
     reservationDate: string;
@@ -124,7 +126,7 @@ export type GuestExport = {
     phone: string | null;
     createdAt: Date;
   }>;
-  /** Cards on file, deposits and tickets, in cents. The card itself is at Stripe. */
+  /** Cards on file, deposits, tickets and vouchers, in cents. The card itself is at Stripe. */
   payments: Array<{
     kind: string;
     subject: string;
@@ -210,6 +212,7 @@ const PAYMENT_SUBJECT: Record<string, string> = {
   reservation: "Reservierung",
   signup: "Veranstaltung",
   activity: "Aktivität",
+  voucher: "Gutschein",
 };
 
 const PAYMENT_STATUS: Record<string, string> = {
@@ -353,6 +356,12 @@ export function recordsAsObject(data: GuestRecords) {
       fuer: v.recipientName,
       widmung: v.message,
       gesendetAn: v.deliverTo ?? "",
+    })),
+    widerrufe: data.withdrawals.map((w) => ({
+      name: w.name,
+      vertrag: w.contract,
+      email: w.email ?? "",
+      eingegangenAm: iso(w.receivedAt),
     })),
     aenderungswuensche: data.changeRequests.map((c) => ({
       reservierungAm: c.reservationDate,
@@ -547,6 +556,11 @@ export function exportAsCsv(data: GuestExport, tz: string = DEFAULT_TIMEZONE): s
       "Gutscheine",
       ["Wert (Euro)", "Gekauft am", "Gültig bis", "Für", "Widmung", "Gesendet an"],
       data.vouchers.map((v) => [euros(v.value), when(v.soldAt), germanDay(v.validUntil), v.recipientName, v.message, v.deliverTo ?? ""]),
+    ),
+    ...section(
+      "Widerrufe",
+      ["Name", "Vertrag", "E-Mail", "Eingegangen am"],
+      data.withdrawals.map((w) => [w.name, w.contract, w.email ?? "", when(w.receivedAt)]),
     ),
     ...section(
       "Gewünschte Änderungen",

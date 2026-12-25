@@ -6,8 +6,8 @@
  * The rule: a guest is anonymised 36 months after their last sign of life
  * in the restaurant. A sign of life is a reservation (its day, or the day
  * it was made), an activity booking, an event signup, a place on the
- * waitlist, a reservation that repeats and still goes on, a payment, or the
- * use of a loyalty card: its issue, a stamp or points (an "earn", or a correction by
+ * waitlist, a reservation that repeats and still goes on, a payment, a
+ * voucher bought by or for them, or the use of a loyalty card: its issue, a stamp or points (an "earn", or a correction by
  * staff that adds to the balance) and a redemption, read from the card's
  * own transactions. A guest row nobody ever booked with counts from the day
  * it was created.
@@ -55,6 +55,7 @@ import {
   reservations,
   resourceBookings,
   restaurants,
+  vouchers,
   waitlistEntries,
 } from "@/lib/db/schema";
 import { dateStrInTz } from "@/lib/dates";
@@ -174,6 +175,12 @@ export function pastRetention(cutoff: RetentionCutoff): SQL {
     AND NOT EXISTS (
       SELECT 1 FROM ${guestPayments}
       WHERE ${guestPayments.guestId} = ${guests.id} AND ${guestPayments.createdAt} >= ${at}
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM ${vouchers}
+      WHERE ${vouchers.restaurantId} = ${guests.restaurantId}
+        AND ${vouchers.createdAt} >= ${at}
+        AND (lower(${vouchers.buyerEmail}) = lower(${guests.email}) OR lower(${vouchers.deliverTo}) = lower(${guests.email}))
     )
   )`;
 }

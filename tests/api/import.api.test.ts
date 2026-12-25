@@ -315,6 +315,11 @@ describe("two records of one guest", () => {
       ])
       .returning();
 
+    const [voucher] = await db
+      .insert(schema.vouchers)
+      .values({ restaurantId, code: "MERGETEST234", value: 5000, soldBy: "online", buyerEmail: gone.email })
+      .returning();
+
     // What names the second record elsewhere: a webhook that was sent, one
     // that waits, the log of its card, a mail about a deleted booking.
     const [hook] = await db
@@ -365,6 +370,8 @@ describe("two records of one guest", () => {
     });
     const [moved] = await db.select().from(schema.reservations).where(eq(schema.reservations.id, visit.id));
     expect(moved.guestId).toBe(kept.id);
+    const [bought] = await db.select().from(schema.vouchers).where(eq(schema.vouchers.id, voucher.id));
+    expect(bought.buyerEmail).toBe(kept.email);
     const places = await db.select().from(schema.waitlistEntries).where(eq(schema.waitlistEntries.restaurantId, restaurantId));
     expect(places.map((p) => p.email)).toEqual([kept.email, kept.email]);
     expect(places.map((p) => p.id).sort()).toEqual([waiting[1].id, waiting[2].id].sort());

@@ -20,6 +20,31 @@ export async function vouchersOfGuest(restaurantId: string, email: string) {
     .orderBy(vouchers.issuedAt);
 }
 
+/** What this address declared on "Vertrag widerrufen", for the same export. */
+export async function withdrawalsOfGuest(restaurantId: string, email: string) {
+  if (isPlaceholderEmail(email)) return [];
+  return db
+    .select()
+    .from(voucherWithdrawals)
+    .where(and(eq(voucherWithdrawals.restaurantId, restaurantId), eq(sql`lower(${voucherWithdrawals.email})`, email.trim().toLowerCase())))
+    .orderBy(voucherWithdrawals.receivedAt);
+}
+
+/**
+ * Two guest records become one (lib/guests/merge.ts): what was bought, given
+ * or withdrawn under the old address goes to the new one, or nobody would
+ * find it for the export and when the guest is deleted.
+ */
+export async function moveVouchers(tx: Tx, restaurantId: string, from: string, to: string): Promise<void> {
+  const here = eq(vouchers.restaurantId, restaurantId);
+  await tx.update(vouchers).set({ buyerEmail: to }).where(and(here, eq(sql`lower(${vouchers.buyerEmail})`, from.toLowerCase())));
+  await tx.update(vouchers).set({ deliverTo: to }).where(and(here, eq(sql`lower(${vouchers.deliverTo})`, from.toLowerCase())));
+  await tx
+    .update(voucherWithdrawals)
+    .set({ email: to })
+    .where(and(eq(voucherWithdrawals.restaurantId, restaurantId), eq(sql`lower(${voucherWithdrawals.email})`, from.toLowerCase())));
+}
+
 /** A guest is taken out of the data. Their vouchers still count for whoever has the code. */
 export async function forgetGuest(tx: Tx, restaurantId: string, email: string): Promise<void> {
   if (isPlaceholderEmail(email)) return;

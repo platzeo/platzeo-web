@@ -9,6 +9,7 @@ import {
   guests,
   loyaltyCards,
   loyaltyPrograms,
+  vouchers,
   waitlistEntries,
 } from "@/lib/db/schema";
 import { GUEST_SESSION_COOKIE, guestAccountIsVerified } from "@/lib/guest-auth";
@@ -59,8 +60,8 @@ export async function exportAccount(accountId: string) {
     if (data) restaurants.push(data);
   }
 
-  // Whoever only signed up for an event or waits for a table has no guest
-  // record there. Found by the address, so only once it is proven.
+  // Whoever only signed up for an event, waits for a table or bought a
+  // voucher has no guest record there. Found by the address, so only once it is proven.
   if (guestAccountIsVerified(account)) {
     const email = account.email.trim().toLowerCase();
     const waits = await db
@@ -72,9 +73,13 @@ export async function exportAccount(accountId: string) {
       .from(eventSignups)
       .innerJoin(events, eq(events.id, eventSignups.eventId))
       .where(sql`lower(${eventSignups.email}) = ${email} OR ${eventSignups.guestAccountId} = ${accountId}`);
+    const bought = await db
+      .selectDistinct({ id: vouchers.restaurantId })
+      .from(vouchers)
+      .where(sql`lower(${vouchers.buyerEmail}) = ${email}`);
     const known = new Set(rows.map((row) => row.restaurantId));
-    for (const id of new Set([...waits, ...signups].map((r) => r.id))) {
-      if (known.has(id)) continue;
+    for (const id of new Set([...waits, ...signups, ...bought].map((r) => r.id))) {
+      if (!id || known.has(id)) continue;
       restaurants.push({ ...(await loadGuestRecords(id, { id: null, email, accountId })), guest: null });
     }
   }
