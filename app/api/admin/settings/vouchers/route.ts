@@ -21,7 +21,7 @@ const schema = z
 
 /** GET /api/admin/settings/vouchers → { enabled, amounts, minCents, maxCents } */
 export async function GET() {
-  const ctx = await authorize(["vouchers.sell", "vouchers.manage"]);
+  const ctx = await authorize("vouchers.read");
   if (ctx instanceof Response) return ctx;
   return Response.json(await loadVoucherSettings(ctx.restaurantId));
 }

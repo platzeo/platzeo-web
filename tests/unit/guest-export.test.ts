@@ -214,6 +214,7 @@ describe("guest export as JSON", () => {
       "treuekarten",
       "veranstaltungen",
       "aktivitaeten",
+      "gutscheine",
     ]);
     expect(parsed.gast).toMatchObject({ vorname: "Jürgen", nachname: "Weißmüller", newsletter: true, noShows: 1 });
     expect(parsed.reservierungen[0]).toMatchObject({

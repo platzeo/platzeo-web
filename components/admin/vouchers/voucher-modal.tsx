@@ -173,9 +173,11 @@ export function VoucherModal({ id, onClose, onChanged }: { id: string; onClose: 
               <a href={`/api/admin/vouchers/${id}/pdf`} target="_blank" className={PRINT_CLASS}>
                 <Printer className="w-4 h-4" aria-hidden /> Drucken
               </a>
-              <Button variant="secondary" className="w-full h-11" onClick={() => { action.clearError(); setTold(null); setEmail(voucher.buyerEmail ?? ""); setNewCode(false); setAsking("send"); }}>
-                Noch einmal senden
-              </Button>
+              {can("vouchers.sell") && (
+                <Button variant="secondary" className="w-full h-11" onClick={() => { action.clearError(); setTold(null); setEmail(voucher.buyerEmail ?? ""); setNewCode(false); setAsking("send"); }}>
+                  Noch einmal senden
+                </Button>
+              )}
               {voucher.soldBy === "counter" && voucher.balance > 0 && can("vouchers.manage") && own && (
                 <Button variant="tertiary" className="w-full h-11" onClick={() => { action.clearError(); setTold(null); setAmount(euroText(voucher.balance)); setReason(""); setAsking("pay-out"); }}>
                   Auszahlen

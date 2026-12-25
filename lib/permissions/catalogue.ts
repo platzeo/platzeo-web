@@ -135,7 +135,8 @@ export const PERMISSIONS = {
 
   // ── Gift vouchers ───────────────────────────────────────────────
   "vouchers.redeem": def("restaurant", "vouchers", "write", "Gutscheine einlösen und eine Einlösung am selben Tag zurücknehmen", DEVICE),
-  "vouchers.sell": def("restaurant", "vouchers", "write", "Gutscheine im Restaurant verkaufen, suchen und erneut senden", DEVICE),
+  "vouchers.read": def("restaurant", "vouchers", "read", "Verkaufte Gutscheine mit den Käufern ansehen und drucken", DEVICE),
+  "vouchers.sell": def("restaurant", "vouchers", "write", "Gutscheine im Restaurant verkaufen und erneut senden", DEVICE),
   // Money goes out, and the books: people only.
   "vouchers.manage": def("restaurant", "vouchers", "write", "Verkauf von Gutscheinen einrichten, Beträge auszahlen und Listen exportieren"),
 

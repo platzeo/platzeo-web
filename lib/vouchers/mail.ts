@@ -24,7 +24,7 @@ import type { VoucherSheet } from "./pdf";
 import { formatValidUntil, voucherTitle } from "./rules";
 
 /** Nobody can redeem anything there. */
-const CLOSED = ["setup", "suspended", "archived"];
+const CLOSED = ["setup", "suspended", "archived"] as const;
 
 /** Everything on the printed sheet, as the restaurant is now. */
 export async function sheetOf(voucher: Voucher): Promise<VoucherSheet> {
@@ -33,7 +33,7 @@ export async function sheetOf(voucher: Voucher): Promise<VoucherSheet> {
     ? await db
         .select({ name: restaurants.name })
         .from(restaurants)
-        .where(and(eq(restaurants.orgId, voucher.orgId), notInArray(restaurants.status, CLOSED), restaurant ? ne(restaurants.id, restaurant.id) : undefined))
+        .where(and(eq(restaurants.orgId, voucher.orgId), notInArray(restaurants.status, [...CLOSED]), restaurant ? ne(restaurants.id, restaurant.id) : undefined))
         .orderBy(asc(restaurants.name))
     : [];
   const site = restaurant ? new URL(await guestOrigin(restaurant.slug)).host : null;

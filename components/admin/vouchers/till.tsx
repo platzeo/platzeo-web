@@ -56,8 +56,6 @@ export function Till({ code: given, onChanged }: { code: string | null; onChange
   useEffect(() => {
     if (!first.current) return;
     first.current = false;
-    // Sets state after the server has answered.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (given) void look(given);
   }, [given, look]);
 

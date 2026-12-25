@@ -11,7 +11,7 @@ import { refuseVisitors } from "@/lib/vouchers/visitors";
 
 /** GET /api/admin/vouchers?q=&offset=: what this restaurant sold, or what a code, an address or a name finds. */
 export async function GET(request: NextRequest) {
-  const ctx = await authorize("vouchers.sell");
+  const ctx = await authorize("vouchers.read");
   if (ctx instanceof Response) return ctx;
   const { searchParams } = request.nextUrl;
   const offset = Math.min(Math.max(Number.parseInt(searchParams.get("offset") ?? "0", 10) || 0, 0), 100_000);

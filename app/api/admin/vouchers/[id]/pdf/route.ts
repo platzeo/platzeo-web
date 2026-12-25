@@ -5,7 +5,7 @@ import { renderSheet, sheetName } from "@/lib/vouchers/mail";
 
 /** GET /api/admin/vouchers/[id]/pdf: the sheet to print. */
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const ctx = await authorize("vouchers.sell");
+  const ctx = await authorize("vouchers.read");
   if (ctx instanceof Response) return ctx;
   const { id } = await params;
   const voucher = isUuid(id) ? await ownVoucher(ctx, id) : null;

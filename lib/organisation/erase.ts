@@ -47,6 +47,7 @@ import { resolveBillingState } from "@/lib/billing/state";
 import { DELETED_STATUS, causeOf, logStatusChanges } from "@/lib/billing/status-log";
 import { recordEvent, type EventBy } from "@/lib/events";
 import { whatIsOpen } from "@/lib/payments/account";
+import { forgetRestaurants } from "@/lib/vouchers/people";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

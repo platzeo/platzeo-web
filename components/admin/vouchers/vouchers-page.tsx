@@ -28,24 +28,24 @@ export function VouchersPage({ code }: { code: string | null }) {
   const [open, setOpen] = useState<"sell" | "settings" | { voucher: string } | null>(null);
   const [version, setVersion] = useState(0);
   const changed = useCallback(() => setVersion((n) => n + 1), []);
-  const [mayRedeem, maySell, mayManage] = [can("vouchers.redeem"), can("vouchers.sell"), can("vouchers.manage")];
+  const [mayRedeem, mayRead, mayManage] = [can("vouchers.redeem"), can("vouchers.read"), can("vouchers.manage")];
   const own = overview.via !== "impersonation";
 
   useEffect(() => {
-    if (!maySell) return;
+    if (!mayRead) return;
     let left = false;
     api.admin.getVoucherSettings().then((next) => !left && setSettings(next), () => {});
     return () => {
       left = true;
     };
-  }, [maySell]);
+  }, [mayRead]);
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden">
       <AdminHeader
         title="Gutscheine"
         action={
-          settings?.enabled && own ? (
+          settings?.enabled && own && can("vouchers.sell") ? (
             <Button className="h-10 pointer-coarse:h-11" onClick={() => setOpen("sell")}>
               <Plus className="w-4 h-4" /> Verkaufen
             </Button>
@@ -74,7 +74,7 @@ export function VouchersPage({ code }: { code: string | null }) {
           </p>
         )}
         {mayRedeem && own && <Till code={code} onChanged={changed} />}
-        {maySell && <Sold version={version} onOpen={(id) => setOpen({ voucher: id })} />}
+        {mayRead && <Sold version={version} onOpen={(id) => setOpen({ voucher: id })} />}
         {mayManage && <Books version={version} />}
       </main>
       {open === "sell" && settings && <SellVoucherModal settings={settings} onClose={() => setOpen(null)} onSold={changed} />}

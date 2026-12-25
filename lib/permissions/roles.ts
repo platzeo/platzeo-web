@@ -86,6 +86,7 @@ const HOST: RestaurantPermission[] = [
   "loyalty.cards.issue",
   "loyalty.cards.update",
   "vouchers.redeem",
+  "vouchers.read",
   "vouchers.sell",
   "analytics.read",
   "settings.read",
