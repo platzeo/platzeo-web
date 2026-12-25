@@ -26,6 +26,8 @@ export const RESTAURANT_MAIL_KINDS = [
   "event.signup.cancelled",
   "resource.booking",
   "resource.booking.cancelled",
+  /** The restaurant said yes and the guest did not pay in time: the place is free again. */
+  "booking.unpaid",
   "summary.daily",
   // To the owner, whatever the settings say: it is about money and a deadline.
   "payment.dispute",
@@ -97,6 +99,7 @@ export function wantsMail(kind: RestaurantMailKind, settings: NotificationSettin
     case "reservation.change_requested":
     case "waitlist.fits":
     case "series.gaps":
+    case "booking.unpaid":
       return settings.newRequest;
     case "reservation.confirmed":
       return settings.newReservation === "each";

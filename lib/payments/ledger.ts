@@ -1,18 +1,18 @@
 /**
  * The page "Zahlungen": every payment that came in, with what Stripe and we
  * keep of it, what went back, and the payout. One row per payment, whatever
- * it was for: `about` is the only thing that knows (a reservation today).
+ * it was for: `about` is the only thing that knows.
  *
  * Fees and payouts are Stripe's numbers (our-share.ts, payouts.ts). A row
  * whose fees were not read yet says so and has no net.
  */
 import { and, desc, eq, gte, inArray, lt, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { guestPayments, guests, paymentAttempts, paymentDisputes, paymentFeeReturns, paymentPayouts, paymentRefunds, reservations, restaurants } from "@/lib/db/schema";
-import { zonedMidnight } from "@/lib/dates";
+import { guestPayments, paymentAttempts, paymentDisputes, paymentFeeReturns, paymentPayouts, paymentRefunds, restaurants } from "@/lib/db/schema";
+import { dateStrInTz, zonedMidnight } from "@/lib/dates";
 import type { LedgerRow } from "./ledger-words";
-import { aboutReservation } from "./owner-mails";
-import { OPEN_DISPUTES, OPEN_REFUNDS } from "./store";
+import { OPEN_DISPUTES, OPEN_REFUNDS, type Payment } from "./store";
+import { aboutLine, aboutPayments, type About } from "./subjects";
 
 export type LedgerScope = { accountIds: string[]; restaurantId?: string };
 
@@ -31,8 +31,10 @@ const inScope = (scope: LedgerScope) =>
     scope.restaurantId ? eq(guestPayments.restaurantId, scope.restaurantId) : undefined,
   );
 
-const whatFor = (purpose: string, status: string | undefined) =>
-  purpose === "pay" ? "Anzahlung" : status === "cancelled" ? "Gebühr für späte Absage" : "No-Show-Gebühr";
+function whatFor(purpose: string, payment: Pick<Payment, "subjectType">, about: About | undefined): string {
+  if (payment.subjectType !== "reservation") return payment.subjectType === "signup" ? "Veranstaltung" : "Aktivität";
+  return purpose === "pay" ? "Anzahlung" : about?.status === "cancelled" ? "Gebühr für späte Absage" : "No-Show-Gebühr";
+}
 
 export type ShareEntry = { at: Date; what: string; restaurant: string | null; stripeId: string; amount: number | null; fee: number };
 
@@ -44,13 +46,12 @@ export type ShareEntry = { at: Date; what: string; restaurant: string | null; st
 export async function shareOfMonth(scope: LedgerScope, month: string): Promise<ShareEntry[]> {
   const bounds = monthBounds(month);
   if (!bounds) return [];
-  const columns = { attempt: paymentAttempts, status: reservations.status, restaurant: restaurants.name };
+  const columns = { attempt: paymentAttempts, payment: guestPayments, restaurant: restaurants.name };
   const [paid, back] = await Promise.all([
     db
       .select(columns)
       .from(paymentAttempts)
       .innerJoin(guestPayments, eq(guestPayments.id, paymentAttempts.paymentId))
-      .leftJoin(reservations, eq(reservations.id, guestPayments.subjectId))
       .leftJoin(restaurants, eq(restaurants.id, guestPayments.restaurantId))
       .where(
         and(
@@ -66,14 +67,14 @@ export async function shareOfMonth(scope: LedgerScope, month: string): Promise<S
       .from(paymentFeeReturns)
       .innerJoin(paymentAttempts, eq(paymentAttempts.id, paymentFeeReturns.attemptId))
       .innerJoin(guestPayments, eq(guestPayments.id, paymentAttempts.paymentId))
-      .leftJoin(reservations, eq(reservations.id, guestPayments.subjectId))
       .leftJoin(restaurants, eq(restaurants.id, guestPayments.restaurantId))
       .where(and(inScope(scope), gte(paymentFeeReturns.createdAt, bounds.from), lt(paymentFeeReturns.createdAt, bounds.to))),
   ]);
+  const about = await aboutPayments(db, paid.map((p) => p.payment));
   return [
-    ...paid.map(({ attempt, status, restaurant }) => ({
+    ...paid.map(({ attempt, payment, restaurant }) => ({
       at: attempt.endedAt!,
-      what: whatFor(attempt.purpose, status ?? undefined),
+      what: whatFor(attempt.purpose, payment, about.get(payment.id)),
       restaurant,
       stripeId: attempt.stripeIntentId!,
       amount: attempt.amount,
@@ -101,23 +102,23 @@ export async function ledger(scope: LedgerScope, month: string): Promise<LedgerR
     lt(paymentAttempts.endedAt, bounds.to),
   ];
   const rows = await db
-    .select({ attempt: paymentAttempts, payment: guestPayments, reservation: reservations, lastName: guests.lastName, restaurant: restaurants.name, payout: paymentPayouts })
+    .select({ attempt: paymentAttempts, payment: guestPayments, restaurant: restaurants.name, payout: paymentPayouts })
     .from(paymentAttempts)
     .innerJoin(guestPayments, eq(guestPayments.id, paymentAttempts.paymentId))
-    .leftJoin(reservations, and(eq(guestPayments.subjectType, "reservation"), eq(reservations.id, guestPayments.subjectId)))
-    .leftJoin(guests, eq(guests.id, reservations.guestId))
     .leftJoin(restaurants, eq(restaurants.id, guestPayments.restaurantId))
     .leftJoin(paymentPayouts, eq(paymentPayouts.id, paymentAttempts.payoutId))
     .where(and(...where))
     .orderBy(desc(paymentAttempts.endedAt));
   if (rows.length === 0) return [];
   const ids = rows.map((r) => r.attempt.id);
-  const [refunds, disputes] = await Promise.all([
+  const [abouts, refunds, disputes] = await Promise.all([
+    aboutPayments(db, rows.map((r) => r.payment)),
     db.select().from(paymentRefunds).where(inArray(paymentRefunds.attemptId, ids)),
     db.select().from(paymentDisputes).where(inArray(paymentDisputes.attemptId, ids)),
   ]);
 
-  return rows.map(({ attempt, payment, reservation, lastName, restaurant, payout }) => {
+  return rows.map(({ attempt, payment, restaurant, payout }) => {
+    const about = abouts.get(payment.id);
     const back = refunds.filter((r) => r.attemptId === attempt.id);
     const counted = back.filter((r) => r.state !== "failed" && r.state !== "canceled");
     const mine = disputes.filter((d) => d.attemptId === attempt.id);
@@ -139,9 +140,9 @@ export async function ledger(scope: LedgerScope, month: string): Promise<LedgerR
       id: attempt.id,
       at: attempt.endedAt!.toISOString(),
       restaurant,
-      what: whatFor(attempt.purpose, reservation?.status),
-      about: reservation && { type: "reservation" as const, id: payment.subjectId, label: aboutReservation(reservation, lastName) },
-      visit: reservation?.date ?? null,
+      what: whatFor(attempt.purpose, payment, about),
+      about: about ? { type: about.type, id: about.eventId ?? about.id, label: aboutLine(about) } : null,
+      visit: about ? dateStrInTz(about.start) : null,
       amount: attempt.amount,
       refunded,
       calledBack,

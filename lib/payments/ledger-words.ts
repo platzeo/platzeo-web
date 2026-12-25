@@ -1,12 +1,15 @@
 /** The rows of "Zahlungen" and how they are named, for the page and the CSV. Pure. */
 
+import type { PaymentSubject } from "./guarantee";
+
 export type LedgerRow = {
   id: string;
   at: string;
   restaurant: string | null;
-  /** What was paid: "Anzahlung", "No-Show-Gebühr". */
+  /** What was paid: "Anzahlung", "No-Show-Gebühr", "Veranstaltung", "Aktivität". */
   what: string;
-  about: { type: "reservation"; id: string; label: string } | null;
+  /** Of a sign-up `id` is the event. */
+  about: { type: PaymentSubject; id: string; label: string } | null;
   /** The day of what was paid for. */
   visit: string | null;
   amount: number;

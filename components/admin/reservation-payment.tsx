@@ -32,11 +32,14 @@ export function ReservationPayment({
   reservationId,
   payment,
   upcoming,
+  alone = false,
   onChanged,
 }: {
   reservationId: string;
   /** The guest can still cancel. */
   upcoming: boolean;
+  /** In a window of its own, with nothing above it. */
+  alone?: boolean;
   payment: PaymentDetail;
   /** Something was done: load it and the list again. */
   onChanged: () => Promise<void>;
@@ -53,7 +56,7 @@ export function ReservationPayment({
   const begun = !!collect && Date.parse(collect.from) <= now;
   /** A part was collected: more is possible, and rarely wanted. */
   const further = payment.paid > payment.refunded;
-  const holds = payment.state === "card" || payment.state === "deposit";
+  const holds = payment.state === "card" || payment.state === "deposit" || payment.state === "ticket";
 
   function ask(what: "collect" | "refund", cents: number) {
     action.clearError();
@@ -91,10 +94,10 @@ export function ReservationPayment({
 
   const small = "text-xs leading-relaxed text-[var(--color-on-surface-variant)]";
   return (
-    <section aria-label="Zahlung" data-testid="reservation-payment" className="space-y-2 pt-4 border-t border-[var(--color-surface-container)]">
+    <section aria-label="Zahlung" data-testid="reservation-payment" className={`space-y-2${alone ? "" : " pt-4 border-t border-[var(--color-surface-container)]"}`}>
       <p className="text-sm font-medium text-[var(--color-on-surface)]">{payment.words}</p>
-      {holds && upcoming && !payment.late && payment.deadline && (
-        <p className={small}>Kostenlos stornierbar bis {at(payment.deadline)}</p>
+      {holds && upcoming && !payment.late && payment.freeUntil && (
+        <p className={small}>Kostenlos stornierbar bis {at(payment.freeUntil)}</p>
       )}
       {payment.disputeDue && <p className={small}>Widerspruch bei Stripe bis {at(payment.disputeDue)}</p>}
       {payment.refunds
@@ -103,7 +106,7 @@ export function ReservationPayment({
         .map((r) => (
           <p key={r.at} className={small}>{`${euro(r.amount)} ${REFUND_WORDS[r.state]} am ${at(r.at)}${r.note ? `: ${r.note}` : ""}`}</p>
         ))}
-      {payment.state !== "missing" && payment.state !== "paying" && (
+      {payment.state !== "missing" && payment.state !== "paying" && payment.state !== "invited" && (
         <p className={small}>
           Akzeptiert am {at(payment.accepted.at)}: „{payment.accepted.text}“
         </p>

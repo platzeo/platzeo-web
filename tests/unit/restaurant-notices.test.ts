@@ -89,6 +89,7 @@ describe("which setting switches which mail", () => {
       "series.gaps",
       "event.signup",
       "resource.booking",
+      "booking.unpaid",
       "payment.dispute",
       "payment.refund_failed",
       "payment.fee_due",

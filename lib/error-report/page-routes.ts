@@ -21,6 +21,7 @@ export const PAGE_ROUTES: readonly string[] = [
   "/admin/calendar",
   "/admin/dashboard",
   "/admin/events",
+  "/admin/events/checkin",
   "/admin/guests",
   "/admin/loyalty",
   "/admin/payments",

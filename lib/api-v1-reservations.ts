@@ -67,7 +67,7 @@ function shown(
   const seen = ctx.can("api.guests.read") ? full : withoutGuestDetails(full);
   const offeredUntil = row.status === "pending" ? (row.offeredUntil?.toISOString() ?? null) : null;
   const p = payments.get(row.id);
-  const payment = p ? { kind: p.kind, state: p.state, amount: p.amount, paid: p.paid, refunded: p.refunded, freeUntil: p.deadline } : null;
+  const payment = p ? { kind: p.kind === "card" ? ("card" as const) : ("deposit" as const), state: p.state, amount: p.amount, paid: p.paid, refunded: p.refunded, freeUntil: p.freeUntil } : null;
   return { ...seen.reservation, status: row.status, offeredUntil, payment, guest: seen.guest };
 }
 

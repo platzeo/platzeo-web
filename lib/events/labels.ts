@@ -88,6 +88,7 @@ export const FIELD_LABELS: Record<string, string> = {
   guaranteeCentsPerPerson: "No-Show-Schutz: Cent pro Person",
   guaranteeFromPartySize: "No-Show-Schutz: ab Personenzahl",
   guaranteeDeadlineHours: "No-Show-Schutz: Stunden vor dem Besuch",
+  guaranteePayHours: "No-Show-Schutz: Stunden zum Bezahlen nach der Zusage",
   capacityUnit: "Kapazität zählt in",
   tableWarningMinutes: "Tischwarnung (Minuten)",
 
@@ -151,6 +152,9 @@ export const FIELD_LABELS: Record<string, string> = {
   signupCapacity: "Plätze",
   signupClosesAt: "Anmeldeschluss",
   signupPriceCents: "Preis",
+  paymentMode: "Bezahlung",
+  refundHours: "Erstattung bis (Stunden vorher)",
+  payWithinHours: "Zeit zum Bezahlen (Stunden)",
   blockEnabled: "Tische sperren",
   blockWholeHouse: "Ganzes Haus sperren",
   blockedTableIds: "Gesperrte Tische",

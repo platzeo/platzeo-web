@@ -52,6 +52,7 @@ export const BOOKING_RULE_BOUNDS = {
   autoNoShowMinutes: { min: 5, max: 240 },
   guaranteeFromPartySize: { min: 1, max: BOOKING_FIELD_LIMITS.partySize },
   guaranteeDeadlineHours: { min: 0, max: 336 },
+  guaranteePayHours: { min: 1, max: 336 },
 } as const;
 
 /** The longest visit staff can enter: a day. */

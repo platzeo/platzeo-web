@@ -330,6 +330,8 @@ export type EventSignupNotice = {
   time: string;
   partySize: number;
   notes?: string | null;
+  /** Paid online with the sign-up: "90 €". */
+  paid?: string | null;
   /** Seats taken by all sign-ups after this one, and the limit when there is one. */
   seatsTaken?: number | null;
   capacity?: number | null;
@@ -345,6 +347,7 @@ export function eventSignupNotice(data: EventSignupNotice): NoticeMail {
     row("Veranstaltung", h(data.eventTitle)),
     row("Datum und Uhrzeit", `${h(formatEmailDate(data.date, "de"))}, ${h(data.time)} Uhr`),
     row("Personen", h(data.partySize)),
+    ...(data.paid ? [row("Bezahlt", h(data.paid))] : []),
     ...guestRows(data.guest),
   ];
   if (typeof data.seatsTaken === "number") {
@@ -390,6 +393,8 @@ export type ActivityBookingNotice = {
   time: string;
   endTime: string;
   partySize: number;
+  /** Paid online with the booking: "90 €". */
+  paid?: string | null;
   notes?: string | null;
   adminUrl: string;
 };
@@ -428,6 +433,7 @@ export function activityBookingNotice(data: ActivityBookingNotice): NoticeMail {
       `${h(formatEmailDate(data.date, "de"))}, ${h(data.time)}–${h(data.endTime)} Uhr`,
     ),
     row("Personen", h(data.partySize)),
+    ...(data.paid ? [row("Bezahlt", h(data.paid))] : []),
     ...guestRows(data.guest),
   ];
   const notes = data.notes?.trim();
@@ -442,6 +448,48 @@ export function activityBookingNotice(data: ActivityBookingNotice): NoticeMail {
     ${paragraph(c.intro)}
     ${block(rows)}
     ${primaryButton(data.adminUrl, c.button)}
+    ${replyHint(data.guest)}
+  `,
+      data.restaurant,
+    ),
+  };
+}
+
+/** The restaurant said yes or offered a table, and no payment came in time, or the account took none. */
+export function unpaidNotice(data: {
+  why: "late" | "refused" | "offer";
+  restaurant: NoticeRestaurant;
+  guest: NoticeGuest;
+  /** The activity; a table has none. */
+  title: string | null;
+  date: string;
+  time: string;
+  partySize: number;
+  adminUrl: string;
+}): NoticeMail {
+  const what = data.title ?? "Tisch";
+  const intro =
+    data.why === "refused"
+      ? "Ihr Stripe-Konto nimmt gerade keine Zahlungen an, deshalb konnte der Gast nicht bezahlen. Die Zeit ist wieder frei, der Gast wei&szlig; Bescheid. Setzen Sie die Buchung wieder auf „Best&auml;tigt“, wenn er trotzdem kommen soll."
+      : data.why === "offer"
+        ? "der Gast wollte den Tisch von der Warteliste, hat Karte oder Anzahlung aber nicht rechtzeitig hinterlegt. Der Tisch ist wieder frei, und der Gast steht wieder auf der Warteliste."
+        : data.title
+          ? "der Gast hat nicht rechtzeitig bezahlt. Die Zeit ist wieder frei, der Gast wei&szlig; Bescheid."
+          : "der Gast hat Karte oder Anzahlung nicht rechtzeitig hinterlegt. Der Tisch ist wieder frei, der Gast wei&szlig; Bescheid.";
+  return {
+    subject: subjectLine(`Zusage verfallen: ${what}, ${shortDay(data.date)}, ${data.time} Uhr – ${data.guest.name || "Gast"}`),
+    html: wrap(
+      `
+    ${headline("Eine Zusage ist verfallen")}
+    ${paragraph("Guten Tag,")}
+    ${paragraph(intro)}
+    ${block([
+      ...(data.title ? [row("Aktivit&auml;t", h(data.title))] : []),
+      row("Datum und Uhrzeit", `${h(formatEmailDate(data.date, "de"))}, ${h(data.time)} Uhr`),
+      row("Personen", h(data.partySize)),
+      ...guestRows(data.guest),
+    ])}
+    ${primaryButton(data.adminUrl, data.title ? "Buchungen öffnen" : "Reservierung öffnen")}
     ${replyHint(data.guest)}
   `,
       data.restaurant,

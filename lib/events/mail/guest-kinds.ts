@@ -32,6 +32,10 @@ export const GUEST_MAIL_KINDS = {
   "waitlist.closed": "Warteliste geschlossen",
   /** The link to a booking whose card or deposit is still missing. */
   "reservation.pay": "Link zum Abschließen",
+  /** The restaurant said yes to a group; the link to its card or deposit. */
+  "reservation.invited": "Zusage mit Link für Karte oder Anzahlung",
+  /** After such a yes, and nothing came in time. */
+  "reservation.unpaid": "Zusage verfallen",
   /** The link to a fee the guest's bank declined. */
   "reservation.fee": "Link zum Bezahlen der Gebühr",
   /** What was collected, and what for. */
@@ -45,6 +49,11 @@ export const GUEST_MAIL_KINDS = {
   /** Cancelled by the restaurant. */
   "signup.removed": "Stornierung der Anmeldung",
   "signup.unconfirmed": "Bestätigung zurückgenommen",
+  /** The link to a sign-up that is not paid yet. */
+  "signup.pay": "Link zum Bezahlen",
+  "signup.refund": "Erstattung",
+  /** The event takes place at another time. */
+  "signup.moved": "Neuer Termin",
   "event.cancelled": "Absage der Veranstaltung",
 
   "activity.confirmed": "Bestätigung der Buchung",
@@ -54,6 +63,10 @@ export const GUEST_MAIL_KINDS = {
   /** Cancelled or declined by the restaurant. */
   "activity.removed": "Stornierung der Buchung",
   "activity.unconfirmed": "Bestätigung zurückgenommen",
+  /** The restaurant said yes to a request; the link to pay. */
+  "activity.invited": "Zusage mit Link zum Bezahlen",
+  "activity.unpaid": "Zusage verfallen",
+  "activity.refund": "Erstattung",
 
   "loyalty.card": "Treuekarte",
 
@@ -81,8 +94,8 @@ export const CONFIRM_WITHIN_MS = 30 * MINUTE;
 export const LINK_GIVEN_UP_AFTER_MS = 24 * HOUR;
 
 /** A link somebody waits for at the screen: late is as good as never. */
-const AT_ONCE = new Set<GuestMailKind>(["account.link", "account.password", "reservation.pay"]);
-const ABOUT_MONEY = new Set<GuestMailKind>(["reservation.fee", "reservation.charged", "reservation.refund"]);
+const AT_ONCE = new Set<GuestMailKind>(["account.link", "account.password", "reservation.pay", "signup.pay"]);
+const ABOUT_MONEY = new Set<GuestMailKind>(["reservation.fee", "reservation.charged", "reservation.refund", "signup.refund", "activity.refund"]);
 /** Pointless once the visit has begun. */
 const BEFORE_THE_VISIT = new Set<GuestMailKind>(["reservation.reminder", "reservation.unanswered"]);
 

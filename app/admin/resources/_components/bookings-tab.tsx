@@ -5,6 +5,8 @@ import { CalendarClock, CalendarPlus, Loader2, Trash2, Users } from "lucide-reac
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
+import { PaymentModal } from "@/components/admin/payment-modal";
+import { paymentWords } from "@/lib/payments/words";
 import { useAccess } from "@/components/access-provider";
 import { api, ApiError } from "@/lib/api";
 import { adminErrorMessage } from "@/lib/admin-errors";
@@ -100,6 +102,9 @@ export function BookingsTab({
   const [entryOpen, setEntryOpen] = useState(false);
   const [question, setQuestion] = useState<Question | null>(null);
   const [notifyGuest, setNotifyGuest] = useState(true);
+  /** After the deadline: the restaurant keeps what was paid. */
+  const [keep, setKeep] = useState(false);
+  const [payment, setPayment] = useState<BookingRow | null>(null);
   const [busy, setBusy] = useState(false);
   const [questionError, setQuestionError] = useState<string | null>(null);
 
@@ -195,12 +200,18 @@ export function BookingsTab({
   };
 
   /** Applies a status and tells what the guest was told. */
-  async function applyStatus(b: BookingRow, next: BookingStatus, options: { notify?: boolean; force?: boolean } = {}) {
+  async function applyStatus(b: BookingRow, next: BookingStatus, options: { notify?: boolean; force?: boolean; keep?: boolean } = {}) {
     const result = await api.admin.updateResourceBooking(b.id, {
       status: next,
       ...(options.notify === false ? { notifyGuest: false } : {}),
       ...(options.force ? { force: true } : {}),
+      ...(options.keep ? { keepPayment: true } : {}),
     });
+    if (next === "confirmed" && result.waitingFor === "payment") {
+      showNotice({ text: `Zugesagt. ${guestName(b.guest)} hat einen Link zum Bezahlen per E-Mail erhalten.` });
+      refresh();
+      return;
+    }
     const mailed = result.guestNotified === true;
     const parts = [
       next === "cancelled"
@@ -225,6 +236,7 @@ export function BookingsTab({
     // Cancelling a booking the guest still expects is asked first.
     if (next === "cancelled" && isComing(b)) {
       setNotifyGuest(true);
+      setKeep(false);
       setQuestionError(null);
       setQuestion({ kind: "cancel", booking: b });
       return;
@@ -247,7 +259,7 @@ export function BookingsTab({
     setQuestionError(null);
     try {
       if (question.kind === "cancel") {
-        await applyStatus(question.booking, "cancelled", { notify: notifyGuest });
+        await applyStatus(question.booking, "cancelled", { notify: notifyGuest, keep });
       } else if (question.kind === "overbook") {
         await applyStatus(question.booking, question.status, { force: true });
       } else {
@@ -280,6 +292,8 @@ export function BookingsTab({
   const filtered = status !== "" || resourceId !== "" || q !== "";
   const qb = question?.booking;
   const qComing = qb ? isComing(qb) : false;
+  const qPaid = qb?.payment?.kind === "ticket" ? qb.payment.paid - qb.payment.refunded : 0;
+  const qLate = !!qb?.payment?.freeUntil && Date.parse(qb.payment.freeUntil) < Date.now();
   const qCanMail = qComing && qb?.guestHasEmail === true;
 
   return (
@@ -435,6 +449,15 @@ export function BookingsTab({
                       {[b.guest.email, b.guest.phone].filter(Boolean).join(", ")}
                     </p>
                   )}
+                  {b.payment && (
+                    <button
+                      type="button"
+                      onClick={() => setPayment(b)}
+                      className="block text-left text-sm text-[var(--color-primary)] underline underline-offset-2 pointer-coarse:min-h-11"
+                    >
+                      {paymentWords(b.payment)}
+                    </button>
+                  )}
                   {b.notes && <p className="text-xs text-[var(--color-on-surface-variant)] mt-1 italic">{b.notes}</p>}
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
@@ -449,7 +472,14 @@ export function BookingsTab({
                         aria-label={`Status der Buchung von ${guestName(b.guest)}`}
                         value={b.status}
                         onChange={(e) => void changeStatus(b, e.target.value as BookingStatus)}
-                        options={STATUS_OPTIONS}
+                        options={
+                          b.status === "pending" && b.waitingFor === "payment"
+                            ? [
+                                { value: "pending", label: "Wartet auf Zahlung" },
+                                { value: "cancelled", label: STATUS_LABEL.cancelled },
+                              ]
+                            : STATUS_OPTIONS
+                        }
                         className="pointer-coarse:min-h-11 pr-2"
                       />
                     </div>
@@ -460,7 +490,7 @@ export function BookingsTab({
                         className="w-2 h-2 rounded-full"
                         style={{ background: STATUS_DOT[b.status] }}
                       />
-                      {STATUS_LABEL[b.status]}
+                      {b.status === "pending" && b.waitingFor === "payment" ? "Wartet auf Zahlung" : STATUS_LABEL[b.status]}
                     </span>
                   )}
                   {canDelete && (
@@ -499,6 +529,10 @@ export function BookingsTab({
             </Button>
           )}
         </div>
+      )}
+
+      {payment?.payment && (
+        <PaymentModal paymentId={payment.payment.id} title={guestName(payment.guest)} onClose={() => setPayment(null)} onChanged={refresh} />
       )}
 
       <BookingForm
@@ -557,6 +591,21 @@ export function BookingsTab({
               </p>
             ) : (
               <>
+                {question.kind === "cancel" && qPaid > 0 && (
+                  <>
+                    <p>
+                      {qLate
+                        ? `Die Frist für eine Erstattung ist vorbei. ${formatPriceCents(qPaid)} gehen trotzdem zurück, wenn Sie sie nicht behalten.`
+                        : `Der Gast bekommt ${formatPriceCents(qPaid)} zurück.`}
+                    </p>
+                    {qLate && (
+                      <label className={CHECK_ROW}>
+                        <input type="checkbox" className="mt-0.5" checked={keep} onChange={(e) => setKeep(e.target.checked)} />
+                        <span>Das Geld behalten</span>
+                      </label>
+                    )}
+                  </>
+                )}
                 {question.kind === "delete" && (
                   <p>
                     Die Buchung wird endgültig gelöscht und erscheint in keiner Liste mehr. Wenn Sie sie nur absagen

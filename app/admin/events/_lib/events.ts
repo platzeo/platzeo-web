@@ -1,4 +1,6 @@
 import { DEFAULT_TIMEZONE, dateStrInTz } from "@/lib/dates";
+import type { PaymentMode } from "@/lib/payments/guarantee";
+import type { PaymentBrief } from "@/lib/payments/words";
 
 export interface EventRow {
   id: string;
@@ -13,6 +15,10 @@ export interface EventRow {
   signupCapacity: number | null;
   signupClosesAt: string | null;
   signupPriceCents: number | null;
+  paymentMode: PaymentMode;
+  refundHours: number;
+  /** Called off: everybody was told and paid back. */
+  cancelledAt: string | null;
   blockEnabled: boolean;
   blockWholeHouse: boolean;
   blockedTableIds: string[];
@@ -31,6 +37,10 @@ export interface SignupRow {
   partySize: number;
   notes: string | null;
   status: "pending" | "confirmed" | "cancelled";
+  /** "payment": the places are held while the guest pays. */
+  waitingFor: "payment" | null;
+  arrivedAt: string | null;
+  payment?: PaymentBrief | null;
   createdAt: string;
 }
 
@@ -75,6 +85,9 @@ const TIME: Intl.DateTimeFormatOptions = {
 export function formatDateTime(iso: string): string {
   return new Date(iso).toLocaleString("de-DE", DAY_TIME);
 }
+
+/** "18:02" */
+export const formatTime = (iso: string) => new Date(iso).toLocaleTimeString("de-DE", TIME);
 
 /** "Mi., 14.10.2026, 18:00 – 22:00 Uhr", with the second day when it ends on another one. */
 export function formatEventTime(startsAt: string, endsAt: string): string {

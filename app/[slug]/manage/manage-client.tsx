@@ -10,14 +10,16 @@
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { Loader2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClass } from "@/components/ui/button";
 import { CalendarLinks } from "@/components/booking/calendar-links";
 import { DetailRow } from "@/components/booking/detail-row";
 import { useStepFocus } from "@/components/booking/use-step-focus";
 import { guestTexts } from "@/components/booking/guest-texts";
 import { PartySizePicker } from "@/components/booking/pickers";
 import { calendarLinks } from "@/lib/calendar-file";
+import { TicketCode } from "@/components/booking/payment/ticket-code";
 import type { ManagePayment } from "@/lib/payments/manage";
+import type { GuestTicket } from "@/lib/tickets/manage";
 import { ChangeForm } from "./change-form";
 import {
   getBookingStrings,
@@ -107,6 +109,8 @@ interface ManageData {
   canCancel?: boolean;
   /** The card or the deposit of a reservation, in sentences (lib/payments/manage.ts). */
   payment?: ManagePayment | null;
+  /** What was paid for a sign-up or an activity, and the code for the door (lib/tickets/manage.ts). */
+  ticket?: GuestTicket | null;
   /** Whether a reservation can be changed online, and what the guest asked for. */
   change?: {
     allowed: boolean;
@@ -136,6 +140,9 @@ interface ManageView {
   cancellationHours: number | null;
 }
 
+/** The sentences about money, whatever it was paid for. */
+const moneyOf = (data: ManageData): ManagePayment | null => data.payment ?? data.ticket ?? null;
+
 function viewOf(data: ManageData, s: { activity: string; event: string }, lang: BookingLang): ManageView | null {
   if (data.booking) {
     const b = data.booking;
@@ -160,7 +167,7 @@ function viewOf(data: ManageData, s: { activity: string; event: string }, lang: 
       time: e.time,
       // With the end, as on the card and in the mail (V2G-501).
       timeText: e.startsAt && e.endsAt ? formatEventTimes(e.startsAt, e.endsAt, lang) : undefined,
-      price: eventPriceLine(e.priceCents, lang, "commitment"),
+      price: data.ticket ? null : eventPriceLine(e.priceCents, lang, "commitment"),
       partySize: e.partySize,
       occasion: null,
       notes: e.notes,
@@ -220,6 +227,14 @@ const STRINGS = {
     activity: "Aktivität",
     event: "Veranstaltung",
     price: "Preis",
+    paid: "Bezahlt",
+    pay: (isTicket: boolean) => (isTicket ? "Jetzt bezahlen" : "Reservierung abschließen"),
+    fewer: "Es kommen weniger",
+    fewerTitle: "Wie viele kommen?",
+    fewerBack: (perPerson: string) => `Für jede Person, die nicht kommt, erhalten Sie ${perPerson} zurück.`,
+    fewerLate: "Die Frist für eine Erstattung ist vorbei, bezahlte Plätze werden nicht erstattet.",
+    fewerDone: "Ihre Anmeldung ist geändert.",
+    fewerSave: "Speichern",
     backToBooking: "Zur Buchungsseite",
     tooLate: (hours: number | null) =>
       hours && hours > 0
@@ -275,6 +290,14 @@ const STRINGS = {
     activity: "Activity",
     event: "Event",
     price: "Price",
+    paid: "Paid",
+    pay: (isTicket: boolean) => (isTicket ? "Pay now" : "Complete reservation"),
+    fewer: "Fewer of us are coming",
+    fewerTitle: "How many are coming?",
+    fewerBack: (perPerson: string) => `For each person who does not come you get ${perPerson} back.`,
+    fewerLate: "The refund deadline is over, places you paid for are not refunded.",
+    fewerDone: "Your sign-up has been changed.",
+    fewerSave: "Save",
     backToBooking: "To the booking page",
     tooLate: (hours: number | null) =>
       hours && hours > 0
@@ -363,6 +386,8 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
   const [cancelled, setCancelled] = useState(false);
   const [changing, setChanging] = useState(false);
+  /** The new number of people of an event sign-up, while the guest picks it. */
+  const [fewer, setFewer] = useState<number | null>(null);
   /** What the last step did, said above the details. */
   const [notice, setNotice] = useState<string | null>(null);
   /** How many come after all, once the guest changed it on the "Wir kommen" page. */
@@ -432,6 +457,26 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
     }
   }
 
+  async function saveFewer(partySize: number) {
+    setAnswering(true);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/booking/${slug}/manage`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token, kind, action: "fewer", partySize }),
+      });
+      if (!res.ok) throw await res.json().catch(() => ({}));
+      setNotice(s.fewerDone);
+    } catch (err: unknown) {
+      setNotice(translateBookingError(err, lang));
+    } finally {
+      setFewer(null);
+      setAnswering(false);
+      reload();
+    }
+  }
+
   async function handleCancel() {
     if (!token) return;
     setCancelling(true);
@@ -446,7 +491,7 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
         const body = await res.json().catch(() => ({}));
         throw body;
       }
-      const answered = (await res.json().catch(() => ({}))) as Pick<ManageData, "payment">;
+      const answered = (await res.json().catch(() => ({}))) as Pick<ManageData, "payment" | "ticket">;
       setCancelled(true);
       setShowCancelConfirm(false);
       setData((d) =>
@@ -455,6 +500,7 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
               ...d,
               canCancel: false,
               payment: answered.payment,
+              ticket: answered.ticket,
               reservation: d.reservation && { ...d.reservation, status: "cancelled" },
               booking: d.booking && { ...d.booking, status: "cancelled" },
               signup: d.signup && { ...d.signup, status: "cancelled" },
@@ -502,6 +548,8 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
   if (!data || !view) return null;
 
   const { guest, reservation } = data;
+  const ticket = data.ticket ?? null;
+  const money = moneyOf(data);
   const statusKey = (view.status in STATUS_COLORS ? view.status : "confirmed") as StatusKey;
   const stillOpen = ["pending", "confirmed"].includes(view.status) && !cancelled;
   // The server says whether cancelling online is still possible (before the
@@ -628,8 +676,8 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
         {view.declined && (
           <p className="text-sm text-[var(--color-on-surface-variant)] mb-5">{s.declinedBody}</p>
         )}
-        {data.payment?.afterCancel && (
-          <p className="text-sm text-[var(--color-on-surface)] mb-5">{data.payment.afterCancel}</p>
+        {money?.afterCancel && (
+          <p className="text-sm text-[var(--color-on-surface)] mb-5">{money.afterCancel}</p>
         )}
 
         <dl className="space-y-3">
@@ -642,6 +690,7 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
             value={String(view.partySize)}
           />
           {view.price && <DetailRow label={s.price} value={view.price} />}
+          {ticket?.paid && <DetailRow label={s.paid} value={ticket.paid} />}
           {view.occasion && <DetailRow label={t.summaryOccasion} value={view.occasion} />}
           {view.customFields.map((f, i) => (
             // Two fields may carry the same label.
@@ -667,7 +716,33 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
         </div>
       )}
 
-      {(canChange || canCancel || tooLate) && (
+      {stillOpen && money?.payUrl && (
+        <a
+          href={money.payUrl}
+          className={buttonClass("primary", "lg", "w-full")}
+        >
+          {s.pay(ticket !== null)}
+        </a>
+      )}
+      {stillOpen && ticket?.code && <TicketCode key={ticket.code} slug={slug} code={ticket.code} lang={lang} />}
+      {canCancel && ticket?.fewer && view.partySize > 1 && fewer === null && !showCancelConfirm && (
+        <Button size="lg" variant="secondary" className="w-full" onClick={() => { setNotice(null); setFewer(view.partySize - 1); }}>
+          {s.fewer}
+        </Button>
+      )}
+      {canCancel && ticket?.fewer && fewer !== null && (
+        <section className="space-y-4">
+          <h3 id="fewer-persons" className="font-semibold text-[var(--color-on-surface)]">{s.fewerTitle}</h3>
+          <PartySizePicker labelledBy="fewer-persons" variant="stepper" value={fewer} min={1} max={view.partySize - 1} onChange={setFewer} t={t} />
+          <p className="text-sm text-[var(--color-on-surface-variant)]">{ticket.fewer.late ? s.fewerLate : s.fewerBack(ticket.fewer.perPerson)}</p>
+          <div className="flex gap-3">
+            <Button size="lg" variant="secondary" className="flex-1 px-4" disabled={answering} onClick={() => setFewer(null)}>{s.keep}</Button>
+            <Button size="lg" className="flex-1 px-4" disabled={answering} onClick={() => saveFewer(fewer)}>{s.fewerSave}</Button>
+          </div>
+        </section>
+      )}
+
+      {(canChange || (canCancel && fewer === null) || tooLate) && (
         <section className="space-y-3">
           {canChange && !showCancelConfirm && (
             <Button
@@ -693,8 +768,8 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
               {s.tooLate(view.cancellationHours)}
             </p>
           )}
-          {canCancel && !showCancelConfirm && data.payment?.free && (
-            <p className="text-sm text-[var(--color-on-surface-variant)]">{data.payment.free}</p>
+          {canCancel && !showCancelConfirm && money?.free && (
+            <p className="text-sm text-[var(--color-on-surface-variant)]">{money.free}</p>
           )}
           {canCancel && !showCancelConfirm && (
             <Button size="lg" variant="secondary" className="w-full" onClick={() => setShowCancelConfirm(true)}>
@@ -705,8 +780,8 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
             <div className="space-y-4">
               <div>
                 <h3 ref={focus} tabIndex={-1} className="font-semibold text-[var(--color-on-surface)] mb-1 outline-none">{s.cancelConfirmTitle[kind]}</h3>
-                {data.payment?.beforeCancel && (
-                  <p className="text-sm text-[var(--color-on-surface)] mb-1">{data.payment.beforeCancel}</p>
+                {money?.beforeCancel && (
+                  <p className="text-sm text-[var(--color-on-surface)] mb-1">{money.beforeCancel}</p>
                 )}
                 <p className="text-sm text-[var(--color-on-surface-variant)]">{s.cancelConfirmBody}</p>
               </div>

@@ -53,5 +53,6 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!result.ok) {
     return bookingErrorResponse(result.reason === "expired" ? "OFFER_EXPIRED" : "WAITLIST_OVER", 410, lang);
   }
-  return Response.json({ status: "confirmed" });
+  // Asked for a card or a deposit first: the page goes on with that.
+  return Response.json({ status: result.payment ? "paying" : "confirmed" });
 }

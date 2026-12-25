@@ -19,6 +19,9 @@ import {
   hasMailAddress,
 } from "@/lib/resource-admin";
 import { loadHours, parseHours, replaceHours, type HoursInput } from "../_lib/hours";
+import { smallestPrice } from "@/lib/tickets/activity";
+import { holdsMoney } from "@/lib/tickets/cancel";
+import { refuseOnline } from "@/lib/tickets/settings";
 import { dispatchActivityBooking } from "@/lib/webhooks";
 
 const NOT_FOUND = { error: "Aktivität nicht gefunden" };
@@ -40,6 +43,8 @@ const UPDATABLE_FIELDS = [
   "priceCents",
   "taxRate",
   "cancellationHours",
+  "paymentMode",
+  "payWithinHours",
   "confirmationMode",
   "isOnlineBookable",
   "isActive",
@@ -201,6 +206,12 @@ export async function PUT(
     });
   }
 
+  const next = { ...before, ...(updates as Partial<typeof before>) };
+  if (sent.has("paymentMode") || next.paymentMode === "online") {
+    const refused = await refuseOnline(restaurantId, { paymentMode: next.paymentMode, cents: smallestPrice(next), priceField: "priceCents" }, before);
+    if (refused) return refused;
+  }
+
   const hoursBefore = hours ? await loadHours(id) : [];
   let updated: typeof resources.$inferSelect | undefined;
   try {
@@ -284,6 +295,8 @@ export async function DELETE(
     if (!resource) return null;
     const coming = await comingBookingsOf(restaurantId, id, tx);
     if (coming.length > 0 && !force) return { deleted: false as const, coming };
+    // Paid bookings are cancelled one by one, so that the money is settled with each.
+    for (const c of coming) if (await holdsMoney(tx, "activity", c.booking.id)) return { paid: true as const };
 
     // Cancelled first, so the bookings that the delete takes along were
     // cancelled on the record. The mails bring what they say, because the
@@ -330,6 +343,7 @@ export async function DELETE(
   });
   if (!result) return apiError("NOT_FOUND", NOT_FOUND);
 
+  if ("paid" in result) return apiError("BOOKING_HAS_PAYMENT", { error: "Für diese Aktivität haben Gäste schon bezahlt. Bitte stornieren Sie zuerst diese Buchungen." });
   const { coming } = result;
   const guestsWithEmail = coming.filter((c) => hasMailAddress(c.guest)).length;
   if (!result.deleted) {

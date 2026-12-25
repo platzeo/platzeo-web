@@ -46,6 +46,18 @@ export const API_ERRORS = {
 
   // ── Events (app/api/admin/events) ─────────────────────────────────
   EVENT_HAS_SIGNUPS: { status: 409, error: "Für diese Veranstaltung gibt es noch Anmeldungen. Beim Löschen werden sie storniert." },
+  EVENT_HAS_PAYMENTS: { status: 409, error: "Für diese Veranstaltung haben Gäste schon bezahlt. Sagen Sie sie ab, dann bekommen alle ihr Geld zurück." },
+  CANCELLED_EVENT_HAS_PAYMENTS: { status: 409, error: "Zu dieser abgesagten Veranstaltung gehört noch Geld von Gästen. Löschen können Sie sie, wenn alles erstattet ist, spätestens nach dem Termin." },
+  EVENT_OVER: { status: 409, error: "Diese Veranstaltung ist vorbei oder schon abgesagt." },
+  BOOKING_HAS_PAYMENT: { status: 409, error: "Der Gast hat bezahlt. Bitte stornieren Sie, dann ist auch das Geld geklärt." },
+  GUEST_IS_PAYING: { status: 409, error: "Der Gast bezahlt noch. Bis dahin können Sie nur stornieren." },
+  PAID_PARTY_LARGER: { status: 409, error: "Für mehr Personen braucht es eine eigene Anmeldung, bezahlt ist nur die bisherige Zahl." },
+  TICKETS_NEED_ACCOUNT: { status: 409, error: "Ihr Stripe-Konto kann gerade keine Zahlungen annehmen. Stellen Sie die Aktivität auf „Vor Ort zahlen“, dann können Sie zusagen." },
+  TICKET_UNKNOWN: { status: 404, error: "Dieser Code gehört zu keiner Anmeldung in diesem Restaurant." },
+  TICKET_CANCELLED: { status: 409, error: "Diese Anmeldung ist storniert." },
+  TICKET_UNPAID: { status: 409, error: "Diese Anmeldung ist noch nicht bezahlt." },
+  TICKET_REFUNDED: { status: 409, error: "Das Geld für diese Anmeldung ging an den Gast zurück." },
+  TICKET_OTHER_DAY: { status: 409, error: "Dieser Code ist für eine andere Veranstaltung." },
   EVENT_FULL: { status: 409, error: "So viele Plätze sind bei dieser Veranstaltung nicht mehr frei." },
 
   // ── Activities (app/api/admin/resources, resource-categories, resource-bookings) ──

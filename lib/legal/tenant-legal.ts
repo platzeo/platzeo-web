@@ -9,6 +9,7 @@ import { db } from "@/lib/db";
 import { connections, restaurants } from "@/lib/db/schema";
 import { newsletterOffered } from "@/lib/integrations/newsletter";
 import { isNewsletterKind, isTrackingKind, type NewsletterKind, type TrackingKind } from "@/lib/integrations/services";
+import { paymentsConfigured } from "@/lib/payments/config";
 import { readImpressum, type ImpressumData } from "./impressum";
 
 export type TenantLegalFacts = {
@@ -24,7 +25,7 @@ export type TenantLegalFacts = {
    * kept: the notice describes what is processed, not only what is
    * advertised today.
    */
-  offers: { events: boolean; activities: boolean; loyalty: boolean; newsletter: boolean };
+  offers: { events: boolean; activities: boolean; loyalty: boolean; newsletter: boolean; payments: boolean };
   /** The services the restaurant connected that get data of guests. */
   services: { newsletter: NewsletterKind | null; statistics: TrackingKind[] };
 };
@@ -56,6 +57,12 @@ async function load(slug: string): Promise<TenantLegalFacts | null> {
         or exists (select 1 from "loyalty_cards" c join "loyalty_programs" p on p."id" = c."program_id"
                    where p."restaurant_id" = "restaurants"."id")
       )`,
+      payments: sql<boolean>`(
+        "restaurants"."guarantee_mode" <> 'off'
+        or exists (select 1 from "events" e where e."restaurant_id" = "restaurants"."id" and e."payment_mode" = 'online')
+        or exists (select 1 from "resources" x where x."restaurant_id" = "restaurants"."id" and x."payment_mode" = 'online')
+        or exists (select 1 from "guest_payments" p where p."restaurant_id" = "restaurants"."id")
+      )`,
       newsletterConsents: sql<boolean>`exists (
         select 1 from "guests" g where g."restaurant_id" = "restaurants"."id" and g."marketing_consent"
       )`,
@@ -78,6 +85,7 @@ async function load(slug: string): Promise<TenantLegalFacts | null> {
       activities: !!r.activities,
       loyalty: !!r.loyalty,
       newsletter: !!r.newsletterEnabled || !!r.newsletterConsents,
+      payments: paymentsConfigured() && !!r.payments,
     },
     services: { newsletter: connected.find(isNewsletterKind) ?? null, statistics: connected.filter(isTrackingKind).sort() },
   };

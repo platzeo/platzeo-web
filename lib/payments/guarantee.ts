@@ -9,6 +9,12 @@ import { dateStrInTz, timeStrInTz, zonedDateTime } from "@/lib/dates";
 
 export type PaymentLang = "de" | "en";
 
+/** "ticket": an event or an activity, paid in full. */
+export type PaymentKind = "card" | "deposit" | "ticket";
+export type PaymentSubject = "reservation" | "signup" | "activity";
+/** How an event or an activity is paid. */
+export type PaymentMode = "on_site" | "online";
+
 /** Our share of money that was collected: 1.5 %. */
 export const FEE_PER_MILLE = 15;
 
@@ -23,7 +29,9 @@ export const CHARGE_HOURS_AFTER_VISIT = 24;
 
 /** What a guest agrees to. Stored word for word (payment_terms). */
 export type AcceptedTerms = {
-  kind: "card" | "deposit";
+  kind: PaymentKind;
+  /** The event or the activity; a reservation has none. */
+  title?: string;
   /** Start of the visit and the moment until which cancelling is free, as ISO strings. */
   visit: string;
   deadline: string;
@@ -75,7 +83,7 @@ export function formatMoment(at: Date, lang: PaymentLang): string {
 }
 
 /** The guest may show that the damage was smaller (§ 309 Nr. 5 BGB). Part of every agreement. */
-const SMALLER_DAMAGE = {
+export const SMALLER_DAMAGE = {
   de: "Sie können nachweisen, dass dem Restaurant kein oder ein geringerer Schaden entstanden ist.",
   en: "You may show that the restaurant had no damage or a smaller one.",
 };

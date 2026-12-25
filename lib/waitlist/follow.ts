@@ -23,5 +23,10 @@ export async function offerFollows(tx: Tx, before: Reservation, after: Reservati
     .set({ status: "waiting", reservationId: null, fitsAt: null, lastOfferEndedAt: now, updatedAt: now })
     .where(offered)
     .returning();
-  if (entry) await queueWaitlistMail(tx, "waitlist.offer_ended", entry, { moment: now, withdrawn: true, now });
+  if (entry) await queueWaitlistMail(tx, "waitlist.offer_ended", entry, {
+      moment: now,
+      // Not paid in time it ran out, else the restaurant took it back.
+      withdrawn: before.waitingFor !== "payment",
+      now,
+    });
 }

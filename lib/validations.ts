@@ -312,6 +312,7 @@ export const restaurantUpdateSchema = z.object({
     .optional(),
   guaranteeFromPartySize: boundedRule("guaranteeFromPartySize").optional(),
   guaranteeDeadlineHours: boundedRule("guaranteeDeadlineHours").optional(),
+  guaranteePayHours: boundedRule("guaranteePayHours").optional(),
   tableWarningMinutes: boundedRule("tableWarningMinutes").optional(),
   noShowWarnAfter: boundedRule("noShowWarnAfter").optional(),
   noShowAsksFirst: z.boolean().optional(),
@@ -752,6 +753,14 @@ const eventPriceField = z
   .nullable()
   .optional();
 
+/** "online": paid with the booking, on the restaurant's Stripe account (lib/tickets). */
+const paymentModeField = z.enum(["on_site", "online"], "Bitte wählen Sie, wie bezahlt wird.");
+const refundHoursField = z
+  .number("Bitte eine Zahl eingeben.")
+  .int("Bitte eine ganze Zahl eingeben.")
+  .min(0, "Mindestens 0 Stunden.")
+  .max(2160, "Höchstens 2160 Stunden (90 Tage).");
+
 export const eventCreateSchema = z.object({
   title: eventTitleField,
   slug: eventSlugField,
@@ -764,6 +773,8 @@ export const eventCreateSchema = z.object({
   signupCapacity: eventCapacityField,
   signupClosesAt: eventInstantField.nullable().optional(),
   signupPriceCents: eventPriceField,
+  paymentMode: paymentModeField.optional(),
+  refundHours: refundHoursField.optional(),
   blockEnabled: z.boolean().optional().default(false),
   blockWholeHouse: z.boolean().optional().default(false),
   blockedTableIds: z.array(z.string().uuid()).optional().default([]),
@@ -795,6 +806,8 @@ export const eventUpdateSchema = z.object({
   signupCapacity: eventCapacityField,
   signupClosesAt: eventInstantField.nullable().optional(),
   signupPriceCents: eventPriceField,
+  paymentMode: paymentModeField.optional(),
+  refundHours: refundHoursField.optional(),
   blockEnabled: z.boolean().optional(),
   blockWholeHouse: z.boolean().optional(),
   blockedTableIds: z.array(z.string().uuid()).optional(),
@@ -835,6 +848,9 @@ export const eventStaffSignupSchema = z.object({
 });
 
 export const eventSignupSchema = z.object({
+  // A random key of the browser, for an event that is paid with the sign-up:
+  // the same browser gets its payment again.
+  browserKey: z.string().min(20).max(100).optional(),
   firstName: z.string().trim().min(1, "Vorname ist erforderlich").max(100),
   lastName: z.string().trim().min(1, "Nachname ist erforderlich").max(100),
   email: publicEmailField,
@@ -900,6 +916,8 @@ export const resourceBaseSchema = z.object({
   priceCents: z.number().int().min(0).max(1_000_000).optional(),
   taxRate: z.number().int().min(0).max(50).optional(),
   cancellationHours: z.number().int().min(0).max(720).optional(),
+  paymentMode: paymentModeField.optional(),
+  payWithinHours: z.number().int("Bitte eine ganze Zahl eingeben.").min(1, "Mindestens 1 Stunde.").max(336, "Höchstens 336 Stunden (14 Tage).").optional(),
   confirmationMode: z.enum(["instant", "request"]).optional(),
   isOnlineBookable: z.boolean().optional(),
   isActive: z.boolean().optional(),
@@ -972,6 +990,8 @@ export const resourceBlockSchema = z.object({
 });
 
 export const resourceBookingPublicSchema = z.object({
+  // As for an event sign-up.
+  browserKey: z.string().min(20).max(100).optional(),
   resourceId: z.string().uuid(),
   startsAt: z.string(),
   endsAt: z.string(),

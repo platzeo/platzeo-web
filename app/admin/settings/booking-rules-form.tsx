@@ -47,6 +47,7 @@ interface RulesRestaurant {
   guaranteeCentsPerPerson: number;
   guaranteeFromPartySize: number;
   guaranteeDeadlineHours: number;
+  guaranteePayHours: number;
 }
 
 type GuaranteeMode = "off" | "card" | "deposit";
@@ -70,6 +71,7 @@ const NUMBER_FIELDS: { key: BookingRuleKey; label: string }[] = [
 const GUARANTEE_FIELDS: typeof NUMBER_FIELDS = [
   { key: "guaranteeFromPartySize", label: "Ab … Personen" },
   { key: "guaranteeDeadlineHours", label: "Kostenlos stornierbar bis … Std. vorher" },
+  { key: "guaranteePayHours", label: "Zeit für Karte oder Anzahlung nach Ihrer Zusage (Std.)" },
 ];
 
 type StayRow = { key: number; size: string; minutes: string };
@@ -116,6 +118,7 @@ function stateOf(r: RulesRestaurant): FormState {
       autoNoShowMinutes: String(r.autoNoShowMinutes ?? 30),
       guaranteeFromPartySize: String(r.guaranteeFromPartySize),
       guaranteeDeadlineHours: String(r.guaranteeDeadlineHours),
+      guaranteePayHours: String(r.guaranteePayHours),
     },
     waitlistEnabled: r.waitlistEnabled,
     areaChoiceEnabled: r.areaChoiceEnabled,
@@ -550,6 +553,8 @@ export function BookingRulesForm({
                   />
                   {number("guaranteeFromPartySize")}
                   {number("guaranteeDeadlineHours")}
+                  {/* Groups ask first, and leave their card after the yes. */}
+                  {form.groupRequestsEnabled && number("guaranteePayHours")}
                 </div>
                 <p className="text-xs text-[var(--color-on-surface-variant)]">
                   Eine hinterlegte Karte kostet nichts. Auf eingezogene Beträge fallen 1,5 % Platzeo-Gebühr und die Gebühren von Stripe an.

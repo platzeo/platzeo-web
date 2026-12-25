@@ -220,6 +220,7 @@ export type ResourceBookingListItem = ResourceBookingRow & {
   guest: BookingGuest | null;
   /** Whether a mail can reach the guest. */
   guestHasEmail: boolean;
+  payment?: PaymentBrief | null;
 };
 
 /** Answer of POST /api/admin/resource-bookings. */
@@ -241,7 +242,8 @@ export type UpdatedResourceBooking = ResourceBookingRow & {
 export type EventRow = Row<typeof events>;
 /** An event of GET /api/admin/events: sign-ups and the seats they take. */
 export type EventListItem = EventRow & { signupCount: number; signupPersons: number };
-export type EventSignupRow = Row<typeof eventSignups>;
+/** With how it is paid, in the list of an event. */
+export type EventSignupRow = Row<typeof eventSignups> & { payment?: PaymentBrief | null };
 
 // ── Analytics ───────────────────────────────────────────────────────
 

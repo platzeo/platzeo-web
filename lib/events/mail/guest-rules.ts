@@ -53,6 +53,8 @@ const NEEDS: Partial<Record<GuestMailKind, readonly string[]>> = {
   "waitlist.offer": ["offered"],
   "waitlist.offer_ended": ["waiting"],
   "reservation.pay": ["pending"],
+  "reservation.invited": ["pending"],
+  "reservation.unpaid": ["cancelled"],
   "reservation.fee": ["no_show", "cancelled"],
   "reservation.charged": ["no_show", "cancelled"],
   "reservation.refund": ["pending", "confirmed", "seated", "completed", "cancelled", "no_show"],
@@ -60,6 +62,13 @@ const NEEDS: Partial<Record<GuestMailKind, readonly string[]>> = {
   "signup.cancelled": ["cancelled"],
   "signup.removed": ["cancelled"],
   "signup.unconfirmed": ["pending"],
+  "event.cancelled": ["cancelled"],
+  "signup.moved": ["pending", "confirmed"],
+  "signup.pay": ["pending"],
+  "signup.refund": ["pending", "confirmed", "cancelled"],
+  "activity.invited": ["pending"],
+  "activity.unpaid": ["cancelled"],
+  "activity.refund": ["pending", "confirmed", "completed", "cancelled", "no_show"],
   "activity.confirmed": ["confirmed"],
   "activity.received": ["pending"],
   "activity.cancelled": ["cancelled"],
@@ -77,6 +86,8 @@ const NAMES_THE_VISIT = new Set<string>([
   "reservation.reminder",
   "reservation.unanswered",
   "reservation.change_declined",
+  "signup.confirmed",
+  "signup.moved",
 ]);
 
 const ABOUT_ONE_VISIT = new Set<GuestMailKind>(["reservation.reminder", "reservation.unanswered", "reservation.review"]);
@@ -128,10 +139,10 @@ export function decide(
     if (taken && taken.status !== "sent") return { send: false, reason: "told" };
   }
 
-  if (mail.kind === "reservation.changed") {
+  if (mail.kind === "reservation.changed" || mail.kind === "signup.moved") {
     // A mail that left after the change was queued named the visit as it is.
     const sentSince = !!last?.processedAt && last.processedAt > mail.createdAt;
-    const unsaidMove = unsaid.some((h) => h.kind === "reservation.changed");
+    const unsaidMove = unsaid.some((h) => h.kind === mail.kind);
     const known = last && NAMES_THE_VISIT.has(last.kind) && (sentSince || unsaidMove) ? last.about : null;
     const previous = known ?? mail.previous ?? null;
     if (previous === now.about) return told;

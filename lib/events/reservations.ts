@@ -162,7 +162,7 @@ export async function recordReservationChanged(
     after: Reservation;
     guest?: GuestName | null;
     /** The unconfirmed or unpaid booking ran out of time; nobody acted. */
-    expired?: boolean | "payment";
+    expired?: boolean | "payment" | "invited";
     /** One of many changed at once: only the first tells the devices and the open screens. */
     silent?: boolean;
   },
@@ -195,8 +195,17 @@ export async function recordReservationChanged(
         ? {
             ...common,
             action: "reservation.expired",
-            summary: `Reservierung verfallen, ${input.expired === "payment" ? "nicht bezahlt" : "E-Mail-Adresse nicht bestätigt"}: ${label}`,
+            summary: `Reservierung verfallen, ${
+              input.expired === "invited" ? "Karte oder Anzahlung fehlt" : input.expired === "payment" ? "nicht bezahlt" : "E-Mail-Adresse nicht bestätigt"
+            }: ${label}`,
             changes,
+            // The restaurant had said yes, or offered the table, and counts on them.
+            ...(input.expired === "invited" || (input.expired === "payment" && before.offeredUntil)
+              ? {
+                  push: pushFor("reservation.cancelled", after, guest),
+                  mail: { kind: "booking.unpaid" as const, entityId: after.id, payload: { of: "reservation", ...(before.offeredUntil ? { offer: true } : {}) } },
+                }
+              : {}),
           }
         : {
             ...common,

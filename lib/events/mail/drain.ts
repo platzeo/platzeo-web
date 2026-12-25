@@ -48,6 +48,7 @@ import {
   eventSignupNotice,
   reservationNotice,
   seriesNotice,
+  unpaidNotice,
   waitlistNotice,
   type NoticeGuest,
   type NoticeMail,
@@ -57,7 +58,10 @@ import { sendMail } from "@/lib/email/transport";
 import { reportError } from "@/lib/error-report";
 import { isDeletedGuestEmail, isPlaceholderEmail } from "@/lib/guest-placeholder";
 import { buildDisputeMail, buildFeeDueMail, buildRefundFailedMail, queueFeeDueMails } from "@/lib/payments/owner-mails";
+import { stillPaid } from "./guest-money";
 import type { SeriesOutcome } from "@/lib/series/make";
+import { paymentOf } from "@/lib/payments/store";
+import { aboutPayment, adminTarget } from "@/lib/payments/subjects";
 import { goesToOwner, wantsMail, type RestaurantMailKind } from "./kinds";
 import { loadNotificationSettings, resolveOwners, resolveRecipients } from "./settings";
 
@@ -290,6 +294,7 @@ async function buildEventSignup(row: OutboxRow, restaurant: NoticeRestaurant): P
       date: dateStrInTz(event.startsAt),
       time: timeStrInTz(event.startsAt),
       partySize: signup.partySize,
+      paid: await stillPaid({ type: "signup", id: signup.id }, "de"),
       notes: signup.notes,
       seatsTaken: taken,
       capacity: event.signupCapacity,
@@ -326,8 +331,33 @@ async function buildActivityBooking(row: OutboxRow, restaurant: NoticeRestaurant
       time: timeStrInTz(booking.startsAt),
       endTime: timeStrInTz(booking.endsAt),
       partySize: booking.partySize,
+      paid: await stillPaid({ type: "activity", id: booking.id }, "de"),
       notes: booking.notes,
       adminUrl: adminOpenUrl(row.restaurantId, { activity: booking.id }),
+    }),
+  };
+}
+
+/** A yes that ended because nobody paid. */
+async function buildUnpaid(row: OutboxRow, restaurant: NoticeRestaurant): Promise<Built> {
+  if (!row.entityId) return { skip: "gone" };
+  const type = (row.payload as { of?: unknown }).of === "activity" ? "activity" : "reservation";
+  const about = await aboutPayment(db, { id: row.entityId, subjectType: type, subjectId: row.entityId });
+  if (!about?.guest || isDeletedGuestEmail(about.guest.email)) return { skip: "gone" };
+  if (about.status !== "cancelled") return { skip: "outdated" };
+  const person = noticeGuest(about.guest);
+  const refused = !!(await paymentOf(type, row.entityId))?.refusedAt;
+  return {
+    replyTo: person.email || null,
+    mail: unpaidNotice({
+      why: refused ? "refused" : (row.payload as { offer?: unknown }).offer === true ? "offer" : "late",
+      restaurant,
+      guest: person,
+      title: about.title,
+      date: dateStrInTz(about.start),
+      time: timeStrInTz(about.start),
+      partySize: about.partySize,
+      adminUrl: adminOpenUrl(row.restaurantId, adminTarget(about)),
     }),
   };
 }
@@ -405,6 +435,8 @@ function build(row: OutboxRow, restaurant: NoticeRestaurant, now: Date): Promise
     case "resource.booking":
     case "resource.booking.cancelled":
       return buildActivityBooking(row, restaurant);
+    case "booking.unpaid":
+      return buildUnpaid(row, restaurant);
     case "summary.daily":
       return buildSummary(row, restaurant, now);
     case "payment.dispute":

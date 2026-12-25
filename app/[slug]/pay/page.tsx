@@ -34,9 +34,9 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   return { title: `${headingOf(query, lang)} – ${r.pageTitle || r.name}` };
 }
 
-/** `for=fee`: the link of the mail about a declined fee. */
+/** `for=fee`: the link of the mail about a declined fee. `for=ticket`: an event or an activity. */
 const headingOf = (query: { for?: string | string[] }, lang: "de" | "en") =>
-  query.for === "fee" ? paymentTexts(lang).feeTitle : paymentTexts(lang).title;
+  query.for === "fee" ? paymentTexts(lang).feeTitle : query.for === "ticket" ? paymentTexts(lang).ticket.title : paymentTexts(lang).title;
 
 export default async function PayPage({ params, searchParams }: Props) {
   const { slug } = await params;

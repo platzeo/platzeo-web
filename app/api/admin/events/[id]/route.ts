@@ -1,7 +1,7 @@
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { events, eventSignups, tables } from "@/lib/db/schema";
-import { and, eq, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import { belongsToRestaurant } from "@/lib/permissions/ownership";
 import { eventUpdateSchema } from "@/lib/validations";
@@ -10,7 +10,9 @@ import { FOREIGN_IMAGE_MESSAGE } from "@/lib/own-image";
 import { apiError, isUniqueViolation, readJson, validationError } from "@/lib/api-errors";
 import { eventDateErrors, parseEventInstant } from "@/lib/event-rules";
 import { signupDeadlineError } from "@/lib/event-signup-deadline";
-import { keepWaitingSignupMails, queueGuestMail, signupSnapshot } from "@/lib/events/mail/guest-queue";
+import { bookingLock } from "@/lib/availability";
+import { dateStrInTz } from "@/lib/dates";
+import { keepWaitingSignupMails, queueGuestMail, queueSignupMail, signupSnapshot } from "@/lib/events/mail/guest-queue";
 import { deletedOf, guestsOfSignups } from "@/lib/guests/deleted-bookings";
 import { recordEvent, diff, touched } from "@/lib/events";
 import {
@@ -20,6 +22,8 @@ import {
   seatUsage,
   slugTaken,
 } from "../_lib/shared";
+import { holdsMoney } from "@/lib/tickets/cancel";
+import { refuseOnline } from "@/lib/tickets/settings";
 import { dispatchSignup } from "@/lib/webhooks";
 
 export async function GET(
@@ -35,6 +39,11 @@ export async function GET(
   return Response.json(row);
 }
 
+/**
+ * Changes an event. A new start is told to everybody who is signed up, by
+ * mail; `guestsNotified` in the answer says how many. Who paid before gets
+ * everything back until the new start (lib/tickets/terms.ts).
+ */
 export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
@@ -46,6 +55,8 @@ export async function PUT(
   // The row as it was: for the checks across fields and for the audit diff.
   const before = await loadEvent(id, ctx.restaurantId);
   if (!before) return eventNotFound();
+  // Called off is final: the guests have been told and paid back.
+  if (before.cancelledAt) return apiError("EVENT_OVER");
 
   const body = await readJson(request);
   if (body instanceof Response) return body;
@@ -73,6 +84,8 @@ export async function PUT(
   if (data.signupClosesAt !== undefined)
     updates.signupClosesAt = data.signupClosesAt ? parseEventInstant(data.signupClosesAt) : null;
   if (data.signupPriceCents !== undefined) updates.signupPriceCents = data.signupPriceCents;
+  if (data.paymentMode !== undefined) updates.paymentMode = data.paymentMode;
+  if (data.refundHours !== undefined) updates.refundHours = data.refundHours;
   if (data.blockEnabled !== undefined) updates.blockEnabled = data.blockEnabled;
   if (data.blockWholeHouse !== undefined) updates.blockWholeHouse = data.blockWholeHouse;
   if (data.blockedTableIds !== undefined) updates.blockedTableIds = data.blockedTableIds;
@@ -105,13 +118,43 @@ export async function PUT(
     return validationError({ blockedTableIds: "Tisch nicht gefunden" });
   }
 
+  const takesSignups = updates.signupEnabled ?? before.signupEnabled;
+  const price = updates.signupPriceCents !== undefined ? updates.signupPriceCents : before.signupPriceCents;
+  if (takesSignups) {
+    const refused = await refuseOnline(ctx.restaurantId, { paymentMode: updates.paymentMode, cents: price ?? 0, priceField: "signupPriceCents" }, before);
+    if (refused) return refused;
+  }
+
   let updated: typeof events.$inferSelect | undefined;
+  let guestsNotified = 0;
   try {
-    [updated] = await db
-      .update(events)
-      .set(updates)
-      .where(and(eq(events.id, before.id), eq(events.restaurantId, ctx.restaurantId)))
-      .returning();
+    updated = await db.transaction(async (tx) => {
+      // Whoever signs up right now does it for the old start or the new one, and in the first case hears of the new one.
+      await tx.execute(bookingLock(ctx.restaurantId, before.id, dateStrInTz(before.startsAt)));
+      const mine = and(eq(events.id, before.id), eq(events.restaurantId, ctx.restaurantId), isNull(events.cancelledAt));
+      const [current] = await tx.select().from(events).where(mine).for("update");
+      if (!current) return undefined;
+      const moved = updates.startsAt !== undefined && updates.startsAt.getTime() !== current.startsAt.getTime();
+      const [row] = await tx
+        .update(events)
+        .set({ ...updates, ...(moved ? { movedAt: updates.updatedAt } : {}) })
+        .where(mine)
+        .returning();
+      if (moved && row.endsAt > new Date()) {
+        const signups = await tx
+          .select()
+          .from(eventSignups)
+          .where(and(eq(eventSignups.eventId, row.id), inArray(eventSignups.status, ["pending", "confirmed"])))
+          .orderBy(asc(eventSignups.id));
+        for (const signup of signups) {
+          // Whoever is still paying gets a confirmation with the new time.
+          if (signup.waitingFor === "payment" || !mailableAddress(signup.email)) continue;
+          await queueSignupMail(tx, "signup.moved", ctx.restaurantId, row, signup, { previous: current.startsAt, moment: row.updatedAt.toISOString() });
+          guestsNotified++;
+        }
+      }
+      return row;
+    });
   } catch (err) {
     if (isUniqueViolation(err) && updates.slug) {
       return slugTaken(ctx.restaurantId, updates.slug, updates.startsAt ?? before.startsAt);
@@ -135,15 +178,18 @@ export async function PUT(
         "signupCapacity",
         "signupClosesAt",
         "signupPriceCents",
+        "paymentMode",
+        "refundHours",
         "blockEnabled",
         "blockWholeHouse",
       ]),
       // A long text, an image path and a list of table ids: changed, no values.
       ...touched(before, updated, ["description", "imageUrl", "blockedTableIds"]),
     ],
+    ...(guestsNotified > 0 ? { meta: { guestsNotified } } : {}),
   });
 
-  return Response.json(updated);
+  return Response.json({ ...updated, guestsNotified });
 }
 
 /**
@@ -174,6 +220,12 @@ export async function DELETE(
     const ended = row.endsAt.getTime() <= Date.now();
     const usage = ended ? { signups: 0, persons: 0 } : await seatUsage(row.id, tx);
     if (usage.signups > 0 && !force) return { refused: usage };
+    // Their money is given back when the event is called off, and the list of
+    // it stays: deleting would take both away.
+    if (!ended) {
+      const all = await tx.select({ id: eventSignups.id }).from(eventSignups).where(eq(eventSignups.eventId, row.id));
+      for (const { id: signupId } of all) if (await holdsMoney(tx, "signup", signupId)) return { paid: true as const, off: row.cancelledAt !== null };
+    }
 
     const guests =
       usage.signups > 0
@@ -202,6 +254,7 @@ export async function DELETE(
     return { deleted: row, guests, guestsNotified: mailable.length, gone };
   });
   if (!result) return eventNotFound();
+  if (result.paid) return apiError(result.off ? "CANCELLED_EVENT_HAS_PAYMENTS" : "EVENT_HAS_PAYMENTS");
   if (result.refused) {
     return apiError("EVENT_HAS_SIGNUPS", { signups: result.refused.signups, persons: result.refused.persons });
   }

@@ -92,6 +92,8 @@ export interface ReservationChanges {
 export type ReservationUpdateResult = {
   /** The revision after the change. */
   revision?: number;
+  /** "payment": a yes to a group that has to leave a card or a deposit first. */
+  waitingFor?: string | null;
   guestNotified?: "confirmed" | "declined" | "cancelled" | "changed" | "reopened" | "unconfirmed" | null;
 };
 
@@ -732,7 +734,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     async (id: string, newStatus: ReservationStatus, revision?: number, money: { keepPayment?: boolean; refundFee?: boolean } = {}) => {
       const answer = await api.admin.updateReservation(id, { status: newStatus, revision, ...money });
       await Promise.all([refetchReservations(), refetchTables()]);
-      const result: ReservationUpdateResult = { guestNotified: answer?.guestNotified ?? null, revision: answer?.revision };
+      const result: ReservationUpdateResult = { guestNotified: answer?.guestNotified ?? null, revision: answer?.revision, waitingFor: answer?.waitingFor };
       return result;
     },
     [refetchReservations, refetchTables],
