@@ -143,6 +143,7 @@ describe("how long a mail is tried", () => {
   const hours = (kind: GuestMailKind, v: Date | null) => (givenUpAt(kind, v, now).getTime() - now.getTime()) / 3_600_000;
   it("a sign-in link a quarter of an hour, a reminder until the visit, the rest two days at most", () => {
     expect(hours("account.link", null)).toBe(0.25);
+    expect(hours("links.requested", null)).toBe(0.25);
     expect(hours("account.password", null)).toBe(0.25);
     expect(hours("account.password_changed", null)).toBe(48);
     expect(hours("reservation.reminder", visit(24))).toBe(24);

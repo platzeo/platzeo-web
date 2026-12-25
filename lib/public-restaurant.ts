@@ -77,6 +77,7 @@ export async function loadPublicRestaurant(slug: string) {
       bookingLanguage: restaurants.bookingLanguage,
       // Form Fields
       phoneVisible: restaurants.phoneVisible,
+      phoneRequired: restaurants.phoneRequired,
       notesVisible: restaurants.notesVisible,
       occasionVisible: restaurants.occasionVisible,
       occasionOptions: restaurants.occasionOptions,

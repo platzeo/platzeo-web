@@ -158,7 +158,7 @@ function Settings() {
           {activeTab === "notifications" && <NotificationsForm />}
 
           {/* ── What guests are sent, and in whose words ── */}
-          {activeTab === "messages" && <GuestMessages />}
+          {activeTab === "messages" && <GuestMessages restaurant={r} onSaved={setRestaurant} />}
 
           {/* ── Selling gift vouchers ── */}
           {activeTab === "vouchers" && <VouchersForm />}

@@ -911,7 +911,7 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
           {lockDialog === "lock" ? (
             <p>
               {restaurant.name} wird sofort gesperrt. Inhaber und Team sehen statt des Verwaltungsbereichs eine
-              Sperrseite, die Staff App, API-Schlüssel und verbundene Anwendungen werden abgewiesen, und Gäste
+              Sperrseite, die Team-App, API-Schlüssel und verbundene Anwendungen werden abgewiesen, und Gäste
               können nicht mehr online buchen. Bestehende Reservierungen und alle Daten bleiben erhalten.
             </p>
           ) : (
@@ -962,7 +962,7 @@ export default function RestaurantDetailPage({ params }: { params: Promise<{ id:
         {removing && (
           <p className="text-sm leading-relaxed text-[var(--color-on-surface)]">
             {`${removing.firstName} ${removing.lastName}`.trim() || removing.email} verliert den Zugang zu{" "}
-            {restaurant.name}. Angemeldete Geräte der Staff App und verbundene Anwendungen dieser Person werden
+            {restaurant.name}. Angemeldete Geräte der Team-App und verbundene Anwendungen dieser Person werden
             für dieses Restaurant sofort abgemeldet. Das Konto selbst bleibt bestehen.
           </p>
         )}

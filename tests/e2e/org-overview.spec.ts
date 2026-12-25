@@ -173,7 +173,7 @@ test("switching into a location lands on that restaurant's dashboard", async ({ 
 
   await page.getByRole("button", { name: `Restaurant öffnen: ${second.name}` }).click();
   await expect(page).toHaveURL(/\/admin\/dashboard$/);
-  await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Übersicht" })).toBeVisible();
   expect(await activeRestaurant(page)).toEqual({ id: second.id, via: "organisation" });
   // The dashboard is the one of that restaurant: its booking link, its day.
   await expect(page.locator("main")).toContainText(second.slug);

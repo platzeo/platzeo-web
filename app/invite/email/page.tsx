@@ -296,7 +296,7 @@ function EmailChange() {
                   : "Ihre bisherige Adresse ist wieder die Anmelde-Adresse."
                 : "Die Änderung wird verworfen. Ihre Anmelde-Adresse bleibt, wie sie ist."}
             </li>
-            <li>Alle Sitzungen werden beendet, auch in der Staff App.</li>
+            <li>Alle Sitzungen werden beendet, auch in der Team-App.</li>
             <li>
               Das bisherige Passwort gilt nicht mehr. Wer die Änderung angefordert hat, kannte es. Sie erhalten
               einen Link für ein neues Passwort.

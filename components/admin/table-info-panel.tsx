@@ -299,7 +299,7 @@ export function TableInfoPanel({ table, onClose }: Props) {
               {table.tags.length > 0 && (
                 <DetailRow
                   icon={<Tag className="w-3.5 h-3.5" />}
-                  label="Tags"
+                  label="Merkmale"
                   value={table.tags
                     .map((id) => tagNameById.get(id))
                     .filter(Boolean)

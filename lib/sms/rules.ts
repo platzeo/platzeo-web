@@ -4,6 +4,7 @@
  * page uses it too.
  */
 import { addDaysStr, dateStrInTz } from "@/lib/dates";
+import { VISIT_DAY, type VisitDay } from "@/lib/reminder-time";
 import type { GuestMailKind } from "@/lib/events/mail/guest-kinds";
 
 /** What a restaurant switches on, one by one. */
@@ -157,8 +158,7 @@ export type TextFacts = {
   date: string;
   time: string;
   partySize: number;
-  /** The visit is today. */
-  today: boolean;
+  day: VisitDay;
   /** The short manage link; none for a cancellation. */
   url: string | null;
 };
@@ -181,8 +181,8 @@ export function guestText(f: TextFacts): string {
   const say = {
     "reservation.confirmed": de ? `Ihr Tisch ist reserviert: ${when}, ${persons}.` : `Your table is booked: ${when}, ${persons}.`,
     "reservation.reminder": de
-      ? `Bis ${f.today ? "heute" : "morgen"}! Ihr Tisch: ${when}, ${persons}.`
-      : `See you ${f.today ? "today" : "tomorrow"}! Your table: ${when}, ${persons}.`,
+      ? `Bis ${VISIT_DAY.de[f.day]}! Ihr Tisch: ${when}, ${persons}.`
+      : `See you ${VISIT_DAY.en[f.day]}! Your table: ${when}, ${persons}.`,
     "reservation.changed": de ? `Ihre Reservierung wurde geändert. Neu: ${when}, ${persons}.` : `Your reservation has changed. Now: ${when}, ${persons}.`,
     "reservation.cancelled": de ? `Ihre Reservierung am ${when} ist storniert.` : `Your reservation on ${when} has been cancelled.`,
   }[f.kind];

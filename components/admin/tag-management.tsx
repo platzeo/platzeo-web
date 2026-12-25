@@ -56,7 +56,7 @@ export function TagManagement() {
       }
       cancelForm();
     } catch (err) {
-      setFormError(adminErrorMessage(err, "Der Tag konnte nicht gespeichert werden. Bitte versuchen Sie es erneut."));
+      setFormError(adminErrorMessage(err, "Das Merkmal konnte nicht gespeichert werden. Bitte versuchen Sie es erneut."));
     } finally {
       setSaving(false);
     }
@@ -76,7 +76,7 @@ export function TagManagement() {
       <div className="flex items-center justify-between pb-2">
         <div>
           <h3 className="font-display text-sm font-semibold text-[var(--color-on-surface)]">
-            Tags
+            Merkmale
           </h3>
         </div>
         {canManage && (
@@ -85,7 +85,7 @@ export function TagManagement() {
             className="flex items-center gap-1.5 px-2.5 h-7 pointer-coarse:h-11 pointer-coarse:px-3.5 rounded-md text-xs text-[var(--color-primary)] bg-[var(--color-primary)]/10 hover:bg-[var(--color-primary)]/20 transition-colors"
           >
             <Plus className="w-3 h-3" />
-            Tag
+            Merkmal
           </button>
         )}
       </div>
@@ -99,7 +99,7 @@ export function TagManagement() {
             onCancel={cancelForm}
             saving={saving}
             error={formError}
-            placeholder="Neuer Tag (z.B. Fensterplatz)"
+            placeholder="z. B. Fensterplatz"
           />
         </div>
       )}
@@ -109,14 +109,14 @@ export function TagManagement() {
           <li className="py-6 flex flex-col items-center gap-2 text-center">
             <TagIcon className="w-6 h-6 text-[var(--color-outline-variant)]" />
             <p className="text-xs text-[var(--color-on-surface-variant)]">
-              Noch keine Tags angelegt
+              Noch keine Merkmale angelegt
             </p>
             {canManage && (
               <button
                 onClick={startCreate}
                 className="text-xs pointer-coarse:min-h-11 text-[var(--color-primary)] font-medium hover:underline"
               >
-                Ersten Tag anlegen
+                Erstes Merkmal anlegen
               </button>
             )}
           </li>
@@ -182,7 +182,7 @@ export function TagManagement() {
       <Modal
         open={!!deleteError}
         onClose={() => setDeleteError(null)}
-        title="Tag kann nicht gelöscht werden"
+        title="Merkmal kann nicht gelöscht werden"
       >
         <p className="text-sm text-[var(--color-on-surface)]">{deleteError}</p>
         <div className="flex justify-end mt-4">

@@ -1,10 +1,10 @@
 import { ArrowRight } from "lucide-react";
 import { PricingButton } from "@/components/pricing-button";
+import { MarketingPageShell } from "@/components/marketing/marketing-page";
 import {
   ArrowLink,
   Item,
   ItemGrid,
-  MarketingPageShell,
   PageHeader,
   Section,
   TrialButton,

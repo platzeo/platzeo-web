@@ -44,6 +44,7 @@ export interface BookingStrings {
   lastName: string;
   email: string;
   phoneOptional: string;
+  phoneLabel: string;
   occasionOptional: string;
   pleaseSelect: string;
   notesLabel: string;
@@ -82,6 +83,7 @@ export interface BookingStrings {
   requiredFirstName: string;
   requiredLastName: string;
   requiredEmail: string;
+  requiredPhone: string;
   invalidEmail: string;
   /** Line under a restaurant's own confirmation text: where the mail went. */
   mailSentTo: (email: string) => string;
@@ -117,6 +119,7 @@ export interface BookingStrings {
   menuLink: string;
   /** Link under the booking form to the loyalty sign-up page. */
   loyaltyLink: string;
+  manageLink: string;
   voucherLink: string;
   statistics: string;
   /** `ads`: one of the services measures ads too, which the guest has to know. */
@@ -167,6 +170,7 @@ const STRINGS: Record<"de" | "en", BookingStrings> = {
     lastName: "Nachname",
     email: "E-Mail",
     phoneOptional: "Telefon (optional)",
+    phoneLabel: "Telefon",
     occasionOptional: "Anlass (optional)",
     pleaseSelect: "Bitte wählen",
     notesLabel: "Besondere Wünsche",
@@ -213,6 +217,7 @@ const STRINGS: Record<"de" | "en", BookingStrings> = {
     requiredFirstName: "Vorname ist erforderlich",
     requiredLastName: "Nachname ist erforderlich",
     requiredEmail: "E-Mail ist erforderlich",
+    requiredPhone: "Telefon ist erforderlich",
     invalidEmail: "E-Mail-Adresse ist ungültig",
     mailSentTo: (email: string) => `Eine E-Mail dazu geht an ${email}.`,
     stepDateTime: "Datum & Zeit",
@@ -239,6 +244,7 @@ const STRINGS: Record<"de" | "en", BookingStrings> = {
     requestNow: "Anfrage senden",
     menuLink: "Speisekarte",
     loyaltyLink: "Treuekarte anfordern",
+    manageLink: "Reservierung ändern oder absagen",
     voucherLink: "Gutschein verschenken",
     statistics: "Statistik",
     statisticsAsk: (services, ads) =>
@@ -276,6 +282,7 @@ const STRINGS: Record<"de" | "en", BookingStrings> = {
     lastName: "Last name",
     email: "Email",
     phoneOptional: "Phone (optional)",
+    phoneLabel: "Phone",
     occasionOptional: "Occasion (optional)",
     pleaseSelect: "Please select",
     notesLabel: "Special requests",
@@ -322,6 +329,7 @@ const STRINGS: Record<"de" | "en", BookingStrings> = {
     requiredFirstName: "First name is required",
     requiredLastName: "Last name is required",
     requiredEmail: "Email is required",
+    requiredPhone: "Phone is required",
     invalidEmail: "This email address is not valid",
     mailSentTo: (email: string) => `We have sent an email to ${email}.`,
     stepDateTime: "Date & Time",
@@ -348,6 +356,7 @@ const STRINGS: Record<"de" | "en", BookingStrings> = {
     requestNow: "Send request",
     menuLink: "Menu",
     loyaltyLink: "Get a loyalty card",
+    manageLink: "Change or cancel a reservation",
     voucherLink: "Give a voucher",
     statistics: "Statistics",
     statisticsAsk: (services, ads) =>

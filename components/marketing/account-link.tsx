@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 
 /**
- * "Anmelden", or "Zum Dashboard" for someone who is signed in. The marketing
+ * "Anmelden", or "Zu platzeo" for someone who is signed in. The marketing
  * pages are static, so the session is asked for in the browser: one request
  * to /api/auth/session, which without a session cookie answers without
  * touching the database. Until it answers, the link reads "Anmelden"; both
@@ -20,7 +20,7 @@ export function AccountLink({
   const signedIn = useSignedIn();
   return (
     <Link href="/admin" onClick={onClick} className={className}>
-      {signedIn ? "Zum Dashboard" : "Anmelden"}
+      {signedIn ? "Zu platzeo" : "Anmelden"}
     </Link>
   );
 }

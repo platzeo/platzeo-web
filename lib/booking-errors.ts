@@ -425,6 +425,16 @@ function fieldErrorOf(issue: ValidationIssueLike, field: string): BookingFieldEr
   return { code: "INVALID" };
 }
 
+/** The refusal when the restaurant asks for a phone number and none was sent, or null. */
+export function phoneMissing(
+  restaurant: { phoneVisible: boolean; phoneRequired: boolean },
+  phone: string | undefined,
+  lang: string | null | undefined,
+): ReturnType<typeof bookingFieldErrors> | null {
+  if (!restaurant.phoneVisible || !restaurant.phoneRequired || phone?.trim()) return null;
+  return bookingFieldErrors({ issues: [{ path: ["phone"], code: "too_small", origin: "string", minimum: 1 }] }, lang);
+}
+
 /**
  * Field errors of a failed validation: the first problem of each top-level
  * field, as a code and as a message in `lang`. Spread the result into the

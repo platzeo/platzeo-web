@@ -3,6 +3,7 @@ import { MarketingNav } from "@/components/marketing/nav";
 import { MarketingFooter } from "@/components/marketing/footer";
 import { ArrowLink, SkipLink, headingClass } from "@/components/marketing/page-shell";
 import { DEMO_SLUG, marketingMetadata } from "@/components/marketing/site";
+import { siteFacts } from "@/components/marketing/site-facts";
 import { contactHref } from "@/lib/contact/rules";
 import { restaurantOrigin, rootOrigin } from "@/lib/restaurant-url";
 import {
@@ -18,7 +19,6 @@ import {
 import {
   FOUNDING_PARTNER_OFFER,
   LOYALTY_PRICE,
-  MAX_RESTAURANTS,
   PACK_PRICE,
   euroAmount,
   quotaText,
@@ -198,38 +198,39 @@ function Admin() {
 /* ─── Features ─────────────────────────────────────────────────── */
 const features = [
   {
-    title: "Intelligente Reservierungslogik",
-    description:
-      "Schichten, Zeitslots, Kapazitäten und Turnover-Zeiten nach Personenanzahl, in einer übersichtlichen Oberfläche konfigurierbar.",
+    title: "Gäste ändern und sagen selbst ab",
+    description: "Der Link steht in jeder Bestätigung. Das Telefon klingelt seltener, und der Tisch ist sofort wieder frei.",
   },
   {
-    title: "Tischmanagement und Grundriss",
-    description:
-      "Tische nach Bereichen organisieren, kombinieren und im Grundriss-Editor positionieren. Den Belegungsstatus sehen Sie in Echtzeit.",
+    title: "Warteliste",
+    description: "Ist der Abend voll, tragen sich Gäste ein. Wird ein Tisch frei, bieten Sie ihn mit einem Klick an.",
   },
   {
-    title: "Treueprogramm mit Wallet-Pässen",
-    description:
-      "Stempelkarten oder Punktesystem pro Restaurant, mit digitalen Pässen für Apple Wallet und Google Wallet.",
+    title: "Telefonreservierungen in Sekunden",
+    description: "Name, Uhrzeit, Personen, fertig. Den passenden Tisch wählt platzeo.",
   },
   {
-    title: "Veranstaltungen und Aktivitäten",
-    description:
-      "Veranstaltungen mit Anmeldung und buchbare Aktivitäten, direkt auf Ihrer Buchungsseite.",
+    title: "Umzug aus einem anderen System",
+    description: "Ihre Gäste und die kommenden Reservierungen übernehmen Sie aus einer Excel- oder CSV-Datei.",
   },
   {
-    title: "Embed und WordPress-Plugin",
-    description:
-      "iFrame, JavaScript-Widget oder Buchungs-Button für jede Website. Dazu das offizielle WordPress-Plugin mit Gutenberg-Blöcken.",
-  },
-  {
-    title: "Rollen und Organisationen",
-    description:
-      `Vom Einzelrestaurant bis zu ${MAX_RESTAURANTS} Standorten: Nutzer mit unterschiedlichen Rollen einladen und über mehrere Standorte hinweg verwalten.`,
+    title: "Ihre eigene Domain",
+    description: "Auf Wunsch steht Ihre Buchungsseite unter Ihrem Namen, etwa reservieren.ihr-restaurant.de.",
   },
 ];
 
-function Features() {
+const NO_SHOW_PROTECTION = {
+  title: "Schutz vor No-Shows",
+  description: "Gäste hinterlegen eine Karte oder zahlen an. Ab wie vielen Personen und wie viel, legen Sie fest.",
+};
+const REMINDER = {
+  title: "Weniger leere Tische",
+  description: "Vor dem Besuch erinnert eine E-Mail Ihre Gäste. Wer doch nicht kann, sagt mit einem Klick ab.",
+};
+
+async function Features() {
+  const { noShowProtection } = await siteFacts();
+  const shown = [...features.slice(0, 2), noShowProtection ? NO_SHOW_PROTECTION : REMINDER, ...features.slice(2)];
   return (
     <section className="marketing-gutter grid grid-cols-1 items-start gap-x-8 gap-y-9 pb-[72px] lg:grid-cols-3 lg:pb-32">
       <div className="flex flex-col gap-3.5 lg:sticky lg:top-8 lg:gap-[18px]">
@@ -237,7 +238,7 @@ function Features() {
       </div>
 
       <div className="grid grid-cols-1 gap-x-8 gap-y-9 sm:grid-cols-2 lg:col-span-2 lg:gap-y-[52px]">
-        {features.map(({ title, description }) => (
+        {shown.map(({ title, description }) => (
           <div key={title} className="flex flex-col gap-1.5 lg:gap-2">
             <h3 className="text-xl font-bold leading-tight tracking-[-0.01em] text-[var(--color-primary)] lg:text-[1.375rem]">
               {title}
@@ -254,18 +255,15 @@ function Features() {
 const steps = [
   {
     title: "Restaurant einrichten",
-    description:
-      "Profil anlegen, Öffnungszeiten und Tische konfigurieren. In weniger als 10 Minuten einsatzbereit.",
+    description: "Öffnungszeiten, Tische und Impressum eintragen. Was noch fehlt, sehen Sie auf einen Blick.",
   },
   {
-    title: "Buchungsseite teilen",
-    description:
-      "Ihre Buchungsseite ist unter Ihrer Subdomain sofort erreichbar. Widget auf Ihrer Website einbetten oder das WordPress-Plugin nutzen.",
+    title: "Link teilen",
+    description: "Auf Ihrer Website, bei Instagram oder als QR-Code auf dem Tisch.",
   },
   {
-    title: "Reservierungen verwalten",
-    description:
-      "Alle Buchungen aus allen Kanälen in einem Dashboard. Tische zuweisen, Status pflegen, Gäste kennenlernen.",
+    title: "Gäste empfangen",
+    description: "Neue Reservierungen kommen per E-Mail und stehen sofort im Kalender.",
   },
 ];
 
@@ -290,40 +288,28 @@ function HowItWorks() {
 /* ─── Integrations ──────────────────────────────────────────────── */
 const integrations = [
   {
-    name: "Eigene Subdomain",
-    description: "Eine eigene Adresse für jedes Restaurant unter platzeo.de",
+    name: "Ihre Website",
+    description: "Gäste reservieren dort, wo sie Sie finden",
   },
   {
-    name: "WordPress-Plugin",
-    description: "Gutenberg-Blöcke und Shortcodes, per Login verbunden",
+    name: "WordPress",
+    description: "Mit unserem Plugin, ohne Code",
   },
   {
-    name: "JavaScript-Widget",
-    description: "Per Script-Tag auf jeder Website einbettbar",
-  },
-  {
-    name: "iFrame-Embed",
-    description: "Universell einsetzbar und vollständig konfigurierbar",
+    name: "Newsletter",
+    description: "Brevo, Mailchimp und CleverReach",
   },
   {
     name: "Apple Wallet",
-    description: "Signierte Treuekarten direkt aufs iPhone",
+    description: "Treuekarten auf dem iPhone",
   },
   {
     name: "Google Wallet",
-    description: "Treuekarten per Save-Link für Android-Geräte",
+    description: "Treuekarten auf Android-Handys",
   },
   {
-    name: "REST-API",
-    description: "Restaurantdaten und freie Zeiten für eigene Integrationen",
-  },
-  {
-    name: "Webhooks",
-    description: "Echtzeit-Events bei Buchung, Änderung und Stornierung",
-  },
-  {
-    name: "Staff-App für Android",
-    description: "Reservierungen, Tische und Treuekarten auf Handy und Tablet",
+    name: "Team-App",
+    description: "Für Handys und Tablets mit Android. Auf dem iPad läuft platzeo im Browser",
   },
 ];
 
@@ -409,9 +395,8 @@ function Pricing() {
       <div className="grid grid-cols-1 items-start gap-x-8 gap-y-8 lg:grid-cols-3">
         <div className="flex flex-col gap-3 lg:col-span-2">
           <p className="max-w-[640px]">
-            Immer dabei: eigene Buchungsseite mit visuellem Editor,
-            E-Mail-Bestätigungen, WordPress-Plugin, Grundriss-Editor, Webhooks
-            und REST-API.
+            Immer dabei: Buchungsseite, Tischplan, Gästeliste, Warteliste,
+            E-Mails an Ihre Gäste und die Team-App.
           </p>
           <p className="max-w-[640px]">
             Dazu buchbar: das Treueprogramm für {LOYALTY_PRICE} im Monat und

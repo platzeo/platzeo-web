@@ -9,14 +9,14 @@ import { sameName, tagNamesLock, takenOnClash } from "@/lib/area-names";
 
 const NAME_REQUIRED = "Bitte geben Sie einen Namen ein.";
 const NAME_TOO_LONG = "Der Name darf höchstens 100 Zeichen lang sein.";
-const NAME_TAKEN = "Es gibt bereits ein Tag mit diesem Namen.";
+const NAME_TAKEN = "Es gibt bereits ein Merkmal mit diesem Namen.";
 const SORT_INVALID = "Die Reihenfolge muss eine ganze Zahl sein.";
 
 /** `sort_order` is a smallint: anything else used to end in a database error. */
 function isSortOrder(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && Math.abs(value) <= 32767;
 }
-const TAG_NOT_FOUND = "Tag nicht gefunden";
+const TAG_NOT_FOUND = "Merkmal nicht gefunden";
 
 export async function PUT(
   request: NextRequest,

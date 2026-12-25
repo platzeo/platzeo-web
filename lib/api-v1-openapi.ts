@@ -116,7 +116,7 @@ export const V1_ENDPOINTS: readonly V1Endpoint[] = [
     method: "POST",
     path: "/reservations",
     description:
-      "Legt eine Reservierung an, mit denselben Regeln wie die Buchungsseite: Öffnungszeiten, Vorlauf, Personenzahl, freie Tische. Der Gast bekommt dieselben E-Mails, und die Reservierung zählt zum Kontingent des Tarifs.",
+      "Legt eine Reservierung an, mit denselben Regeln wie die Buchungsseite: Öffnungszeiten, wie weit im Voraus, Personenzahl, freie Tische. Der Gast bekommt dieselben E-Mails, und die Reservierung zählt zum Kontingent des Tarifs.",
     scope: "api.reservations.write",
     body: v1CreateReservation,
     status: 201,

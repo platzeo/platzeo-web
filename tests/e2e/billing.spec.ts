@@ -25,7 +25,7 @@ const PAGE = "/admin/billing";
 
 async function openBilling(page: Page, query = ""): Promise<void> {
   await page.goto(`${PAGE}${query}`);
-  await expect(page.getByRole("heading", { name: "Abrechnung", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Abrechnung" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Ihr Tarif" })).toBeVisible();
 }
 

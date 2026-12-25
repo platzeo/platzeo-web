@@ -209,7 +209,7 @@ test("the first-steps guide asks for an Impressum before the switch and for Date
   await expect(guide.locator('[data-step="imprint"]')).toHaveAttribute("data-done", "false");
   await expect(guide.getByRole("link", { name: "Impressum eintragen" })).toHaveAttribute(
     "href",
-    "/admin/booking-page?tab=content&field=impressum-legal-name",
+    "/admin/booking-page?tab=content&field=impressum-legal-form",
   );
   await expect(guide.getByRole("button", { name: "Buchungsseite einschalten" })).toHaveCount(0);
 

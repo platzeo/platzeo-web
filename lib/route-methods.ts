@@ -178,6 +178,7 @@ export const ROUTE_METHODS: Readonly<Record<string, readonly string[]>> = {
   "/api/booking/[slug]/events/[eventSlug]/signup": ["OPTIONS", "POST"],
   "/api/booking/[slug]/group-request": ["POST"],
   "/api/booking/[slug]/guarantee": ["GET"],
+  "/api/booking/[slug]/links": ["POST"],
   "/api/booking/[slug]/manage": ["GET", "POST"],
   "/api/booking/[slug]/payment": ["GET", "DELETE"],
   "/api/booking/[slug]/reserve": ["OPTIONS", "POST"],

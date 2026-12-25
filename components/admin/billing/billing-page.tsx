@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { AdminHeader } from "@/components/admin/header";
+import { SectionTitle } from "@/components/admin/access/ui";
+import { SettingsShell } from "@/components/admin/settings-nav";
 import { useAccess } from "@/components/access-provider";
 import { Button } from "@/components/ui/button";
 import { isPlanId, type PlanId } from "@/lib/billing/plans";
@@ -169,30 +170,28 @@ export function BillingPage() {
   );
 
   return (
-    <div className="flex-1 flex flex-col">
-      <AdminHeader title="Abrechnung" subtitle={overview?.organisation.name} />
-      <main className="flex-1 px-4 sm:px-8 py-6 sm:py-10">
-        <div className="max-w-3xl">
-          {loadError && !overview && (
-            <div>
-              <InlineError message={loadError} />
-              {/* Without an organisation there is nothing a retry could load. */}
-              {hasOrganisation && (
-                <div className="mt-4">
-                  <Button variant="secondary" onClick={() => void load()}>
-                    Erneut versuchen
-                  </Button>
-                </div>
-              )}
-            </div>
-          )}
-          {!overview && !loadError && <Muted>Die Abrechnung wird geladen …</Muted>}
-          {overview && (
-            <BillingContent overview={overview} flash={flash} preselect={preselect} onChanged={changed} />
-          )}
-        </div>
-      </main>
-    </div>
+    <SettingsShell active="billing">
+      <div className="max-w-3xl">
+        <SectionTitle className="mb-6 max-md:sr-only">Abrechnung</SectionTitle>
+        {loadError && !overview && (
+          <div>
+            <InlineError message={loadError} />
+            {/* Without an organisation there is nothing a retry could load. */}
+            {hasOrganisation && (
+              <div className="mt-4">
+                <Button variant="secondary" onClick={() => void load()}>
+                  Erneut versuchen
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+        {!overview && !loadError && <Muted>Die Abrechnung wird geladen …</Muted>}
+        {overview && (
+          <BillingContent overview={overview} flash={flash} preselect={preselect} onChanged={changed} />
+        )}
+      </div>
+    </SettingsShell>
   );
 }
 
@@ -303,7 +302,7 @@ function BillingContent({
                   {portal.pending ? "Einen Moment …" : "Zahlungsmittel prüfen"}
                 </Button>
               )}
-            {!o.subscription.exists && (
+            {!o.subscription.exists && !payLater && (
               <Button
                 variant={o.status === "trialing" ? "secondary" : "primary"}
                 onClick={() => document.getElementById("plans")?.scrollIntoView({ block: "start" })}

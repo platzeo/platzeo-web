@@ -34,7 +34,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   const r = await getPublicRestaurant(slug);
   if (!r) return {};
   const lang = storedGuestLang((await searchParams).lang) ?? resolveBookingLang(r.bookingLanguage);
-  const name = r.pageTitle || r.name;
+  const name = r.name;
   return {
     title: `${TITLE[lang]} – ${name}`,
     description: lang === "en" ? `A gift voucher from ${name}, to print or to send by email.` : `Ein Gutschein von ${name}, zum Ausdrucken oder per E-Mail.`,
@@ -63,7 +63,7 @@ export default async function VoucherPage({ params, searchParams }: Props) {
     documentBackground: "surface",
     themeMode: vars.themeMode,
   });
-  const title: string = r.pageTitle || r.name || "Restaurant";
+  const title: string = r.name || "Restaurant";
   const today = todayStr();
 
   return (

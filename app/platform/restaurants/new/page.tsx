@@ -344,8 +344,8 @@ export default function NewRestaurantPage() {
                     value={form.confirmationMode}
                     onChange={(e) => set("confirmationMode", e.target.value)}
                     options={[
-                      { value: "instant",  label: "Sofortbestätigung" },
-                      { value: "request",  label: "Manuelle Freigabe" },
+                      { value: "instant",  label: "Sofort bestätigen" },
+                      { value: "request",  label: "Auf Anfrage" },
                     ]}
                   />
                   <div className="grid grid-cols-2 gap-4">
@@ -401,7 +401,7 @@ export default function NewRestaurantPage() {
                     }
                   />
                   <ReviewRow label="Organisation"  value={orgs.find((o) => o.id === form.orgId)?.name ?? `neu, benannt nach dem Restaurant; ${form.ownerFirstName} ${form.ownerLastName} wird ihr Inhaber`} />
-                  <ReviewRow label="Bestätigung"   value={form.confirmationMode === "instant" ? "Sofortbestätigung" : "Manuelle Freigabe"} />
+                  <ReviewRow label="Bestätigung"   value={form.confirmationMode === "instant" ? "Sofort bestätigen" : "Auf Anfrage"} />
                   <ReviewRow label="Zeitslots"     value={`${form.slotInterval} Minuten`} />
                   <ReviewRow label="Aufenthaltsdauer" value={`${form.defaultTurnover} Minuten`} />
                   <ReviewRow label="Max. Gäste"    value={`${form.maxPartySize} Personen`} />

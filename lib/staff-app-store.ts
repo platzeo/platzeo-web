@@ -11,7 +11,7 @@
  */
 
 /** The text of every link to the listing. */
-export const PLAY_LINK_TEXT = "Staff-App bei Google Play";
+export const PLAY_LINK_TEXT = "Team-App bei Google Play";
 
 /** The listing's address, or null while there is none (or it is not one of Google Play). */
 export function staffAppPlayUrl(value: string | undefined = process.env.STAFF_APP_PLAY_URL): string | null {
@@ -35,7 +35,7 @@ export function staffAppPlayUrl(value: string | undefined = process.env.STAFF_AP
  * holds both texts, so the platform's doc editor shows and edits them:
  *
  *   [[mit-google-play]]
- *   Text with the link: [Staff-App bei Google Play]({{google-play-url}})
+ *   Text with the link: [Team-App bei Google Play]({{google-play-url}})
  *   [[ohne-google-play]]
  *   The text while there is no listing.
  *   [[/google-play]]

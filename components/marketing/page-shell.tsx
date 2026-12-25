@@ -1,7 +1,5 @@
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
-import { MarketingNav } from "./nav";
-import { MarketingFooter } from "./footer";
 import { primaryButtonClass, textLinkClass } from "./button-classes";
 import { TRIAL_DAYS } from "@/lib/billing/plans";
 
@@ -46,19 +44,6 @@ export function SkipLink({ target = "#inhalt", lang = "de" }: { target?: string;
     >
       {lang === "en" ? "Skip to content" : "Zum Inhalt springen"}
     </a>
-  );
-}
-
-export function MarketingPageShell({ children }: { children: React.ReactNode }) {
-  return (
-    <div className={marketingPageClass}>
-      <SkipLink />
-      <MarketingNav />
-      <main id="inhalt" tabIndex={-1} className="flex-1 outline-none">
-        {children}
-      </main>
-      <MarketingFooter />
-    </div>
   );
 }
 

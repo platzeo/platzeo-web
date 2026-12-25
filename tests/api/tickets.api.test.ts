@@ -262,7 +262,7 @@ describe("the code at the door", () => {
 });
 
 describe("an activity that is paid after the yes", () => {
-  async function asked() {
+  async function asked(receiptFirst = false) {
     const [resource] = await db
       .insert(schema.resources)
       .values({
@@ -285,6 +285,8 @@ describe("an activity that is paid after the yes", () => {
     expect(res.status, res.body).toBe(201);
     const { booking, payment: now } = res.json<Json>();
     expect(now).toBeUndefined();
+    // Its link is in this mail, which is not sent any more once the restaurant has said yes.
+    if (receiptFirst) await waitForMail({ to: email, subject: "Anfrage eingegangen" });
     const yes = await request(`/api/admin/resource-bookings/${booking.id}`, { method: "PATCH", jar: home.owner, json: { status: "confirmed" } });
     expect(yes.json<Json>()).toMatchObject({ status: "pending", waitingFor: "payment" });
     const [row] = await db
@@ -309,7 +311,7 @@ describe("an activity that is paid after the yes", () => {
   });
 
   it("can be cancelled while it is not paid, and then as long as the money was promised back, whatever is set since", async () => {
-    const [open, done] = [await asked(), await asked()];
+    const [open, done] = [await asked(true), await asked(true)];
     const { guestPayment } = await import("@/lib/payments/booking");
     const { bookingLink } = await import("@/lib/payments/token");
     await guestPayment(bookingLink(await payment(done.paymentId)), home.restaurant.slug);

@@ -43,7 +43,7 @@ export function PaymentModeSelect({
       {locked && (
         <p className="text-xs text-[var(--color-on-surface-variant)] mt-1">
           Beim Buchen zahlen geht mit einem Stripe-Konto.{" "}
-          <Link href="/admin/settings?tab=booking" className="text-[var(--color-primary)] underline underline-offset-2">
+          <Link href="/admin/settings?tab=booking&stripe=account" className="text-[var(--color-primary)] underline underline-offset-2">
             Einrichten
           </Link>
         </p>

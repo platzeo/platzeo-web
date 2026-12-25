@@ -5,7 +5,7 @@
  *  1. Bookings whose e-mail address was never confirmed and whose time to do
  *     so ran out are cancelled, and the guest is told so by mail. First, so
  *     that nothing below still sees them as open.
- *  2. Reminders ("Wir freuen uns auf morgen") for reservations of tomorrow.
+ *  2. Reminders ("Wir freuen uns auf morgen").
  *     Only for a reservation that is confirmed: a request nobody answered
  *     and a booking that still waits for its e-mail confirmation are not a
  *     visit anybody may look forward to.
@@ -17,12 +17,11 @@
  *  4. The mail that asks for a review after a visit (lib/reviews), for
  *     restaurants that switched it on.
  *
- * When: about 24 hours before the visit. A reminder goes out with the first
- * run after "tomorrow at this time or earlier" is true, so a dinner at 19:30
- * is announced at 19:30 the day before, not with the first run after
- * midnight. A reservation that was made less than 36 hours before the visit
- * gets no reminder: its confirmation is at most half a day older than the
- * reminder would be. A request has to be at least six hours old before
+ * When: as the restaurant chose (lib/reminder-time.ts), from the start about
+ * 24 hours before the visit: a dinner at 19:30 is announced at 19:30 the day
+ * before, not with the first run after midnight. A reservation that was made
+ * less than twelve hours before its reminder would be due gets none: its
+ * confirmation is hardly older. A request has to be at least six hours old before
  * anybody is nudged about it.
  *
  * Which restaurants: every one whose team can see its bookings.
@@ -53,24 +52,25 @@
  *
  * Every function takes `now`, for the tests.
  */
-import { and, eq, inArray, isNull, lt, lte, ne, notInArray, or } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, lt, lte, ne, notInArray, or } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { bookingVerifications, guests, reservations, restaurants } from "@/lib/db/schema";
 import { ARCHIVED_STATUS } from "@/lib/billing/gate";
 import { attempt } from "@/lib/cron";
-import { addDaysStr, dateStrInTz, timeStrInTz, zonedDateTime } from "@/lib/dates";
+import { addDaysStr, dateStrInTz, zonedDateTime } from "@/lib/dates";
 import { recordEvent, type Tx } from "@/lib/events";
 import { drainGuestMail, type GuestMailReport } from "@/lib/events/mail/guest-drain";
 import { guestMailsOf, queueReservationMail, queueReservationText, reservationKey } from "@/lib/events/mail/guest-queue";
 import { isPlaceholderEmail } from "@/lib/guest-placeholder";
+import { reminderDueAt } from "@/lib/reminder-time";
 import { awaitsVerification, changeReservation } from "@/lib/reservation-change";
 import { queueReviewMails } from "@/lib/reviews";
 import { smsConfigured } from "@/lib/sms/seven";
 import { dispatchWebhook } from "@/lib/webhooks";
 
 const HOUR = 3_600_000;
-/** A reservation made later than this before the visit gets no reminder. */
-export const REMINDER_MIN_LEAD_HOURS = 36;
+/** A reservation made later than this before its reminder is due gets none. */
+export const REMINDER_MIN_AGE_HOURS = 12;
 /** A request younger than this is not chased yet. */
 export const REQUEST_NUDGE_MIN_AGE_HOURS = 6;
 /** A run that comes this late still catches a visit whose day has begun by now. */
@@ -92,7 +92,7 @@ export type ReminderReport = {
 };
 
 type Reservation = typeof reservations.$inferSelect;
-type Due = { reservation: Reservation; email: string };
+type Due = { reservation: Reservation; email: string; dueAt: Date };
 
 /**
  * Restaurants the platform has locked, also one that was locked when its
@@ -111,27 +111,24 @@ const platformLocked = () =>
     );
 
 const visitAt = (r: { date: string; time: string }) => zonedDateTime(r.date, r.time.slice(0, 5));
-/** The same time of day, the day before. */
-const dueAt = (r: { date: string; time: string }) => zonedDateTime(addDaysStr(r.date, -1), r.time.slice(0, 5));
 
 /**
- * Reservations in `status` whose visit is at most a day away and that nobody
- * was written to yet about this date and time, in restaurants that are not
- * locked by the platform.
+ * Reservations in `status` that are due and that nobody was written to yet
+ * about this date and time, in restaurants that are not locked by the
+ * platform. Reminders are due when the restaurant wants them, open requests
+ * a day before the visit.
  */
-async function findDue(status: "confirmed" | "pending", now: Date, keep: (row: Reservation) => boolean): Promise<Due[]> {
+async function findDue(status: "confirmed" | "pending", now: Date, keep: (row: Reservation, dueAt: Date) => boolean): Promise<Due[]> {
   const today = dateStrInTz(now);
-  const tomorrow = addDaysStr(today, 1);
   const candidates = await db
-    .select({ reservation: reservations, email: guests.email })
+    .select({ reservation: reservations, email: guests.email, sendAt: restaurants.reminderSendAt })
     .from(reservations)
     .innerJoin(guests, eq(guests.id, reservations.guestId))
+    .innerJoin(restaurants, eq(restaurants.id, reservations.restaurantId))
     .where(
       and(
-        or(
-          and(eq(reservations.date, tomorrow), lte(reservations.time, `${timeStrInTz(now)}:59`)),
-          eq(reservations.date, today),
-        ),
+        gte(reservations.date, today),
+        lte(reservations.date, addDaysStr(today, 2)),
         eq(reservations.status, status),
         ne(reservations.source, "walkin"),
         notInArray(reservations.restaurantId, platformLocked()),
@@ -139,27 +136,30 @@ async function findDue(status: "confirmed" | "pending", now: Date, keep: (row: R
     )
     // Always the same order, so two runs at once never wait for each other.
     .orderBy(reservations.id);
-  const near = candidates.filter(
-    ({ reservation: r }) =>
-      keep(r) &&
-      visitAt(r) > now &&
-      // Today's visits only when the run just missed them around midnight.
-      (r.date === tomorrow || now.getTime() - dueAt(r).getTime() < CATCH_UP_HOURS * HOUR),
-  );
+  const near = candidates
+    .map(({ sendAt, ...d }) => ({ ...d, dueAt: reminderDueAt(d.reservation, status === "confirmed" ? sendAt : "day_before") }))
+    .filter(
+      ({ reservation: r, dueAt }) =>
+        dueAt <= now &&
+        keep(r, dueAt) &&
+        visitAt(r) > now &&
+        // Today's visits only when the run just missed them.
+        (r.date > today || now.getTime() - dueAt.getTime() < CATCH_UP_HOURS * HOUR),
+    );
   if (near.length === 0) return [];
 
   const written = await guestMailsOf(
     near.map((d) => d.reservation.id),
     ["reservation.reminder", "reservation.unanswered"],
   );
-  return near.filter(({ reservation: r }) => {
+  return near.filter(({ reservation: r, dueAt }) => {
     const mine = written.filter((mail) => mail.entityId === r.id);
     if (mine.some((mail) => mail.about === reservationKey(r) && mail.status !== "skipped")) return false;
     if (mine.length > 0 || !r.reminderSentAt) return true;
     // Marked without a mail in the outbox: by an older version, or so long
     // ago that the mail is cleaned up. The mark is about this visit unless
     // it is older than any reminder for it could be.
-    return r.reminderSentAt.getTime() < dueAt(r).getTime() - 60_000;
+    return r.reminderSentAt.getTime() < dueAt.getTime() - 60_000;
   });
 }
 
@@ -271,7 +271,7 @@ export async function cancelExpiredVerifications(now: Date = new Date()): Promis
 
 export async function queueReminders(now: Date = new Date()): Promise<number> {
   const due = (
-    await findDue("confirmed", now, (r) => r.createdAt.getTime() <= visitAt(r).getTime() - REMINDER_MIN_LEAD_HOURS * HOUR)
+    await findDue("confirmed", now, (r, dueAt) => r.createdAt.getTime() <= dueAt.getTime() - REMINDER_MIN_AGE_HOURS * HOUR)
     // Without an address a text is still possible.
   ).filter((d) => !isPlaceholderEmail(d.email) || smsConfigured());
   let queued = 0;

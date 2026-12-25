@@ -1,6 +1,7 @@
 import { sendMail, type MailMessage } from "./transport";
 import { withRestaurantBrand } from "./brand";
 import { dateStrInTz, timeStrInTz } from "@/lib/dates";
+import { VISIT_DAY, type VisitDay } from "@/lib/reminder-time";
 import type { SeriesNote } from "@/lib/events/mail/guest-queue";
 import { eventTimeRange } from "./event-time";
 import { seriesLine } from "./series-line";
@@ -78,8 +79,8 @@ export interface SendReservationEmailParams {
   byGuest?: boolean;
   /** What became of a card or a deposit, or its terms. */
   payment?: string | null;
-  /** The reminder and the note about an open request: the visit is today, not tomorrow. */
-  today?: boolean;
+  /** The reminder and the note about an open request: how far away the visit is. */
+  day?: VisitDay;
   /** The restaurant's own words (lib/events/mail/guest-texts). */
   own?: ReservationEmailData["own"];
   /** The visit is one of a series, and the mail is about more than this date. */
@@ -93,8 +94,8 @@ const SUBJECTS = {
     cancelled: (r: string) => `Reservierung storniert – ${r}`,
     declined: (r: string) => `Ihre Anfrage konnte nicht bestätigt werden – ${r}`,
     changed: (r: string) => `Reservierung geändert – ${r}`,
-    reminder: (r: string, today?: boolean) => `Erinnerung: Reservierung ${today ? "heute" : "morgen"} – ${r}`,
-    unanswered: (r: string, today?: boolean) => `Ihre Anfrage für ${today ? "heute" : "morgen"} ist noch nicht bestätigt – ${r}`,
+    reminder: (r: string, day: VisitDay = "tomorrow") => `Erinnerung: Reservierung ${VISIT_DAY.de[day]} – ${r}`,
+    unanswered: (r: string, day: VisitDay = "tomorrow") => `Ihre Anfrage für ${VISIT_DAY.de[day]} ist noch nicht bestätigt – ${r}`,
     expired: (r: string) => `Reservierung verfallen – ${r}`,
     changeDeclined: (r: string) => `Ihre Änderung ist nicht möglich – ${r}`,
     verification: (r: string) => `Reservierung bestätigen – ${r}`,
@@ -112,8 +113,8 @@ const SUBJECTS = {
     cancelled: (r: string) => `Reservation cancelled – ${r}`,
     declined: (r: string) => `Your request could not be confirmed – ${r}`,
     changed: (r: string) => `Reservation changed – ${r}`,
-    reminder: (r: string, today?: boolean) => `Reminder: your reservation ${today ? "today" : "tomorrow"} – ${r}`,
-    unanswered: (r: string, today?: boolean) => `Your request for ${today ? "today" : "tomorrow"} is not confirmed yet – ${r}`,
+    reminder: (r: string, day: VisitDay = "tomorrow") => `Reminder: your reservation ${VISIT_DAY.en[day]} – ${r}`,
+    unanswered: (r: string, day: VisitDay = "tomorrow") => `Your request for ${VISIT_DAY.en[day]} is not confirmed yet – ${r}`,
     expired: (r: string) => `Reservation expired – ${r}`,
     changeDeclined: (r: string) => `Your change could not be made – ${r}`,
     verification: (r: string) => `Please confirm your reservation – ${r}`,
@@ -161,7 +162,7 @@ function buildData(params: SendReservationEmailParams): ReservationEmailData {
     notes: params.notes ?? null,
     customFields: params.customFields ?? null,
     payment: params.payment ?? null,
-    today: params.today,
+    day: params.day,
     calendarLinks: params.calendarLinks,
     comingUrl: params.comingUrl,
     byGuest: params.byGuest,
@@ -253,7 +254,7 @@ export async function bookingReminderMail(params: SendReservationEmailParams): P
   const data = buildData(params);
   return {
     to: params.guestEmail,
-    subject: SUBJECTS[data.lang].reminder(params.restaurantName, params.today),
+    subject: SUBJECTS[data.lang].reminder(params.restaurantName, params.day),
     html: await withRestaurantBrand(bookingReminderHtml(data), params),
     fromName: params.restaurantName,
     replyTo: params.restaurantEmail,
@@ -268,7 +269,7 @@ export async function bookingUnansweredMail(params: SendReservationEmailParams):
   const data = buildData(params);
   return {
     to: params.guestEmail,
-    subject: SUBJECTS[data.lang].unanswered(params.restaurantName, params.today),
+    subject: SUBJECTS[data.lang].unanswered(params.restaurantName, params.day),
     html: await withRestaurantBrand(bookingUnansweredHtml(data), params),
     fromName: params.restaurantName,
     replyTo: params.restaurantEmail,

@@ -157,7 +157,7 @@ export const v1CreateReservation = z.strictObject({
       .max(50)
       .refine(isPhoneNumber, "Bitte eine gültige Telefonnummer angeben.")
       .optional()
-      .describe("Telefonnummer"),
+      .describe("Telefonnummer. Pflicht, wenn das Restaurant sie auf seiner Buchungsseite verlangt"),
   }),
   occasion: z.string().max(BOOKING_FIELD_LIMITS.optionLength).optional().describe("Anlass"),
   notes: z.string().max(1000).optional().describe("Wünsche des Gastes"),

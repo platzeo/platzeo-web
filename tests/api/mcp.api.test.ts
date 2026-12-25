@@ -353,7 +353,7 @@ describe("the tools", () => {
       shifts: [{ dayOfWeek: 2, startTime: "22:00", endTime: "18:00" }],
     });
     expect(res.isError).toBe(true);
-    expect(res.text).toContain("Ende einer Schicht");
+    expect(res.text).toContain("Ende einer Öffnungszeit");
   });
 
   it("checks the arguments and asks for a confirmation before cancelling", async () => {

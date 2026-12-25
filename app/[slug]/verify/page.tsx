@@ -41,7 +41,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   const r = await getPublicRestaurant(slug);
   if (!r) return {};
   const lang = storedGuestLang((await searchParams).lang) ?? resolveBookingLang(r.bookingLanguage);
-  const name = r.pageTitle || r.name;
+  const name = r.name;
   return {
     title: name ? `${PAGE_LABEL[lang]} – ${name}` : PAGE_LABEL[lang],
   };
@@ -77,7 +77,7 @@ export default async function VerifyPage({ params, searchParams }: Props) {
     themeMode: vars.themeMode,
   });
 
-  const title: string = r.pageTitle || r.name || "Restaurant";
+  const title: string = r.name || "Restaurant";
   const address = formatRestaurantAddress(r.address, r.city);
 
   return (

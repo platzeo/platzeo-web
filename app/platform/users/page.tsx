@@ -1053,7 +1053,7 @@ export default function UsersPage() {
                         <div className="sm:col-span-3 space-y-2">
                           <p className="leading-relaxed text-[var(--color-on-surface)]">
                             {personLabel(selected)} verliert den Zugang zu {m.restaurantName}. Angemeldete Geräte
-                            der Staff App und verbundene Anwendungen dieser Person werden für dieses Restaurant
+                            der Team-App und verbundene Anwendungen dieser Person werden für dieses Restaurant
                             sofort abgemeldet.
                           </p>
                           <div className="flex flex-wrap gap-2">
@@ -1270,7 +1270,7 @@ export default function UsersPage() {
                     <p className="leading-relaxed text-[var(--color-on-surface)]">
                       Für Personen, die Handy und Ersatzcodes verloren haben. Prüfen Sie vorher, dass die Bitte wirklich
                       von {personLabel(selected)} kommt. Zum Anmelden reicht danach das Passwort. Alle Browser, Geräte
-                      der Staff App und verbundenen Anwendungen der Person werden abgemeldet.
+                      der Team-App und verbundenen Anwendungen der Person werden abgemeldet.
                     </p>
                     <Input
                       label="Grund (steht im Änderungsprotokoll)"

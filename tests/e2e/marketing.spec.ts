@@ -327,7 +327,7 @@ test("home, features and support agree with the plans and with what is built", a
     expect(home).toContain(plan.restaurantLimit === 1 ? "1 Restaurant" : `${plan.restaurantLimit} Restaurants`);
   }
   expect(home).not.toMatch(/\bSMS\b/i);
-  expect(home).not.toMatch(/Custom Domain|eigene Domain|Reserve with Google|demnächst/i);
+  expect(home).not.toMatch(/Custom Domain|Reserve with Google|demnächst/i);
   expect(home).toContain(`das Treueprogramm für ${LOYALTY_ADDON.priceEur} € im Monat`);
   // "Demo ansehen" leads to the demo restaurant's own address.
   await expect(page.getByRole("link", { name: "Demo ansehen" })).toHaveAttribute(

@@ -70,6 +70,7 @@ export interface BookingRestaurantData {
   areas?: { id: string; name: string }[] | null;
   groupMax?: number | null;
   phoneVisible?: boolean | null;
+  phoneRequired?: boolean | null;
   notesVisible?: boolean | null;
   occasionVisible?: boolean | null;
   occasionOptions?: string[] | null;
@@ -136,6 +137,7 @@ export function bookingFormPropsFor(
     restaurantPhone: r.phone ?? null,
     guarantee: r.guarantee ?? null,
     phoneVisible: r.phoneVisible ?? true,
+    phoneRequired: r.phoneRequired ?? false,
     notesVisible: r.notesVisible ?? true,
     occasionVisible: r.occasionVisible ?? false,
     occasionOptions: r.occasionOptions ?? null,
@@ -181,6 +183,8 @@ export interface BookingPageShellProps {
   /** Address of the restaurant's loyalty sign-up page. Set only while the
    *  programme runs and takes sign-ups; a quiet link under the form then. */
   loyaltyHref?: string | null;
+  /** Where a guest without the mail asks for the links again. */
+  manageHref?: string;
   /** Address of the page that sells vouchers, while the restaurant sells them online. */
   voucherHref?: string | null;
   /** The restaurant's statistics services: the page asks the guest first. */
@@ -202,6 +206,7 @@ export function BookingPageShell({
   formProps,
   className,
   loyaltyHref,
+  manageHref,
   voucherHref,
   tracking,
   children,
@@ -385,19 +390,22 @@ export function BookingPageShell({
             </div>
           )}
 
-          {!inactive && (loyaltyHref || voucherHref) && (
-            // A link is 44 px high for a finger; the text stays where it
-            // was (12 px of the old padding are now inside the link).
+          {(manageHref || (!inactive && (loyaltyHref || voucherHref))) && (
+            // A link is 44 px high for a finger.
             <p className="flex flex-wrap gap-x-6 text-sm text-[var(--color-on-surface-variant)] pt-3">
               {[
-                { href: voucherHref, label: t.voucherLink },
-                { href: loyaltyHref, label: t.loyaltyLink },
+                // A closed page still leads to the table a guest has.
+                { href: manageHref && `${manageHref}?lang=${lang}`, label: t.manageLink },
+                { href: !inactive && voucherHref, label: t.voucherLink },
+                { href: !inactive && loyaltyHref, label: t.loyaltyLink },
               ].map(
                 ({ href, label }) =>
                   href && (
                     <a
                       key={href}
                       href={href}
+                      target={mode === "embed" ? "_blank" : undefined}
+                      rel="noopener"
                       className="inline-flex min-h-11 items-center underline underline-offset-2 hover:text-[var(--color-on-surface)]"
                     >
                       {label}

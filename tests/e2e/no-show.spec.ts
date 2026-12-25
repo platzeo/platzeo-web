@@ -60,6 +60,7 @@ test("from the setting to the paid fee: a card, a no-show, the fee and its row u
     await route.continue();
   });
   await page.goto(`${TEST_ORIGIN}/admin/settings?tab=booking`);
+  await page.getByRole("button", { name: "Mehr", exact: true }).click();
   const save = page.getByRole("button", { name: "Speichern" });
   await expect(save).toBeVisible();
   const place = (await save.boundingBox())!.y;
@@ -67,7 +68,7 @@ test("from the setting to the paid fee: a card, a no-show, the fee and its row u
   expect((await save.boundingBox())!.y).toBe(place);
   await page.getByLabel("No-Show-Schutz").selectOption("card");
   await page.getByLabel("Betrag pro Person (€)").fill("25");
-  await page.getByLabel("Ab … Personen").fill("2");
+  await page.getByLabel("Ab … Personen", { exact: true }).fill("2");
   await expectNoHorizontalOverflow(page);
   await page.getByRole("button", { name: "Speichern" }).click();
   await expect(page.getByText("Gespeichert")).toBeVisible();

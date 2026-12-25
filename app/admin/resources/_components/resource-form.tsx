@@ -350,7 +350,7 @@ export function ResourceForm({
             {numberField("maxDurationMinutes", "Längste Dauer (Min.)", 15, 720)}
             {numberField("slotIntervalMinutes", "Beginn möglich alle (Min.)", 15, 120)}
             {numberField("bufferMinutes", "Pause zwischen Buchungen (Min.)", 0, 120)}
-            {numberField("minAdvanceHours", "Vorlauf mindestens (Std.)", 0, 720)}
+            {numberField("minAdvanceHours", "Spätestens buchbar (Std. vorher)", 0, 720)}
             {numberField("maxAdvanceDays", "Buchbar im Voraus (Tage)", 1, 365)}
             {numberField("cancellationHours", "Stornofrist (Std.)", 0, 720)}
           </div>

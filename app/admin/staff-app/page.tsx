@@ -18,7 +18,8 @@ import {
   SlidersHorizontal,
   X,
 } from "lucide-react";
-import { AdminHeader } from "@/components/admin/header";
+import { SectionTitle } from "@/components/admin/access/ui";
+import { SettingsShell } from "@/components/admin/settings-nav";
 import { StaffAppStoreNote } from "@/components/admin/staff-app-store";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
@@ -356,7 +357,7 @@ export default function StaffAppPage() {
     setNotice(null);
     // On a phone the details are below the list.
     window.setTimeout(() => {
-      if (window.innerWidth < 1024) detailRef.current?.scrollIntoView({ block: "start" });
+      if (window.innerWidth < 1280) detailRef.current?.scrollIntoView({ block: "start" });
     }, 0);
   }
 
@@ -489,19 +490,19 @@ export default function StaffAppPage() {
     : "";
 
   return (
-    <>
-      <AdminHeader title="Staff App" />
-
-      <div className="px-4 sm:px-8 py-6 sm:py-8 space-y-10 max-w-6xl">
+    <SettingsShell active="staff-app">
+      <div className="space-y-10 max-w-6xl">
+        <SectionTitle className="max-md:sr-only">Team-App</SectionTitle>
         <div className="max-w-3xl space-y-2 text-sm leading-relaxed text-[var(--color-on-surface-variant)]">
           <p>
             Ein Gerät arbeitet immer mit der Rolle der Person, für die es gekoppelt ist, und kann nie mehr als
             sie. {DEVICE_NEVER}
           </p>
           <StaffAppStoreNote />
+          <p>Auf einem iPad nutzen Sie Platzeo im Browser.</p>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-[17rem_1fr] gap-x-12 gap-y-10">
+        <div className="grid grid-cols-1 xl:grid-cols-[17rem_1fr] gap-x-12 gap-y-10">
           {/* Team list */}
           <div className="self-start">
             <h3 className="font-semibold text-[var(--color-on-surface)] mb-2 flex items-center gap-2">
@@ -561,7 +562,7 @@ export default function StaffAppPage() {
           {/* Right pane */}
           <div className="space-y-10 min-w-0 scroll-mt-4" ref={detailRef}>
             {!selectedMember ? (
-              <p className="max-lg:hidden text-sm text-[var(--color-on-surface-variant)]">
+              <p className="max-xl:hidden text-sm text-[var(--color-on-surface-variant)]">
                 Wählen Sie eine Person aus dem Team, um ihre Geräte zu sehen oder eines anzumelden.
               </p>
             ) : (
@@ -685,7 +686,7 @@ export default function StaffAppPage() {
                               // eslint-disable-next-line @next/next/no-img-element
                               <img
                                 src={qrImage}
-                                alt="QR-Code für die Anmeldung in der Staff App"
+                                alt="QR-Code für die Anmeldung in der Team-App"
                                 width={200}
                                 height={200}
                                 className="block"
@@ -708,7 +709,7 @@ export default function StaffAppPage() {
                               </p>
                             ) : (
                               <p className="text-[var(--color-on-surface-variant)]">
-                                In der Staff App „Mit QR-Code anmelden“ wählen und scannen. Das
+                                In der Team-App „Mit QR-Code anmelden“ wählen und scannen. Das
                                 Gerät bekommt den Umfang „{deviceScopeLabel(lastPairing.current)}“.
                               </p>
                             )}
@@ -1017,7 +1018,7 @@ export default function StaffAppPage() {
           </>
         )}
       </Modal>
-    </>
+    </SettingsShell>
   );
 }
 

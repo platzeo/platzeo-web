@@ -20,7 +20,7 @@ export const AUDIT_AREAS = {
   vouchers: "Gutscheine",
   settings: "Einstellungen",
   team: "Team und Rollen",
-  devices: "Staff App",
+  devices: "Team-App",
   integrations: "Integrationen",
   billing: "Abrechnung",
   access: "Anmeldung und Zugang",
@@ -141,9 +141,9 @@ export const ACTIONS = {
   "area.created": a("tables", "Bereich angelegt", "table"),
   "area.updated": a("tables", "Bereich geändert", "table"),
   "area.deleted": a("tables", "Bereich gelöscht", "table"),
-  "tag.created": a("tables", "Tisch-Tag angelegt", "table"),
-  "tag.updated": a("tables", "Tisch-Tag geändert", "table"),
-  "tag.deleted": a("tables", "Tisch-Tag gelöscht", "table"),
+  "tag.created": a("tables", "Tisch-Merkmal angelegt", "table"),
+  "tag.updated": a("tables", "Tisch-Merkmal geändert", "table"),
+  "tag.deleted": a("tables", "Tisch-Merkmal gelöscht", "table"),
   "floorplan.updated": a("tables", "Raumplan geändert", "table"),
 
   // Guests

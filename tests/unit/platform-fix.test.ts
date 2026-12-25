@@ -36,7 +36,7 @@ import {
 
 describe("going live", () => {
   it("starts every restaurant in setup with the page off", () => {
-    expect(NEW_RESTAURANT).toEqual({ status: "setup", bookingPageActive: false });
+    expect(NEW_RESTAURANT).toEqual({ status: "setup", bookingPageActive: false, phoneRequired: true });
   });
 
   it("never calls the page on while the restaurant is in setup", () => {

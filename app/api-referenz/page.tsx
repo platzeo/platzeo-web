@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { z } from "zod";
+import { MarketingPageShell } from "@/components/marketing/marketing-page";
 import {
   ArrowLink,
-  MarketingPageShell,
   PageHeader,
   Section,
   headingClass,
@@ -147,7 +147,7 @@ const apiEndpoints: ApiEndpoint[] = [
     description: "Name, Adresse, Telefon und Öffnungszeiten.",
     scope: "api.restaurants.read",
     details: [
-      "hours enthält jeden Wochentag als Text: die Zeiten der aktiven Schichten, mehrere durch Komma getrennt, oder „Geschlossen“ („Closed“ auf Englisch). Endet eine Schicht nach Mitternacht, steht dort die Uhrzeit des Folgetags, zum Beispiel 17:00–01:00.",
+      "hours enthält jeden Wochentag als Text: die Zeiten des Tages, mehrere durch Komma getrennt, oder „Geschlossen“ („Closed“ auf Englisch). Endet eine Öffnungszeit nach Mitternacht, steht dort die Uhrzeit des Folgetags, zum Beispiel 17:00–01:00.",
       "Parameter lang: de oder en, die Sprache der Wörter in der Antwort. Ohne Angabe gilt die Sprache Ihrer Buchungsseite. Ein anderer Wert wird mit 400 INVALID_PARAMETER abgelehnt.",
       "address und phone sind leere Texte, wenn nichts hinterlegt ist. cuisine nennt die Küchen, die Sie im Admin unter Buchungsseite → Verzeichnis gewählt haben, höchstens drei. Ohne Auswahl ist die Liste leer.",
     ],

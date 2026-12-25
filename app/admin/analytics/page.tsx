@@ -831,9 +831,9 @@ function ReservationsView({ data }: { data: AnalyticsResponse }) {
           sub={`${formatNumber(data.totals.noShow)} No-Shows`}
         />
         <Kpi
-          label="Vorlauf"
+          label="Wie weit im Voraus"
           value={formatHours(data.totals.avgLeadTimeHours)}
-          sub="Ø Buchung vor Termin"
+          sub="im Durchschnitt gebucht"
         />
         <Kpi
           label="Tage"
@@ -850,7 +850,7 @@ function ReservationsView({ data }: { data: AnalyticsResponse }) {
           <HBarList rows={sourceRows} color="var(--color-primary)" />
         </div>
         <div className="min-w-0">
-          <SectionTitle title="Statusverteilung" />
+          <SectionTitle title="Was daraus wurde" />
           {statusRows.length === 0 ? (
             <p className="text-xs text-[var(--color-outline)] py-4">
               Keine Daten
@@ -990,7 +990,7 @@ function FunnelView({ data }: { data: FunnelResponse }) {
           sub={`${formatNumber(data.funnel.submit_failed)} Fehler`}
         />
         <Kpi
-          label="Conversion"
+          label="Abschlussquote"
           value={formatPercent(data.totals.conversionRate)}
           sub="Sitzung → Buchung"
         />
@@ -1013,7 +1013,7 @@ function FunnelView({ data }: { data: FunnelResponse }) {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-12 gap-y-10">
         <div className="min-w-0">
           <SectionTitle
-            title="Buchungs-Funnel"
+            title="Vom Besuch zur Reservierung"
             hint={`${formatNumber(data.funnel.view)} Sitzungen`}
           />
           <FunnelStages funnel={data.funnel} />
@@ -1315,7 +1315,7 @@ function LoyaltyView({ data }: { data: LoyaltyResponse }) {
 
 const TABS: [Tab, string][] = [
   ["reservations", "Reservierungen"],
-  ["funnel", "Buchungs-Funnel"],
+  ["funnel", "Vom Besuch zur Reservierung"],
   ["loyalty", "Treueprogramm"],
 ];
 
@@ -1409,7 +1409,7 @@ export default function AnalyticsPage() {
 
   return (
     <div className="flex-1 flex flex-col">
-      <AdminHeader title="Analytics" />
+      <AdminHeader title="Auswertung" />
 
       <main className="flex-1 px-4 sm:px-8 pb-10 flex flex-col gap-10">
         {/* Tab bar */}

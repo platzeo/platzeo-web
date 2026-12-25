@@ -37,7 +37,7 @@ describe("the help articles of Erste Schritte (S3CJ-02)", () => {
 
     const passwordMin = constant(read("lib", "account.ts"), "PASSWORD_MIN_LENGTH");
     expect(body).toContain(`Passwort mit mindestens ${passwordMin} Zeichen`);
-    expect(body).toMatch(/angemeldet und im Dashboard/);
+    expect(body).toMatch(/angemeldet und in der Übersicht/);
 
     const verifyHours = constant(read("lib", "sign-in-links.ts"), "VERIFY_TTL_HOURS");
     expect(body).toMatch(new RegExp(`bestätigt\\. Der Link ist ${verifyHours} Stunden gültig`));

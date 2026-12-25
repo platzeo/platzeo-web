@@ -194,7 +194,7 @@ describe("settings the database cannot hold", () => {
     const shift = { dayOfWeek: 0, name: "Abend", startTime: "22:00", endTime: "18:00" };
     const backwards = await request("/api/admin/shifts", { method: "PUT", json: { shifts: [shift] }, jar: owner });
     expect(backwards.status, backwards.body).toBe(400);
-    expect(backwards.json<{ error: string }>().error).toMatch(/Ende einer Schicht/);
+    expect(backwards.json<{ error: string }>().error).toMatch(/Ende einer Öffnungszeit/);
 
     const long = await request("/api/admin/shifts", {
       method: "PUT",

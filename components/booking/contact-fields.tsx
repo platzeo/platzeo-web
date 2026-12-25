@@ -29,6 +29,7 @@ export interface GuestFormHouse {
   slug: string;
   lang: BookingLang;
   phoneVisible: boolean;
+  phoneRequired: boolean;
   restaurantName?: string | null;
   privacyUrl?: string | null;
   asksForReview?: boolean;
@@ -77,6 +78,7 @@ export function ContactForm<Answer>({
     if (!contact.lastName.trim()) found.lastName = t.requiredLastName;
     if (!email) found.email = t.requiredEmail;
     else if (!isEmail(email)) found.email = t.invalidEmail;
+    if (house.phoneVisible && house.phoneRequired && !contact.phone.trim()) found.phone = t.requiredPhone;
     setErrors(found);
     setFailed(null);
     const own = extra();
@@ -130,7 +132,7 @@ export function ContactForm<Answer>({
       </div>
       <Input {...field("email")} label={t.email} type="email" inputMode="email" autoComplete="email" placeholder={t.emailPlaceholder} required />
       {house.phoneVisible && (
-        <Input {...field("phone")} label={t.phoneOptional} type="tel" inputMode="tel" autoComplete="tel" placeholder="+49 151 …" />
+        <Input {...field("phone")} label={house.phoneRequired ? t.phoneLabel : t.phoneOptional} required={house.phoneRequired} type="tel" inputMode="tel" autoComplete="tel" placeholder="+49 151 …" />
       )}
       <PrivacyNote
         lang={lang}

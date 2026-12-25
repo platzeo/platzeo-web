@@ -1,8 +1,6 @@
 import Link from "next/link";
-import {
-  MarketingPageShell,
-  PageHeader,
-} from "@/components/marketing/page-shell";
+import { MarketingPageShell } from "@/components/marketing/marketing-page";
+import { PageHeader } from "@/components/marketing/page-shell";
 import { LegalSections, legalLinkClass, type LegalSection } from "@/components/marketing/legal";
 import {
   AUDIT_BUSINESS_MONTHS,

@@ -40,7 +40,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   const r = await getPublicRestaurant((await params).slug);
   if (!r) return {};
   const lang = storedGuestLang((await searchParams).lang) ?? resolveBookingLang(r.bookingLanguage);
-  return { title: `${LABEL[lang]} – ${r.pageTitle || r.name}`, robots: { index: false, follow: false } };
+  return { title: `${LABEL[lang]} – ${r.name}`, robots: { index: false, follow: false } };
 }
 
 /** What taking the table will ask for: a card or a deposit. Null: nothing. */

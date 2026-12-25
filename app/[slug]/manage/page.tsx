@@ -59,7 +59,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   if (!r) return {};
   const query = await searchParams;
   const lang = storedGuestLang(query.lang) ?? resolveBookingLang(r.bookingLanguage);
-  const name = r.pageTitle || r.name;
+  const name = r.name;
   const label = PAGE_LABEL[lang][linkOf(query).kind];
   return {
     title: name ? `${label} – ${name}` : label,

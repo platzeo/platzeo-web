@@ -21,6 +21,7 @@ import { TicketCode } from "@/components/booking/payment/ticket-code";
 import type { ManagePayment } from "@/lib/payments/manage";
 import type { GuestTicket } from "@/lib/tickets/manage";
 import { ChangeForm } from "./change-form";
+import { LostLink } from "./lost-link";
 import {
   getBookingStrings,
   translateBookingError,
@@ -213,7 +214,6 @@ const STATUS_COLORS: Record<StatusKey, string> = {
 const STRINGS = {
   de: {
     loading: "Wird geladen…",
-    noToken: "Kein gültiger Link. Bitte verwenden Sie den Link aus Ihrer Bestätigungs-E-Mail.",
     otherRestaurant:
       "Dieser Link gehört nicht zu diesem Restaurant. Bitte öffnen Sie ihn genau so, wie er in Ihrer E-Mail steht.",
     invalidTitle: "Link ungültig",
@@ -276,7 +276,6 @@ const STRINGS = {
   },
   en: {
     loading: "Loading…",
-    noToken: "This link is not valid. Please use the link from your confirmation email.",
     otherRestaurant:
       "This link does not belong to this restaurant. Please open it exactly as it appears in your email.",
     invalidTitle: "Invalid link",
@@ -378,7 +377,7 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
 
   const [data, setData] = useState<ManageData | null>(null);
   const [loading, setLoading] = useState(!!token);
-  const [error, setError] = useState<string | null>(token ? null : s.noToken);
+  const [error, setError] = useState<string | null>(null);
   /** The link may well be right: too many requests, or no connection. */
   const [canRetry, setCanRetry] = useState(false);
   const [cancelling, setCancelling] = useState(false);
@@ -523,11 +522,20 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
     );
   }
 
-  if (error && !data) {
+  if ((error || !token) && !data) {
     return (
       <div className="max-w-xl mx-auto px-4 sm:px-6 py-10">
-        <h2 className="font-display text-xl font-semibold text-[var(--color-on-surface)] mb-2">{canRetry ? s.failedTitle : s.invalidTitle}</h2>
-        <p className="text-sm text-[var(--color-on-surface-variant)]">{error}</p>
+        {error && (
+          <>
+            <h2 className="font-display text-xl font-semibold text-[var(--color-on-surface)] mb-2">{canRetry ? s.failedTitle : s.invalidTitle}</h2>
+            <p className="text-sm text-[var(--color-on-surface-variant)]">{error}</p>
+          </>
+        )}
+        {!canRetry && (
+          <div className={error ? "mt-10" : undefined}>
+            <LostLink slug={slug} lang={lang} />
+          </div>
+        )}
         {canRetry && (
           <Button size="lg" className="mt-6 w-full" onClick={() => { setError(null); setLoading(true); reload(); }}>
             {s.retry}

@@ -105,27 +105,27 @@ Dieser Leitfaden führt Sie vom Erstellen Ihres Accounts bis zur ersten angenomm
 
 ## 1. Registrieren
 
-Gehen Sie auf [/signup](/signup). Ein Formular genügt: Ihr Name, Ihre E-Mail-Adresse, ein Passwort mit mindestens 8 Zeichen, der Name des Restaurants und die Adresse Ihrer Buchungsseite. Danach sind Sie angemeldet und im Dashboard.
+Gehen Sie auf [/signup](/signup). Ein Formular genügt: Ihr Name, Ihre E-Mail-Adresse, ein Passwort mit mindestens 8 Zeichen, der Name des Restaurants und die Adresse Ihrer Buchungsseite. Danach sind Sie angemeldet und in der Übersicht.
 
-Zugleich erhalten Sie eine E-Mail mit einem Link, der Ihre E-Mail-Adresse bestätigt. Der Link ist 72 Stunden gültig; einen neuen schicken Ihnen die ersten Schritte im Dashboard mit *Link erneut senden*. Im Admin arbeiten Sie sofort. Nur die Buchungsseite lässt sich erst einschalten, wenn Ihre Adresse bestätigt ist. Eine Registrierung, die nicht innerhalb von sieben Tagen bestätigt wird, löschen wir wieder.
+Zugleich erhalten Sie eine E-Mail mit einem Link, der Ihre E-Mail-Adresse bestätigt. Der Link ist 72 Stunden gültig; einen neuen schicken Ihnen die ersten Schritte in der Übersicht mit *Link erneut senden*. Im Admin arbeiten Sie sofort. Nur die Buchungsseite lässt sich erst einschalten, wenn Ihre Adresse bestätigt ist. Eine Registrierung, die nicht innerhalb von sieben Tagen bestätigt wird, löschen wir wieder.
 
-Mit der Registrierung beginnt die kostenlose Testphase von ${TRIAL_DAYS} Tagen. Sie hat kein Reservierungslimit und enthält das Treueprogramm. Es wird nichts automatisch abgebucht; einen Tarif buchen Sie unter **Abrechnung** (siehe [Abrechnung und Tarife](/dokumentation/billing)).
+Mit der Registrierung beginnt die kostenlose Testphase von ${TRIAL_DAYS} Tagen. Sie hat kein Reservierungslimit und enthält das Treueprogramm. Es wird nichts automatisch abgebucht; einen Tarif buchen Sie unter **Einstellungen → Abrechnung** (siehe [Abrechnung und Tarife](/dokumentation/billing)).
 
 > Tipp: Wer die Benachrichtigungen des Restaurants bekommt, legen Sie nach der Anmeldung unter **Einstellungen → Benachrichtigungen** bei *Empfänger* fest, bis zu drei Adressen. Ohne Eintrag gehen sie an die E-Mail-Adresse aus dem Profil des Restaurants, und wenn dort keine steht, an die Inhaber.
 
 ## 2. Restaurant-Grunddaten
 
-Im Dashboard zeigen die ersten Schritte, was bis zur Buchungsseite noch fehlt. Die Grunddaten pflegen Sie hier:
+In der Übersicht zeigen die ersten Schritte, was bis zur Buchungsseite noch fehlt. Die Grunddaten pflegen Sie hier:
 
 - **Einstellungen → Profil**: Name, Beschreibung, Adresse, Telefon, E-Mail und die Web-Adresse Ihrer Buchungsseite
 - **Buchungsseite → Design & Layout**: Primärfarbe, Logo und Titelbild
 - **Buchungsseite → Inhalte & Texte**: Sprache der Buchungsseite (Deutsch oder Englisch)
 
-## 3. Öffnungszeiten & Schichten
+## 3. Öffnungszeiten
 
 Öffnungszeiten sind die Grundlage für alle Verfügbarkeiten. Legen Sie unter **Einstellungen → Öffnungszeiten** an:
 
-1. Pro Wochentag den Mittags- und Abendservice getrennt als Schichten
+1. Pro Wochentag den Mittags- und Abendservice getrennt
 2. Ruhetage als *Geschlossen*
 3. Feiertage, Betriebsferien und Tage mit anderen Zeiten unter *Besondere Tage*
 
@@ -135,7 +135,7 @@ Unter **Einstellungen → Tische & Raumplan** legen Sie Bereiche (z. B. *Innen*,
 
 ## 5. Impressum
 
-Gäste müssen sehen können, wer die Buchungsseite anbietet. Unter **Buchungsseite → Inhalte & Texte** tragen Sie entweder im Feld *Impressum-URL* den Link zu Ihrem eigenen Impressum ein oder füllen die Angaben unter *Impressum von Platzeo* aus. Aus diesen Angaben erstellt platzeo Ihr Impressum unter \`ihr-slug.platzeo.de/impressum\` und verlinkt es auf der Buchungsseite. Für die Angaben sind Sie als Betreiber verantwortlich.
+Gäste müssen sehen können, wer die Buchungsseite anbietet. Unter **Buchungsseite → Inhalte & Texte** tragen Sie entweder im Feld *Impressum-URL* den Link zu Ihrem eigenen Impressum ein oder wählen unter *Impressum von Platzeo* Ihre Rechtsform. Danach fragt platzeo nur, was dafür nötig ist; Adresse, Telefon und E-Mail aus Ihrem Profil stehen schon da. Umgekehrt ergänzt das Impressum, was im Profil noch leer ist. Aus diesen Angaben erstellt platzeo Ihr Impressum unter \`ihr-slug.platzeo.de/impressum\` und verlinkt es auf der Buchungsseite. Für die Angaben sind Sie als Betreiber verantwortlich.
 
 ## 6. Buchungsseite einschalten
 
@@ -143,48 +143,49 @@ Ihre öffentliche Buchungsseite liegt unter \`ihr-slug.platzeo.de\`. Am Anfang i
 
 ## Nächste Schritte
 
-- [Öffnungszeiten und Schichten einrichten](/dokumentation/oeffnungszeiten)
+- [Öffnungszeiten einrichten](/dokumentation/oeffnungszeiten)
 - [Tische und Bereiche definieren](/dokumentation/tische-bereiche)
 - [Buchungsseite aktivieren und anpassen](/dokumentation/buchungsseite-aktivieren)`,
       },
       {
         slug: "oeffnungszeiten",
-        title: "Öffnungszeiten und Schichten einrichten",
+        title: "Öffnungszeiten einrichten",
         summary:
-          "Wochenplan, Schichten, letzte buchbare Uhrzeit, Feiertage und Tage mit eigenen Zeiten.",
-        body: `# Öffnungszeiten und Schichten
+          "Wochenplan, letzte buchbare Uhrzeit, Feiertage und Tage mit eigenen Zeiten.",
+        body: `# Öffnungszeiten
 
 Öffnungszeiten steuern, wann Gäste reservieren können und welche Uhrzeiten Ihre Buchungsseite anzeigt.
 
-## Schichten verstehen
+## Mehrere Zeiten am Tag
 
-Eine *Schicht* ist ein durchgehender Servicezeitraum. Typische Konfigurationen:
+Sie tragen jede durchgehende Öffnungszeit einzeln ein, zum Beispiel:
 
 - Mittagsservice 12:00 – 14:30
 - Abendservice 18:00 – 22:30
 
-Jede Schicht hat eine Bezeichnung und eine Zeit von/bis. Endet sie nach Mitternacht, setzen Sie den Haken *Endet am Folgetag*. Innerhalb einer Schicht werden Uhrzeiten im Abstand des Feldes **Abstand der Uhrzeiten (Min.)** angeboten (Standard: alle 30 Minuten). Das Intervall stellen Sie unter **Einstellungen → Buchungseinstellungen** ein.
+Jede Öffnungszeit hat eine Bezeichnung und eine Zeit von/bis. Endet sie nach Mitternacht, setzen Sie den Haken *Endet am Folgetag*. Innerhalb einer Öffnungszeit werden Uhrzeiten im Abstand des Feldes **Abstand der Uhrzeiten (Min.)** angeboten (Standard: alle 30 Minuten). Das Intervall stellen Sie unter **Einstellungen → Buchungseinstellungen** ein.
 
-Ob eine Uhrzeit buchbar ist, hängt von den freien Tischen ab. Unter *Mehr* begrenzen Sie je Schicht, wie viele Gäste online zur selben Startzeit kommen, damit nicht alle auf einmal bestellen.
+Ob eine Uhrzeit buchbar ist, hängt von den freien Tischen ab. Unter *Mehr* begrenzen Sie je Öffnungszeit, wie viele Gäste online zur selben Startzeit kommen, damit nicht alle auf einmal bestellen.
 
 ## Pro Wochentag
 
-Unter **Einstellungen → Öffnungszeiten** legen Sie für jeden Wochentag eine oder mehrere Schichten an. Einen Ruhetag stellen Sie mit dem Schalter vor dem Wochentag auf *Geschlossen*. Seine Schichten bleiben gespeichert und sind beim Öffnen wieder da. Eine einzelne Schicht setzen Sie mit *Pausiert* aus, der Haken steht unter *Mehr*. Mit *Übertragen* übernehmen Sie die Zeiten eines Tages für andere Wochentage.
+Unter **Einstellungen → Öffnungszeiten** legen Sie für jeden Wochentag eine oder mehrere Öffnungszeiten an. Einen Ruhetag stellen Sie mit dem Schalter vor dem Wochentag auf *Geschlossen*. Seine Zeiten bleiben gespeichert und sind beim Öffnen wieder da. Eine einzelne Öffnungszeit setzen Sie mit *Pausiert* aus, der Haken steht unter *Mehr*. Mit *Übertragen* übernehmen Sie die Zeiten eines Tages für andere Wochentage.
 
 ## Letzte buchbare Uhrzeit
 
-Eine eigene Einstellung dafür gibt es nicht. Die letzte buchbare Uhrzeit ergibt sich aus dem Ende der Schicht abzüglich der Aufenthaltsdauer: Endet der Abendservice um 22:30 Uhr und beträgt die Aufenthaltsdauer 90 Minuten, ist 21:00 Uhr die letzte Uhrzeit. Die Aufenthaltsdauer stellen Sie unter **Einstellungen → Buchungseinstellungen** ein, auf Wunsch je Personenzahl.
+Eine eigene Einstellung dafür gibt es nicht. Die letzte buchbare Uhrzeit ergibt sich aus dem Ende der Öffnungszeit abzüglich der Aufenthaltsdauer: Endet der Abendservice um 22:30 Uhr und beträgt die Aufenthaltsdauer 90 Minuten, ist 21:00 Uhr die letzte Uhrzeit. Die Aufenthaltsdauer stellen Sie unter **Einstellungen → Buchungseinstellungen** ein, auf Wunsch je Personenzahl.
 
-## Vorlaufzeit
+## Wie weit im Voraus
 
 Diese Felder unter **Einstellungen → Buchungseinstellungen** steuern, wann und wie Gäste online buchen können:
 
 - **Spätestens buchbar (Std. vorher)** – Mindestabstand zwischen Buchung und Termin, Standard 2 Stunden
 - **Im Voraus buchbar (Tage)** – so weit im Voraus ist buchbar, Standard 60 Tage
 - **Für heute buchbar bis (Uhrzeit)** – ab dieser Uhrzeit nimmt die Buchungsseite für denselben Tag nichts mehr an
-- **Online ab … Personen** – kleinere Gruppen rufen an, das Feld steht unter *Mehr*
-
+- **Online ab … Personen** – kleinere Gruppen rufen an
 - **Änderbar bis (Std. vorher)** – so lange ändert ein Gast seine Reservierung selbst, Standard 2 Stunden
+
+Die letzten drei stehen unter *Mehr*.
 
 Ihr Team kann über jede dieser Grenzen hinweg Reservierungen eintragen.
 
@@ -219,7 +220,7 @@ Jeder Tisch hat:
 - Kapazität (Min. und Max. Personen)
 - Form (eckig oder rund) und Größe (S, M, L oder eigene Maße)
 - *Online buchbar*: ob Gäste den Tisch über die Buchungsseite bekommen können
-- Tags wie *Fensterplatz*, nach denen Ihr Team beim Eintragen einer Reservierung filtern kann
+- Merkmale wie *Fensterplatz*, nach denen Ihr Team beim Eintragen einer Reservierung filtern kann
 
 Mit *Mehrere* legen Sie gleiche Tische auf einmal an, zum Beispiel acht Tische mit vier Plätzen ab Nummer 12 im Garten.
 
@@ -231,7 +232,7 @@ Im Tisch legen Sie unter *Kombinierbar mit* fest, mit welchen Tischen er zusamme
 
 ## Raumplan
 
-In der Ansicht *Raumplan* derselben Seite setzen Sie die Tische auf den Plan und ziehen sie an ihren Platz. Wände, Trennlinien, Türen und Beschriftungen helfen dem Team, sich zu orientieren. Derselbe Raumplan erscheint unter **Tische** und in der Staff-App. Mehr dazu unter [Raumplan-Editor](/dokumentation/floor-plan-editor).
+In der Ansicht *Raumplan* derselben Seite setzen Sie die Tische auf den Plan und ziehen sie an ihren Platz. Wände, Trennlinien, Türen und Beschriftungen helfen dem Team, sich zu orientieren. Derselbe Raumplan erscheint unter **Tische** und in der Team-App. Mehr dazu unter [Raumplan-Editor](/dokumentation/floor-plan-editor).
 
 ## Tisch-Warnung
 
@@ -341,7 +342,7 @@ Haben Sie den Assistenten verbunden, bevor es Angebote und Auswertungen gab, tre
 
 Löschen, Stornieren und das Ein- oder Ausschalten der Buchungsseite macht der Assistent erst, wenn Sie im Gespräch zugestimmt haben. Gäste bekommen dieselben E-Mails wie bei einer Änderung im Admin, also bei einer neuen Reservierung mit E-Mail-Adresse, bei einem neuen Tag oder einer neuen Uhrzeit, bei einer Stornierung und wenn eine Veranstaltung oder Aktivität mit ihren Anmeldungen oder Buchungen gelöscht wird.
 
-Was der Assistent ändert, steht im Protokoll unter **Aktivität** mit dem Namen des Assistenten und der Person, die ihn verbunden hat.
+Was der Assistent ändert, steht im Protokoll unter **Einstellungen → Protokoll** mit dem Namen des Assistenten und der Person, die ihn verbunden hat.
 
 ## Verbindung trennen
 
@@ -368,7 +369,7 @@ Jeder verbundene Assistent steht unter **Einstellungen → Anwendungen**. Mit *T
 
 Jede Reservierung hat einen dieser Status:
 
-1. **Anfrage** – Der Gast hat reserviert, die Reservierung ist aber noch nicht bestätigt: im Anfragemodus, bis das Restaurant entscheidet, oder bei eingeschalteter E-Mail-Verifizierung, bis der Gast seine Adresse bestätigt hat.
+1. **Anfrage** – Der Gast hat reserviert, die Reservierung ist aber noch nicht bestätigt: bei Reservierungen auf Anfrage, bis das Restaurant entscheidet, oder bei eingeschalteter Bestätigung der E-Mail-Adresse, bis der Gast seine Adresse bestätigt hat.
 2. **Bestätigt** – Der Platz ist reserviert.
 3. **Am Tisch** – Der Gast sitzt.
 4. **Abgeschlossen** – Der Besuch ist beendet, der Tisch wieder frei.
@@ -379,22 +380,22 @@ Eine Anfrage, die Sie abgelehnt haben, zeigt der Admin als *Abgelehnt*.
 
 Einen Schritt, der versehentlich gesetzt wurde, nehmen Sie in den Details der Reservierung zurück: *Platzierung zurücknehmen*, *Abschluss zurücknehmen*, *Stornierung zurücknehmen*, *No-Show zurücknehmen* oder *Ablehnung zurücknehmen*. Eine abgelehnte Anfrage ist danach wieder eine offene Anfrage.
 
-## Sofortbestätigung oder Anfragemodus
+## Sofort bestätigen oder auf Anfrage
 
-Unter **Einstellungen → Buchungseinstellungen** wählen Sie den *Bestätigungsmodus*:
+Unter **Einstellungen → Buchungseinstellungen** wählen Sie bei *Bestätigung*:
 
-- **Sofortbestätigung** – Die Reservierung ist sofort bestätigt.
-- **Anfragemodus (manuelle Freigabe)** – Jede Buchung geht als *Anfrage* ein und wartet auf Ihre Entscheidung: *Bestätigen* oder *Ablehnen*. Hat die Anfrage noch keinen Tisch, fragt platzeo beim Bestätigen nach: *Tisch wählen* oder *Ohne Tisch bestätigen*. Ohne Tisch wird für den Gast kein Platz freigehalten.
+- **Sofort bestätigen** – Die Reservierung ist sofort bestätigt.
+- **Auf Anfrage** – Jede Buchung geht als *Anfrage* ein und wartet auf Ihre Entscheidung: *Bestätigen* oder *Ablehnen*. Hat die Anfrage noch keinen Tisch, fragt platzeo beim Bestätigen nach: *Tisch wählen* oder *Ohne Tisch bestätigen*. Ohne Tisch wird für den Gast kein Platz freigehalten.
 
-Mit *Große Gruppen nur auf Anfrage* gilt der Anfragemodus nur oberhalb einer Personenzahl, die Sie festlegen, z. B. für Gruppen ab 7 Personen.
+Mit *Große Gruppen nur auf Anfrage* gilt das nur oberhalb einer Personenzahl, die Sie festlegen, z. B. für Gruppen ab 7 Personen.
 
-Gruppen über der *Max. Personenanzahl (Online)* können mit einer Nachricht anfragen, höchstens so viele Personen, wie Sie Plätze haben. Die Anfrage kommt ohne Tisch. Wenn Sie das nicht möchten, schalten Sie *Anfragen größerer Gruppen* unter **Einstellungen → Buchungseinstellungen** aus.
+Gruppen über der Zahl unter *Online bis … Personen* können mit einer Nachricht anfragen, höchstens so viele Personen, wie Sie Plätze haben. Die Anfrage kommt ohne Tisch. Wenn Sie das nicht möchten, schalten Sie *Anfragen größerer Gruppen* unter **Einstellungen → Buchungseinstellungen** aus.
 
 ## Wenn der Gast ändern möchte
 
-Über den Link in seiner Bestätigung ändert der Gast Tag, Uhrzeit und Personenzahl selbst, bis so viele Stunden vor dem Besuch, wie im Feld *Änderbar bis (Std. vorher)* stehen. Standard sind 2 Stunden. Es gelten dieselben Regeln wie auf der Buchungsseite.
+Über den Link in seiner Bestätigung ändert der Gast Tag, Uhrzeit und Personenzahl selbst. Hat er die E-Mail nicht mehr, bekommt er die Links über *Reservierung ändern oder absagen* auf Ihrer Buchungsseite noch einmal. Ändern kann er, bis so viele Stunden vor dem Besuch, wie im Feld *Änderbar bis (Std. vorher)* stehen. Standard sind 2 Stunden. Es gelten dieselben Regeln wie auf der Buchungsseite.
 
-Ist ein Tisch frei, ist die Änderung sofort eingetragen. Der Gast bekommt eine neue Bestätigung und Sie eine E-Mail. Ist keiner frei oder bestätigen Sie Reservierungen selbst, kann der Gast Sie fragen. In der Liste steht dann *Möchte ändern*, und in den Details wählen Sie *Annehmen* oder *Ablehnen*. Bis dahin behält der Gast seine Reservierung mit ihrem Tisch. Bei Gruppen über der *Max. Personenanzahl (Online)* geht jeder neue Termin diesen Weg.
+Ist ein Tisch frei, ist die Änderung sofort eingetragen. Der Gast bekommt eine neue Bestätigung und Sie eine E-Mail. Ist keiner frei oder bestätigen Sie Reservierungen selbst, kann der Gast Sie fragen. In der Liste steht dann *Möchte ändern*, und in den Details wählen Sie *Annehmen* oder *Ablehnen*. Bis dahin behält der Gast seine Reservierung mit ihrem Tisch. Bei Gruppen über der Zahl unter *Online bis … Personen* geht jeder neue Termin diesen Weg.
 
 ## Warteliste
 
@@ -404,7 +405,7 @@ Die *Warteliste* schalten Sie unter **Einstellungen → Buchungseinstellungen** 
 2. Mit *Tisch anbieten* erhält der Gast eine E-Mail. platzeo schlägt die freie Uhrzeit vor, die am besten zu seinem Wunsch passt; Sie können eine andere wählen. Der Tisch ist so lange für ihn gehalten, wie Sie unter *Zeit zum Annehmen (Min.)* festlegen, Standard 120 Minuten. Kurz vor dem Besuch ist es weniger: höchstens die Hälfte der Zeit, die bis dahin bleibt.
 3. Nimmt der Gast an, ist die Reservierung bestätigt. Antwortet er nicht oder passt ihm die Uhrzeit nicht, wird der Tisch wieder frei, und der Gast bleibt auf der Liste.
 
-Solange das Angebot läuft, steht die Reservierung auf *Angeboten*. Sagt der Gast am Telefon zu, klicken Sie in den Details auf *Für den Gast annehmen*. In der Staff App geht das nicht, dort können Sie das Angebot nur stornieren. Ändern Sie Tag, Uhrzeit oder Personenzahl, endet das Angebot, und der Gast wartet wieder.
+Solange das Angebot läuft, steht die Reservierung auf *Angeboten*. Sagt der Gast am Telefon zu, klicken Sie in den Details auf *Für den Gast annehmen*. In der Team-App geht das nicht, dort können Sie das Angebot nur stornieren. Ändern Sie Tag, Uhrzeit oder Personenzahl, endet das Angebot, und der Gast wartet wieder.
 
 Entfernen Sie einen Eintrag, schließen Sie den Tag oder schalten Sie die Warteliste aus, erfahren die wartenden Gäste per E-Mail, dass sie nicht mehr warten müssen.
 
@@ -412,17 +413,17 @@ Ein Eintrag auf der Warteliste zählt nicht zum Kontingent Ihres Tarifs. Ein ang
 
 ## Benachrichtigungen
 
-Gäste erhalten automatisch E-Mails: die Bestätigung (im Anfragemodus zuerst den Eingang der Anfrage), eine Nachricht bei Ablehnung oder Stornierung, eine Nachricht, wenn sich Datum oder Uhrzeit ändert, und etwa 24 Stunden vor dem Besuch eine Erinnerung. Sie können sie um [eigene Texte](/dokumentation/eigene-texte) ergänzen. Die Nachricht über ein neues Datum oder eine neue Uhrzeit können Sie beim Speichern abwählen. Zu einem Walk-in verschickt platzeo keine E-Mails.
+Gäste erhalten automatisch E-Mails: die Bestätigung (auf Anfrage zuerst den Eingang der Anfrage), eine Nachricht bei Ablehnung oder Stornierung, eine Nachricht, wenn sich Datum oder Uhrzeit ändert, und vor dem Besuch eine Erinnerung. Sie können sie um [eigene Texte](/dokumentation/eigene-texte) ergänzen. Die Nachricht über ein neues Datum oder eine neue Uhrzeit können Sie beim Speichern abwählen. Zu einem Walk-in verschickt platzeo keine E-Mails.
 
 Kommt eine E-Mail beim Gast nicht an, zum Beispiel wegen eines Tippfehlers in der Adresse, steht das in den Details der Reservierung. Korrigieren Sie die Adresse im Gästeprofil und klicken Sie auf *Erneut senden*. Ist der Mailserver des Gastes nur kurz nicht erreichbar, versucht platzeo es von selbst weiter.
 
 Die E-Mails zu einer Buchung sind in der Sprache geschrieben, in der der Gast gebucht hat, Deutsch oder Englisch. Das gilt für Reservierungen, Anmeldungen zu Veranstaltungen und Buchungen von Aktivitäten. Trägt Ihr Team die Buchung ein, gilt die Sprache Ihrer Buchungsseite.
 
-Die Erinnerung geht nur an bestätigte Reservierungen. Wer weniger als 36 Stunden vor dem Besuch bucht, bekommt keine: Die Bestätigung ist dann noch frisch.
+Die Erinnerung geht nur an bestätigte Reservierungen. Wann sie kommt, wählen Sie unter **Einstellungen → Nachrichten an Gäste**: einen Tag vorher, zwei Tage vorher oder am Morgen des Besuchs um 9 Uhr. An Besuche vor 11 Uhr erinnert platzeo immer mindestens am Tag davor. Wer erst kurz vor der Erinnerung bucht, bekommt keine: Die Bestätigung ist dann noch frisch.
 
 Ist eine Anfrage am Vortag des Besuchs noch offen, erinnert platzeo Sie per E-Mail noch einmal daran. Der Gast erfährt zur selben Zeit, dass seine Anfrage noch nicht bestätigt ist, und bekommt Ihre Telefonnummer. platzeo bestätigt oder storniert eine Anfrage nie von selbst.
 
-Verlangt Ihre Buchungsseite, dass Gäste ihre E-Mail-Adresse bestätigen, und der Gast tut das nicht rechtzeitig, verfällt die Reservierung. Der Gast erhält darüber eine E-Mail mit dem Weg zu einer neuen Buchung.
+Verlangt Ihre Buchungsseite, dass Gäste ihre E-Mail-Adresse bestätigen (*E-Mail bestätigen lassen* unter **Einstellungen → Buchungseinstellungen**), und der Gast tut das nicht rechtzeitig, verfällt die Reservierung. Der Gast erhält darüber eine E-Mail mit dem Weg zu einer neuen Buchung.
 
 ## Im Admin
 
@@ -435,7 +436,7 @@ Im [Kalender](/admin/calendar) sehen Sie die Reservierungen in den Ansichten *Ta
           "Telefonreservierungen, Laufkundschaft und Sonderfälle schnell erfassen.",
         body: `# Manuelle Buchungen anlegen
 
-Nicht jede Reservierung kommt online. Für Telefon- und Spontangäste stehen zwei Wege zur Verfügung. Beide Schaltflächen finden Sie oben rechts auf dem Dashboard, im Kalender, in der Reservierungsliste und auf der Seite **Tische**.
+Nicht jede Reservierung kommt online. Für Telefon- und Spontangäste stehen zwei Wege zur Verfügung. Beide Schaltflächen finden Sie oben rechts in der Übersicht, im Kalender, in der Reservierungsliste und auf der Seite **Tische**.
 
 ## Neue Reservierung
 
@@ -445,7 +446,7 @@ Die Schaltfläche *Reservierung* öffnet das Formular *Neue Reservierung anlegen
 2. *Gast*: Tippen Sie den Namen oder die Telefonnummer. Bekannte Gäste erscheinen darunter, mit Enter übernehmen Sie den markierten. Ein neuer Gast braucht einen Namen und eine Telefonnummer oder E-Mail-Adresse.
 3. Enter speichert, und das Formular ist leer für den nächsten Anruf.
 
-Den Tisch wählt platzeo selbst: den kleinsten freien, der passt. Unter *Mehr* finden Sie E-Mail, Tisch, Bereich, Tags, Anlass, Status, Notiz und *Wiederholen*. Im Kalender öffnet ein Klick auf eine freie Zeit dasselbe Formular mit Tag und Uhrzeit.
+Den Tisch wählt platzeo selbst: den kleinsten freien, der passt. Unter *Mehr* finden Sie E-Mail, Tisch, Bereich, Merkmale, Anlass, Status, Notiz und *Wiederholen*. Im Kalender öffnet ein Klick auf eine freie Zeit dasselbe Formular mit Tag und Uhrzeit.
 
 Die Reservierung wird als *Bestätigt* angelegt, im Feld *Status* können Sie stattdessen *Anfrage (unbestätigt)* wählen. Ist eine E-Mail-Adresse bekannt, erhält der Gast eine Bestätigung mit dem Link zu seiner Reservierung, beim Status *Anfrage* stattdessen die Nachricht, dass seine Anfrage eingegangen ist. Den Versand können Sie unter *Mehr* abwählen.
 
@@ -517,7 +518,7 @@ Jede Bestätigungsmail enthält einen persönlichen Link, über den der Gast sei
 
 ## Die Erinnerung
 
-Etwa 24 Stunden vor dem Besuch bekommt der Gast eine Erinnerung mit zwei Schaltflächen:
+Einen Tag vor dem Besuch, oder wann Sie es unter **Einstellungen → Nachrichten an Gäste** festlegen, bekommt der Gast eine Erinnerung mit zwei Schaltflächen:
 
 - **Wir kommen** – öffnet eine Seite, auf der er mit einem Tippen zusagt und angeben kann, dass weniger Gäste kommen. In der Liste steht dann *Hat zugesagt*.
 - **Ändern oder absagen** – führt zu seiner Reservierung.
@@ -532,11 +533,11 @@ Mit *Stornierung zurücknehmen* ist eine stornierte Reservierung wieder bestäti
 
 ## No-Show markieren
 
-Ist der Gast nicht erschienen, wählen Sie in den Details *No-Show markieren*. Der No-Show wird im Gästeprofil gezählt und erscheint in den Auswertungen unter **Analytics**. Die Gästeliste hat dafür den Filter *No-Shows*. *No-Show zurücknehmen* macht die Markierung rückgängig.
+Ist der Gast nicht erschienen, wählen Sie in den Details *No-Show markieren*. Der No-Show wird im Gästeprofil gezählt und erscheint in den Auswertungen unter **Auswertung**. Die Gästeliste hat dafür den Filter *No-Shows*. *No-Show zurücknehmen* macht die Markierung rückgängig.
 
 ## No-Shows von selbst markieren
 
-Ist die reservierte Uhrzeit vorbei und der Gast noch nicht am Tisch, kennzeichnet das Dashboard die Reservierung als *Verspätet*. Unter **Einstellungen → Buchungseinstellungen** schalten Sie *No-Shows von selbst markieren* ein: platzeo setzt eine bestätigte Reservierung dann nach der eingestellten Zeit auf *No-Show*, wenn seit der gebuchten Uhrzeit niemand etwas an ihr geändert hat. Übernommene Reservierungen aus einem anderen System, Gäste, die schon einmal am Tisch saßen, und zurückgenommene No-Shows lässt es in Ruhe. Im Aktivitätsprotokoll steht dafür *Platzeo*, und *No-Show zurücknehmen* macht es rückgängig.
+Ist die reservierte Uhrzeit vorbei und der Gast noch nicht am Tisch, kennzeichnet die Übersicht die Reservierung als *Verspätet*. Unter **Einstellungen → Buchungseinstellungen** schalten Sie *No-Shows von selbst markieren* ein: platzeo setzt eine bestätigte Reservierung dann nach der eingestellten Zeit auf *No-Show*, wenn seit der gebuchten Uhrzeit niemand etwas an ihr geändert hat. Übernommene Reservierungen aus einem anderen System, Gäste, die schon einmal am Tisch saßen, und zurückgenommene No-Shows lässt es in Ruhe. Im Aktivitätsprotokoll steht dafür *Platzeo*, und *No-Show zurücknehmen* macht es rückgängig.
 
 ## Gäste, die öfter nicht kommen
 
@@ -688,14 +689,17 @@ Die Primärfarbe färbt Schaltflächen, Akzente und Links. Wählen Sie einen Hex
 
 Beide Bilder laden Sie hier hoch. Empfohlen sind 200 × 200 px für das Logo und 1200 × 600 px für das Titelbild. Ein hochgeladenes Bild ist sofort online, auch ohne *Speichern*.
 
-## Farbmodus, Schrift und Form
+## Schriftart
+
+Fünf Schriften stehen zur Auswahl. platzeo liefert sie selbst aus, Ihre Gäste werden dafür mit keinem anderen Anbieter verbunden.
+
+## Unter „Mehr“: Farbmodus und Form
 
 - **Farbmodus** – *Hell*, *Dunkel* oder *Automatisch* nach der Systemeinstellung des Gastes.
-- **Schriftart** – fünf Schriften zur Auswahl. platzeo liefert sie selbst aus, Ihre Gäste werden dafür mit keinem anderen Anbieter verbunden.
 - **Eckenradius** – 0 bis 24 px.
 - **Schaltflächen** – *Ausgefüllt*, *Umrandet* oder *Sanft*.
 
-## Kopfbereich
+## Unter „Mehr“: Kopfbereich
 
 Der Kopfbereich ist der obere Teil Ihrer Seite mit Logo, Titel und Willkommenstext. Vier Stile stehen zur Auswahl:
 
@@ -706,7 +710,7 @@ Der Kopfbereich ist der obere Teil Ihrer Seite mit Logo, Titel und Willkommenste
 
 ## Eigenes CSS
 
-Für Fortgeschrittene gibt es am Ende des Bereichs das Feld *Eigenes CSS*. Der Code gilt für die Buchungsseite, das eingebettete Formular, die Seiten, auf denen Gäste ihre Reservierung ansehen oder ihre E-Mail-Adresse bestätigen, und die Seiten des Treueprogramms. Erlaubt sind CSS-Deklarationen und verschachtelte Regeln; \`@import\` und Adressen anderer Server in \`url(…)\` lehnt platzeo beim Speichern ab.`,
+Für Fortgeschrittene gibt es unter *Mehr* das Feld *Eigenes CSS*. Der Code gilt für die Buchungsseite, das eingebettete Formular, die Seiten, auf denen Gäste ihre Reservierung ansehen oder ihre E-Mail-Adresse bestätigen, und die Seiten des Treueprogramms. Erlaubt sind CSS-Deklarationen und verschachtelte Regeln; \`@import\` und Adressen anderer Server in \`url(…)\` lehnt platzeo beim Speichern ab.`,
       },
       {
         slug: "texte-anpassen",
@@ -717,17 +721,16 @@ Für Fortgeschrittene gibt es am Ende des Bereichs das Feld *Eigenes CSS*. Der C
 
 Die Texte der Buchungsseite ändern Sie unter **Buchungsseite → Inhalte & Texte**:
 
-- **Seitentitel** – Überschrift im Kopf der Seite und Titel im Browser-Tab. Leer steht dort der Name des Restaurants. Haben Sie unter *Soziale Medien & SEO* einen *Titel beim Teilen* eingetragen, steht dieser im Browser-Tab.
+- **Seitentitel** – Überschrift im Kopf der Seite und Titel im Browser-Tab. Leer steht dort der Name des Restaurants. Haben Sie unter *Soziale Medien & Suche* einen *Titel beim Teilen* eingetragen, steht dieser im Browser-Tab.
 - **Willkommenstext** – unter dem Titel im Kopf der Seite
 - **Link zur Speisekarte** – neben der Adresse im Kopf der Seite und in Ihrem Eintrag im Verzeichnis. Haben Sie die Karte als PDF, wählen Sie *PDF hochladen* (höchstens 5 MB).
-- **Formular-Überschrift** – über dem Buchungsformular
-- **Schritt-Bezeichnungen** – die Namen der beiden Schritte, z. B. *Datum & Uhrzeit* und *Ihre Daten*
 - **Bestätigungsnachricht** – nach einer bestätigten Buchung
 - **Anfrage-Nachricht** – nach einer Buchung, die auf Ihre Freigabe wartet
-- **Footer-Text** – unter dem Formular
 - **Impressum-URL** und **Datenschutz-URL** – Links im Footer der Buchungsseite und des eingebetteten Formulars
 
-Wie die Seite beim Teilen erscheint (Titel, Beschreibung, Vorschaubild), stellen Sie unter **Buchungsseite → Widgets** im Abschnitt *Soziale Medien & SEO* ein.
+Unter *Mehr* stehen die *Formular-Überschrift* über dem Buchungsformular, die *Schritt-Bezeichnungen* für die beiden Schritte und der *Footer-Text* unter dem Formular.
+
+Wie die Seite beim Teilen erscheint (Titel, Beschreibung, Vorschaubild), stellen Sie unter **Buchungsseite → Widgets** unter *Soziale Medien & Suche* ein.
 
 ## Sprache
 
@@ -746,7 +749,7 @@ Unter **Buchungsseite → Formularfelder** legen Sie fest, welche Felder das Buc
 
 ## Standard-Felder
 
-- **Telefonnummer anzeigen**
+- **Telefonnummer** – *Nicht fragen*, *Freiwillig* oder *Pflichtfeld*. Neue Restaurants beginnen mit *Pflichtfeld*. Es gilt für Reservierungen, die Warteliste und Anfragen von Gruppen, auch über die API.
 - **Notizen anzeigen** – Freitextfeld für Anmerkungen
 - **Anlass anzeigen** – Auswahl mit Ihren eigenen *Anlass-Optionen*, z. B. Geburtstag oder Geschäftsessen
 
@@ -829,14 +832,14 @@ Der QR-Code führt zu Ihrer Buchungsseite, unter Ihrer eigenen Domain, wenn Sie 
 
 Unter **Treueprogramm** richten Sie Ihr Treueprogramm ein und schalten es ein oder aus. Pro Restaurant gibt es genau ein Programm. Die Einstellungen stehen im Reiter *Programm*.
 
-Das Treueprogramm ist in der Testphase enthalten. Danach ist es ein Add-on für ${LOYALTY_PRICE} pro Monat ${VAT_INCLUDED_SHORT} zusätzlich zum Tarif, das die Inhaberin oder der Inhaber unter **Abrechnung** bucht. Was nach einer Kündigung des Add-ons gilt, steht unter [Abrechnung und Tarife](/dokumentation/billing).
+Das Treueprogramm ist in der Testphase enthalten. Danach ist es ein Add-on für ${LOYALTY_PRICE} pro Monat ${VAT_INCLUDED_SHORT} zusätzlich zum Tarif, das die Inhaberin oder der Inhaber unter **Einstellungen → Abrechnung** bucht. Was nach einer Kündigung des Add-ons gilt, steht unter [Abrechnung und Tarife](/dokumentation/billing).
 
 ## Belohnungsart wählen
 
 - **Stempelkarte** – Ein Stempel pro Besuch. Nach einer vollen Karte gibt es die Belohnung. Wie viele Stempel dafür nötig sind, legen Sie fest.
 - **Punkte** – Pro Besuch werden Punkte gutgeschrieben. Belohnungen kosten Punkte.
 
-Gutschriften trägt immer Ihr Team ein, in der Staff-App oder im Admin.
+Gutschriften trägt immer Ihr Team ein, in der Team-App oder im Admin.
 
 ## Benennung
 
@@ -895,9 +898,9 @@ Auf der Rückseite des Passes für Apple Wallet stehen die Beschreibung der Belo
           "Wie das Personal am Tisch Stempel vergibt und Belohnungen einlöst.",
         body: `# Stempeln und Einlösen
 
-## Mit der Staff-App
+## Mit der Team-App
 
-Auf dem Startbildschirm der Staff-App steht die Schaltfläche *QR-Code scannen*. Das Gerät öffnet die Kamera, der Gast zeigt den QR-Code seiner Karte: im Wallet-Pass oder auf der Kartenseite. Ist der Code nicht lesbar, lässt er sich von Hand eingeben.
+Auf dem Startbildschirm der Team-App steht die Schaltfläche *QR-Code scannen*. Das Gerät öffnet die Kamera, der Gast zeigt den QR-Code seiner Karte: im Wallet-Pass oder auf der Kartenseite. Ist der Code nicht lesbar, lässt er sich von Hand eingeben.
 
 - Nach dem Scan sehen Sie die Karte mit dem aktuellen Stand an Stempeln oder Punkten.
 - *1 Stempel eintragen* oder *Punkte gutschreiben* – schreibt einen Besuch gut.
@@ -917,31 +920,31 @@ Einzeln gelöscht wird eine Karte nicht. Alle Daten eines Gastes samt Karte entf
 
 ## Protokoll
 
-Jede Gutschrift, Einlösung und Korrektur wird gespeichert. Die Summen je Zeitraum sehen Sie unter **Analytics → Treueprogramm**. Den Verlauf einer einzelnen Karte enthält der Datenexport des Gastes unter **Gäste**.`,
+Jede Gutschrift, Einlösung und Korrektur wird gespeichert. Die Summen je Zeitraum sehen Sie unter **Auswertung → Treueprogramm**. Den Verlauf einer einzelnen Karte enthält der Datenexport des Gastes unter **Gäste**.`,
       },
     ],
   },
 
   {
     slug: "staff-app",
-    title: "Staff-App",
+    title: "Team-App",
     description:
       "App für Android-Handys und -Tablets: Reservierungen, Tische und Treuekarten im Service.",
     icon: "Smartphone",
     articles: [
       {
         slug: "staff-app-installieren",
-        title: "Staff-App installieren",
+        title: "Team-App installieren",
         summary:
           "Android-App installieren und Geräte per QR-Code anmelden.",
-        body: `# Staff-App installieren
+        body: `# Team-App installieren
 
-Die platzeo Staff-App gibt es für Android, für Handys und Tablets. Eine Version für iOS gibt es nicht. Die App ist für den Service gebaut: große Schaltflächen, schnelle Bedienung mit dem Finger.
+Die Team-App gibt es für Android, für Handys und Tablets. Auf einem iPad nutzen Sie platzeo im Browser. Die App ist für den Service gebaut: große Schaltflächen, schnelle Bedienung mit dem Finger.
 
 ## Installation
 
 [[mit-google-play]]
-Die App installieren Sie aus Google Play: [Staff-App bei Google Play]({{google-play-url}}). Öffnen Sie den Link auf dem Handy oder Tablet, auf dem die App laufen soll. Denselben Link finden Sie im Admin unter **Staff App**.
+Die App installieren Sie aus Google Play: [Team-App bei Google Play]({{google-play-url}}). Öffnen Sie den Link auf dem Handy oder Tablet, auf dem die App laufen soll. Denselben Link finden Sie im Admin unter **Einstellungen → Team-App**.
 [[ohne-google-play]]
 Die App wird als Installationsdatei (APK) auf dem Gerät installiert. Im Admin gibt es dafür keinen Download. Die Datei erhalten Sie über den [Support](/support).
 [[/google-play]]
@@ -950,7 +953,7 @@ Die App wird als Installationsdatei (APK) auf dem Gerät installiert. Im Admin g
 
 Ein Gerät wird immer für eine Person aus Ihrem Team angemeldet und arbeitet mit deren Rolle.
 
-1. Öffnen Sie im Admin **Staff App** und wählen Sie die Person aus dem Team.
+1. Öffnen Sie im Admin **Einstellungen → Team-App** und wählen Sie die Person aus dem Team.
 2. Klicken Sie auf *Neues Gerät anmelden* und legen Sie fest, was das Gerät darf: *Service*, *Empfang*, *Leitung* oder eine eigene Auswahl. Vorgewählt ist *Empfang*.
 3. *QR-Code erzeugen* zeigt einen Code, der 5 Minuten gültig ist.
 4. Wählen Sie in der App *Mit QR-Code anmelden* und scannen Sie den Code. Ohne Kamera kopieren Sie im Admin den Link (*Link kopieren*) und geben ihn in der App unter *Login-Link von Hand eingeben* ein.
@@ -959,14 +962,14 @@ Eine Anmeldung mit E-Mail und Passwort hat die App nicht. Ein Gerät bekommt nie
 
 ## Geräte verwalten
 
-Unter **Staff App** sehen Sie zu jeder Person ihre Geräte mit Name, Modell, letzter Aktivität und Umfang. Pro Gerät können Sie die Rechte ändern, die Sitzungen ansehen, es umbenennen, neu anmelden, abmelden, sperren oder entfernen. Geht ein Gerät verloren, sperren Sie es: Es wird sofort abgemeldet und lässt sich erst nach dem Entsperren wieder anmelden.`,
+Unter **Einstellungen → Team-App** sehen Sie zu jeder Person ihre Geräte mit Name, Modell, letzter Aktivität und Umfang. Pro Gerät können Sie die Rechte ändern, die Sitzungen ansehen, es umbenennen, neu anmelden, abmelden, sperren oder entfernen. Geht ein Gerät verloren, sperren Sie es: Es wird sofort abgemeldet und lässt sich erst nach dem Entsperren wieder anmelden.`,
       },
       {
         slug: "staff-app-screens",
-        title: "Funktionen der Staff-App",
+        title: "Funktionen der Team-App",
         summary:
           "Start, Kalender, Reservierungen, Tische, Gäste und QR-Scanner.",
-        body: `# Funktionen der Staff-App
+        body: `# Funktionen der Team-App
 
 Die App hat vier Reiter: *Start*, *Kalender*, *Reservierungen* und *Tische*. Weitere Bereiche stehen im Menü. Was ein Gerät zeigt und darf, richtet sich nach seinem Umfang: Ein Gerät mit dem Umfang *Service* sieht zum Beispiel nur den heutigen Tag und keine Kontaktdaten der Gäste.
 
@@ -1016,7 +1019,7 @@ Der Scanner liest den QR-Code einer Treuekarte und zeigt die Karte zum Stempeln 
 
 Ihre gehostete Buchungsseite liegt unter \`https://ihr-slug.platzeo.de\`. Für das Einbinden in Ihre eigene Website gibt es eine Variante zum Einbetten: \`https://ihr-slug.platzeo.de/embed\`.
 
-> Ersetzen Sie \`ihr-slug\` überall durch den Slug Ihres Restaurants. Den fertigen Code mit Ihrem Slug finden Sie im Admin unter **Buchungsseite → Widgets** im Abschnitt *Widgets & Integration*.
+> Ersetzen Sie \`ihr-slug\` überall durch den Slug Ihres Restaurants. Der Code unter **Buchungsseite → Widgets** ist die kürzere Variante mit dem [JavaScript-Widget](/dokumentation/js-widget).
 
 ## Snippet
 
@@ -1252,7 +1255,7 @@ Wenn Sie den iFrame selbst schreiben möchten, ergänzen Sie \`data-platzeo-embe
 
 Wix zeigt fremde Formulare in einem Rahmen mit fester Höhe. Deshalb binden Sie hier die Adresse des Formulars ein und nicht den Code.
 
-1. Öffnen Sie in platzeo **Buchungsseite → Widgets** und kopieren Sie den Direkten Buchungslink, zum Beispiel https://ihr-slug.platzeo.de.
+1. Öffnen Sie in platzeo **Buchungsseite → Widgets** und kopieren Sie den *Link zur Buchungsseite*, zum Beispiel https://ihr-slug.platzeo.de.
 2. Öffnen Sie Ihre Website im Wix Editor und klicken Sie auf *Elemente hinzufügen*, dann *Code einbetten* und *Website einbetten*. Im Editor *Harmony* finden Sie es unter *Hinzufügen*, *Weitere Optionen*, *Einbetten*.
 3. Tragen Sie als Adresse Ihren Buchungslink mit dem Zusatz *embed* ein: https://ihr-slug.platzeo.de/embed
 4. Ziehen Sie den Rahmen auf etwa 1200 Pixel Höhe und mindestens 340 Pixel Breite. Stellen Sie in der mobilen Ansicht 1400 Pixel Höhe ein.
@@ -1274,9 +1277,9 @@ Ein Button *Tisch reservieren*, der auf Ihren Direkten Buchungslink führt, funk
 
 Squarespace führt fremden Code ab dem Tarif *Core* aus. Im Tarif *Basic* nehmen Sie den Button, siehe unten.
 
-1. Öffnen Sie in platzeo **Buchungsseite → Widgets** und klicken Sie unter *JavaScript Widget* auf *Code kopieren*.
+1. Öffnen Sie in platzeo **Buchungsseite → Widgets** und klicken Sie unter *Formular auf Ihrer Website* auf *Code kopieren*.
 
-![Der Code unter „JavaScript Widget“ in platzeo](/photos/help-widget-code.webp)
+![Der Code unter „Formular auf Ihrer Website“ in platzeo](/photos/help-widget-code.webp)
 2. Bearbeiten Sie in Squarespace die Seite und klicken Sie auf *Block hinzufügen*, dann *Code*.
 3. Wählen Sie im Block die Art *HTML*, löschen Sie den Beispieltext und fügen Sie den Code ein.
 4. Speichern Sie die Seite.
@@ -1299,9 +1302,9 @@ Mit dem *Jimdo Creator* zeigen Sie das Formular direkt auf der Seite. Der neuere
 
 ## Jimdo Creator
 
-1. Öffnen Sie in platzeo **Buchungsseite → Widgets** und klicken Sie unter *JavaScript Widget* auf *Code kopieren*.
+1. Öffnen Sie in platzeo **Buchungsseite → Widgets** und klicken Sie unter *Formular auf Ihrer Website* auf *Code kopieren*.
 
-![Der Code unter „JavaScript Widget“ in platzeo](/photos/help-widget-code.webp)
+![Der Code unter „Formular auf Ihrer Website“ in platzeo](/photos/help-widget-code.webp)
 2. Klicken Sie in Jimdo an der gewünschten Stelle auf *Inhalt hinzufügen*, dann *Weitere Inhalte & Add-ons* und *Widget/HTML*.
 3. Fügen Sie den Code ein und speichern Sie.
 
@@ -1321,9 +1324,9 @@ Ein Button *Tisch reservieren*, der auf Ihren Direkten Buchungslink führt, funk
 
 Eigenen Code erlaubt Webflow mit einem bezahlten Site-Plan oder Workspace. Mit dem kostenlosen Plan nehmen Sie den Button, siehe unten.
 
-1. Öffnen Sie in platzeo **Buchungsseite → Widgets** und klicken Sie unter *JavaScript Widget* auf *Code kopieren*.
+1. Öffnen Sie in platzeo **Buchungsseite → Widgets** und klicken Sie unter *Formular auf Ihrer Website* auf *Code kopieren*.
 
-![Der Code unter „JavaScript Widget“ in platzeo](/photos/help-widget-code.webp)
+![Der Code unter „Formular auf Ihrer Website“ in platzeo](/photos/help-widget-code.webp)
 2. Ziehen Sie im Webflow Designer aus *Add elements* das Element *Code Embed* an die gewünschte Stelle.
 3. Fügen Sie den Code ein und klicken Sie auf *Save & Close*. Das Element braucht mindestens 340 Pixel Breite.
 4. Veröffentlichen Sie die Website mit *Publish*.
@@ -1342,9 +1345,9 @@ Ein Button *Tisch reservieren*, der auf Ihren Direkten Buchungslink führt, funk
         summary: "Das Reservierungsformular in einem Shopify-Shop.",
         body: `# Reservierungsformular in Shopify
 
-1. Öffnen Sie in platzeo **Buchungsseite → Widgets** und klicken Sie unter *JavaScript Widget* auf *Code kopieren*.
+1. Öffnen Sie in platzeo **Buchungsseite → Widgets** und klicken Sie unter *Formular auf Ihrer Website* auf *Code kopieren*.
 
-![Der Code unter „JavaScript Widget“ in platzeo](/photos/help-widget-code.webp)
+![Der Code unter „Formular auf Ihrer Website“ in platzeo](/photos/help-widget-code.webp)
 2. Legen Sie in Shopify unter *Onlineshop*, *Seiten* eine Seite *Reservieren* an.
 3. Öffnen Sie *Onlineshop*, *Themes*, *Anpassen*. Wählen Sie oben im Menü *Seiten* und dann *Vorlage erstellen*, damit das Formular nur auf dieser Seite steht.
 4. Klicken Sie im Bereich *Vorlage* auf *Abschnitt hinzufügen* und wählen Sie *Benutzerdefiniertes Liquid*.
@@ -1367,9 +1370,9 @@ Ein Button *Tisch reservieren*, der auf Ihren Direkten Buchungslink führt, funk
 
 Das Modul für eigenen Code gibt es nicht in jedem Tarif. Fehlt es bei Ihnen, nehmen Sie den Button, siehe unten.
 
-1. Öffnen Sie in platzeo **Buchungsseite → Widgets** und klicken Sie unter *JavaScript Widget* auf *Code kopieren*.
+1. Öffnen Sie in platzeo **Buchungsseite → Widgets** und klicken Sie unter *Formular auf Ihrer Website* auf *Code kopieren*.
 
-![Der Code unter „JavaScript Widget“ in platzeo](/photos/help-widget-code.webp)
+![Der Code unter „Formular auf Ihrer Website“ in platzeo](/photos/help-widget-code.webp)
 2. Öffnen Sie in IONOS die Seite im Editor und ziehen Sie unter *Inhalte* das Modul *HTML* an die gewünschte Stelle.
 3. Klicken Sie auf den Platzhalter und fügen Sie den Code in das Feld *Code* ein.
 4. Wählen Sie *Keine Einwilligung erforderlich*. Das Formular setzt keine Cookies. Mit der anderen Einstellung sehen Gäste es erst, wenn sie zugestimmt haben.
@@ -1847,7 +1850,7 @@ Liefert eine Liste mit genau einem Eintrag: Slug, Name, Tarif, Primärfarbe und 
 GET /api/v1/restaurant/{slug}/info
 \`\`\`
 
-Liefert Name, Adresse, Telefon und die Öffnungszeiten je Wochentag. Endet eine Schicht nach Mitternacht, steht dort die Uhrzeit des Folgetags, zum Beispiel \`17:00–01:00\`. Ein Tag ohne Schicht heißt *Geschlossen*, mit \`?lang=en\` *Closed*; ohne \`lang\` gilt die Sprache Ihrer Buchungsseite. \`cuisine\` ist immer eine leere Liste: Eine Küchenart lässt sich nicht hinterlegen. Berechtigung: \`api.restaurants.read\`.
+Liefert Name, Adresse, Telefon und die Öffnungszeiten je Wochentag. Endet eine Öffnungszeit nach Mitternacht, steht dort die Uhrzeit des Folgetags, zum Beispiel \`17:00–01:00\`. Ein Tag ohne Öffnungszeit heißt *Geschlossen*, mit \`?lang=en\` *Closed*; ohne \`lang\` gilt die Sprache Ihrer Buchungsseite. \`cuisine\` ist immer eine leere Liste: Eine Küchenart lässt sich nicht hinterlegen. Berechtigung: \`api.restaurants.read\`.
 
 ## Freie Zeiten
 
@@ -1939,7 +1942,7 @@ Eine Organisation wird bei der Registrierung automatisch angelegt (Name = Name d
 
 Weitere Restaurants legen Organisationsinhaber selbst an, bis zu der Zahl, die der Tarif umfasst. *Restaurant hinzufügen* steht oben in der Seitenleiste des Admins und in der Übersicht der Organisation. Sie geben Name, Web-Adresse, Anschrift und Telefon an und sind danach Inhaber des neuen Restaurants.
 
-Das neue Restaurant startet mit ausgeschalteter Buchungsseite. Sie schalten sie ein, sobald Öffnungszeiten und mindestens ein Tisch eingetragen sind. Ist der Tarif ausgeschöpft, wählen Sie unter **Abrechnung** einen höheren Tarif; der Wechsel gilt sofort.
+Das neue Restaurant startet mit ausgeschalteter Buchungsseite. Sie schalten sie ein, sobald Öffnungszeiten und mindestens ein Tisch eingetragen sind. Ist der Tarif ausgeschöpft, wählen Sie unter **Einstellungen → Abrechnung** einen höheren Tarif; der Wechsel gilt sofort.
 
 ## Restaurant archivieren
 
@@ -1947,7 +1950,7 @@ Ein Restaurant, das Sie nicht mehr betreiben, archivieren Sie in der Übersicht 
 
 Stehen noch Buchungen bevor, fragt platzeo, was damit geschehen soll:
 
-- **Buchungen behalten** – Sie bleiben gültig. Ihr Team und die angemeldeten Geräte der Staff-App können sie weiter bestätigen, ändern und einzeln absagen. Die Gäste werden wie gewohnt am Vortag erinnert und können über ihren Link stornieren.
+- **Buchungen behalten** – Sie bleiben gültig. Ihr Team und die angemeldeten Geräte der Team-App können sie weiter bestätigen, ändern und einzeln absagen. Die Gäste werden wie gewohnt am Vortag erinnert und können über ihren Link stornieren.
 - **Alle absagen und die Gäste benachrichtigen** – Jede Reservierung, jede Anmeldung zu einer Veranstaltung und jede Buchung einer Aktivität, die noch bevorsteht, wird storniert. Jeder Gast mit E-Mail-Adresse erhält sofort die Absage. Danach nennt platzeo die Gäste, die keine E-Mail bekommen haben, damit Sie ihnen telefonisch absagen können.
 
 Neue Buchungen lassen sich in einem archivierten Restaurant nicht eintragen, und alles außer den bestehenden Buchungen lässt sich nur ansehen. Mit *Wiederherstellen* holen Sie das Restaurant zurück, solange Ihr Tarif einen freien Platz hat.
@@ -1989,9 +1992,9 @@ Tarif, Zahlungsmittel und Kündigung können nur Inhaber und Organisationsinhabe
 
 Unter **Einstellungen → Rollen** legen Inhaber eigene Rollen an und wählen einzeln, was sie dürfen. Eine eingebaute Rolle kann als Vorlage dienen. Eine eigene Rolle gilt für ein Restaurant und lässt sich in ein anderes kopieren. Niemand kann Rechte vergeben, die er selbst nicht hat.
 
-## Rollen in der Staff-App
+## Rollen in der Team-App
 
-Ein Gerät der Staff-App arbeitet mit der Rolle der Person, für die es angemeldet ist. Beim Anmelden legen Sie zusätzlich den Umfang des Geräts fest: *Service*, *Empfang*, *Leitung* oder eine eigene Auswahl. Ein Gerät kann nie mehr als die Person und bekommt nie Zugriff auf Abrechnung, API-Schlüssel, Webhooks, Team, Rollen oder Einstellungen.
+Ein Gerät der Team-App arbeitet mit der Rolle der Person, für die es angemeldet ist. Beim Anmelden legen Sie zusätzlich den Umfang des Geräts fest: *Service*, *Empfang*, *Leitung* oder eine eigene Auswahl. Ein Gerät kann nie mehr als die Person und bekommt nie Zugriff auf Abrechnung, API-Schlüssel, Webhooks, Team, Rollen oder Einstellungen.
 
 ## Einladungen
 
@@ -2019,7 +2022,7 @@ In der Plattform-Verwaltung unter **Restaurants → [Name]** führt *Restaurant-
 
 ## Sichtbarkeit
 
-Eine Leiste am oberen Bildschirmrand zeigt die ganze Zeit, in welchem Restaurant und in welcher Rolle die Person arbeitet und bis wann der Zugang gilt. Jede Aktion wird mit dem Namen der Person protokolliert. Im Protokoll unter **Aktivität** steht dabei der Zusatz *Plattform-Admin* oder *Plattform-Support*.
+Eine Leiste am oberen Bildschirmrand zeigt die ganze Zeit, in welchem Restaurant und in welcher Rolle die Person arbeitet und bis wann der Zugang gilt. Jede Aktion wird mit dem Namen der Person protokolliert. Unter **Einstellungen → Protokoll** steht dabei der Zusatz *Plattform-Admin* oder *Plattform-Support*.
 
 ## Beenden
 
@@ -2032,7 +2035,7 @@ Eine Leiste am oberen Bildschirmrand zeigt die ganze Zeit, in welchem Restaurant
           "Testphase, Tarife, Kontingent, Reservierungspakete, Rechnungen und Kündigung.",
         body: `# Abrechnung und Tarife
 
-Alles zur Abrechnung finden Sie im Admin unter **Abrechnung**. Tarif, Zahlungsmittel und Kündigung können nur Inhaber und Organisationsinhaber ändern; die Rolle Buchhaltung kann die Seite lesen. Abgerechnet wird über Stripe, monatlich im Voraus. Eine jährliche Abrechnung gibt es nicht.
+Alles zur Abrechnung finden Sie im Admin unter **Einstellungen → Abrechnung**. Tarif, Zahlungsmittel und Kündigung können nur Inhaber und Organisationsinhaber ändern; die Rolle Buchhaltung kann die Seite lesen. Abgerechnet wird über Stripe, monatlich im Voraus. Eine jährliche Abrechnung gibt es nicht.
 
 ## Testphase
 
@@ -2101,7 +2104,7 @@ Die Kündigung wirkt zum Ende des laufenden Abrechnungszeitraums. Bis dahin läu
 Pausiert wird die Online-Reservierung, wenn die Testphase ohne Tarif endet, eine Zahlung ${PAST_DUE_GRACE_DAYS} Tage offen bleibt oder ein gekündigtes Abonnement ausläuft.
 
 - Gäste sehen auf der Buchungsseite, im Widget und im WordPress-Plugin den Hinweis, dass online derzeit nicht gebucht werden kann, mit Ihrer Telefonnummer. Das gilt auch für Veranstaltungen und Aktivitäten.
-- Admin und Staff-App bleiben nutzbar: Sie können alles einsehen, bestehende Reservierungen bestätigen, platzieren und stornieren und die Abrechnung öffnen.
+- Admin und Team-App bleiben nutzbar: Sie können alles einsehen, bestehende Reservierungen bestätigen, platzieren und stornieren und die Abrechnung öffnen.
 - Neue Reservierungen kann Ihr Team noch ${STAFF_ENTRY_GRACE_DAYS} Tage lang von Hand eintragen.
 - Bestehende Reservierungen bleiben gültig; Erinnerungen und Stornolinks für Gäste funktionieren weiter.
 - Es werden keine Daten gelöscht.
@@ -2145,7 +2148,7 @@ Der Vertrag zur Auftragsverarbeitung (AVV) gehört zum Vertrag mit platzeo: Nach
 
 Die Buchungsseite enthält keine Tracker anderer Anbieter und lädt keine Schriften von fremden Servern. Eigene Skripte lassen sich nicht einbauen. Im Feld *Eigenes CSS* sind nur CSS-Regeln erlaubt, Adressen anderer Server lehnt platzeo beim Speichern ab. Bilder zu Veranstaltungen und Aktivitäten laden Sie im Admin hoch; platzeo liefert sie selbst aus, eine Adresse auf einem anderen Server lässt sich dafür nicht eintragen.
 
-platzeo wertet selbst aus, wie viele Besucher das Buchungsformular öffnen und bei welchem Schritt sie abbrechen. Die Zahlen sehen Sie unter **Analytics → Buchungs-Funnel**.
+platzeo wertet selbst aus, wie viele Besucher das Buchungsformular öffnen und bei welchem Schritt sie abbrechen. Die Zahlen sehen Sie unter **Auswertung → Vom Besuch zur Reservierung**.
 
 ## Anmeldung
 
@@ -2169,7 +2172,7 @@ Mit der Zwei-Faktor-Anmeldung geben Sie beim Anmelden zusätzlich einen Code aus
 3. Geben Sie den sechsstelligen Code aus der App ein und klicken Sie auf *Einschalten*.
 4. Speichern Sie die zehn Ersatzcodes. Sie werden nur einmal angezeigt.
 
-Ihre anderen Browser werden dabei abgemeldet. Geräte der Staff-App bleiben angemeldet.
+Ihre anderen Browser werden dabei abgemeldet. Geräte der Team-App bleiben angemeldet.
 
 ## Handy nicht zur Hand
 
@@ -2177,7 +2180,7 @@ Klicken Sie beim Anmelden auf *Ersatzcode verwenden*. Jeder Ersatzcode gilt einm
 
 ## Handy und Ersatzcodes verloren
 
-Schreiben Sie an support@platzeo.de. Wir prüfen, dass die Anfrage von Ihnen kommt, und setzen die Zwei-Faktor-Anmeldung zurück. Danach sind alle Browser, Geräte der Staff-App und verbundenen Anwendungen abgemeldet.
+Schreiben Sie an support@platzeo.de. Wir prüfen, dass die Anfrage von Ihnen kommt, und setzen die Zwei-Faktor-Anmeldung zurück. Danach sind alle Browser, Geräte der Team-App und verbundenen Anwendungen abgemeldet.
 
 ## Der Code wird nicht angenommen
 
@@ -2205,7 +2208,7 @@ Gäste können selbst:
 - über den Link in ihrer Bestätigungsmail ihre Reservierung ansehen und stornieren
 - mit einem Gästekonto unter [/my](/my) ihre Treuekarten ansehen und Name, Telefonnummer und Sprache ändern
 - in den Einstellungen des Gästekontos mit *Daten herunterladen* alles abrufen, was zu ihrem Konto gespeichert ist: die Kontodaten und, je Restaurant, Reservierungen, Treuekarten mit ihren Buchungen, Anmeldungen zu Veranstaltungen und gebuchte Aktivitäten. Ihre internen Notizen zum Gast sind nicht enthalten.
-- dort mit *Konto löschen* das Gästekonto löschen. Dazu bestätigt der Gast sein Passwort; hat das Konto keines, meldet er sich kurz vorher über den Link aus seiner E-Mail neu an. Die Treuekarten bleiben gültig, wenn der Gast nicht ausdrücklich auch sie löscht. Wählt er das, werden seine Karten samt Verlauf gelöscht, und bei Ihnen steht unter **Aktivität** der Eintrag *Treuekarte gelöscht* mit dem Gast als Auslöser.
+- dort mit *Konto löschen* das Gästekonto löschen. Dazu bestätigt der Gast sein Passwort; hat das Konto keines, meldet er sich kurz vorher über den Link aus seiner E-Mail neu an. Die Treuekarten bleiben gültig, wenn der Gast nicht ausdrücklich auch sie löscht. Wählt er das, werden seine Karten samt Verlauf gelöscht, und bei Ihnen steht unter **Einstellungen → Protokoll** der Eintrag *Treuekarte gelöscht* mit dem Gast als Auslöser.
 
 Gäste ohne Gästekonto richten Anfragen nach Auskunft oder Löschung an Ihr Restaurant, und Sie erledigen sie im Gästeprofil. Löscht ein Gast sein Gästekonto, bleiben sein Gästeprofil und seine Reservierungen bei Ihrem Restaurant gespeichert, bis Sie sie löschen oder die Aufbewahrungsfrist endet (siehe unten). Das Profil ist danach mit keinem Konto mehr verknüpft, die Ausnahme für Gäste mit Gästekonto gilt für ihn also nicht mehr.
 
@@ -2228,7 +2231,7 @@ Ausgenommen sind Gäste mit einem verknüpften Gästekonto: Ihre Daten bleiben, 
 
 ## Aktivitätsprotokoll
 
-Das Protokoll unter **Aktivität** hält fest, wer im Restaurant was geändert hat. Einträge, die einen Gast nennen (Reservierungen, Gäste, Veranstaltungen, Aktivitäten, Treuekarten), werden nach 12 Monaten gelöscht. Einträge über Logins, auch fehlgeschlagene, bleiben 90 Tage, alle übrigen Einträge 24 Monate.`,
+Das Protokoll unter **Einstellungen → Protokoll** hält fest, wer im Restaurant was geändert hat. Einträge, die einen Gast nennen (Reservierungen, Gäste, Veranstaltungen, Aktivitäten, Treuekarten), werden nach 12 Monaten gelöscht. Einträge über Logins, auch fehlgeschlagene, bleiben 90 Tage, alle übrigen Einträge 24 Monate.`,
       },
     ],
   },

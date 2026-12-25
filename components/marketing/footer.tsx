@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { PlatzeoLogo } from "@/components/platzeo-logo";
 import { SUPPORT_PHONE } from "./site";
+import { siteFacts } from "./site-facts";
 
 const columns = [
   {
@@ -58,7 +59,8 @@ const ENGLISH: Record<string, string> = {
 };
 
 /** `lang` is given by the guests' pages, which load nothing ahead (see MarketingNav). */
-export function MarketingFooter({ lang }: { lang?: "de" | "en" }) {
+export async function MarketingFooter({ lang }: { lang?: "de" | "en" }) {
+  const { directory } = await siteFacts();
   const prefetch = lang ? false : undefined;
   const t = (text: string) => (lang === "en" ? (ENGLISH[text] ?? text) : text);
   return (
@@ -83,7 +85,7 @@ export function MarketingFooter({ lang }: { lang?: "de" | "en" }) {
             <p className="mb-1.5 font-bold text-[var(--color-inverse-on-surface)]">
               {t(heading)}
             </p>
-            {links.map((link) => (
+            {links.filter((link) => directory || link.href !== "/restaurants").map((link) => (
               <Link
                 key={link.href}
                 href={link.href}

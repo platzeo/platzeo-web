@@ -221,7 +221,7 @@ export function ArchiveNotice({ outcome, onDismiss }: { outcome: ArchiveOutcome;
 function teamSentence(impact: ArchiveImpact): string {
   const who =
     impact.devices > 0
-      ? "Sie, Ihr Team und die gekoppelten Geräte der Staff App können"
+      ? "Sie, Ihr Team und die gekoppelten Geräte der Team-App können"
       : impact.staffClosedOut > 0
         ? "Sie und Ihr Team können"
         : "Sie können";

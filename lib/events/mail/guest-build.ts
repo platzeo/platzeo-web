@@ -78,6 +78,10 @@ import { ticketCode, ticketImageUrl } from "@/lib/tickets/code";
 import { sellerName } from "@/lib/tickets/seller";
 import { formatRestaurantAddress } from "@/lib/restaurant-address";
 import { restaurantOrigin } from "@/lib/restaurant-url";
+import { bookingLinksMail } from "@/lib/email/booking-links";
+import { bookingsAhead } from "./guest-links";
+import { resolveBookingLang } from "@/lib/booking-errors";
+import { visitDay } from "@/lib/reminder-time";
 import { loadReviewSettings, mayAskNow, noteAsked, reviewEndUrls } from "@/lib/reviews";
 import { appBaseUrl, generateSecureToken, hashToken } from "@/lib/security";
 import type { AuditAction } from "../catalogue";
@@ -327,7 +331,7 @@ async function buildReservation(row: GuestMailRow, now: Date): Promise<BuiltGues
     occasion: reservation.occasion,
     notes: reservation.notes,
     customFields: reservation.customFields,
-    today: reservation.date === dateStrInTz(now),
+    day: visitDay(reservation.date, now),
     series: payload.series,
     payment: await paymentNote(kind, reservation.id, lang),
   };
@@ -881,6 +885,39 @@ async function buildActivity(row: GuestMailRow, now: Date): Promise<BuiltGuestMa
 
 // ── Loyalty cards and guest accounts ──────────────────────────────
 
+/** The links a guest asked for again (app/api/booking/[slug]/links). */
+async function buildLinks(row: GuestMailRow, now: Date): Promise<BuiltGuestMail> {
+  const { email, lang } = row.payload as { email?: string; lang?: string };
+  const restaurant = await loadRestaurant(row.restaurantId);
+  if (!restaurant) return { skip: "gone" };
+  if (!canMail(email)) return { skip: "no_address" };
+  const ahead = await bookingsAhead(restaurant.id, email, now);
+  if (ahead.length === 0) return { skip: "outdated" };
+  return {
+    message: async () => {
+      const bookings = [];
+      for (const { kind, id, ...facts } of ahead) {
+        const url =
+          kind === "reservation"
+            ? await reservationManageLink(row, restaurant, id)
+            : kind === "resource"
+              ? await activityManageLink(row, restaurant, id)
+              : eventSignupManageUrl(restaurant.slug, id, restaurant.ownOrigin);
+        if (url) bookings.push({ ...facts, url: withGuestLang(url, { lang }) });
+      }
+      return bookingLinksMail({
+        restaurantId: restaurant.id,
+        to: email,
+        restaurantName: restaurant.name,
+        restaurantPhone: restaurant.phone,
+        restaurantEmail: restaurant.email,
+        lang: resolveBookingLang(lang),
+        bookings,
+      });
+    },
+  };
+}
+
 async function buildCard(row: GuestMailRow): Promise<BuiltGuestMail> {
   if (!row.entityId) return { skip: "gone" };
   const cardId = row.entityId;
@@ -1017,6 +1054,8 @@ export function buildGuestMail(row: GuestMailRow, now: Date): Promise<BuiltGuest
       return buildActivity(row, now);
     case "loyalty":
       return buildCard(row);
+    case "links":
+      return buildLinks(row, now);
     case "voucher":
       return buildVoucher(row);
     case "account":

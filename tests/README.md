@@ -210,7 +210,7 @@ test("the dashboard fits the screen", async ({ page, context, issues }) => {
   const home = await createOwnedRestaurant();
   await loginAs(context, home.owner.email, home.owner.password);
   await page.goto("/admin/dashboard");
-  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Übersicht" })).toBeVisible();
   await expectNoHorizontalOverflow(page);
   expect(issues.all()).toEqual([]);
 });

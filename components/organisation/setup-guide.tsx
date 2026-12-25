@@ -82,7 +82,7 @@ const STEP_TEXT: Record<GuideStepId, { name: string; open: string; done: string;
 const STEP_HREF: Record<Exclude<GuideStepId, "email">, { open: string; done: string }> = {
   hours: { open: "/admin/settings?tab=hours", done: "/admin/settings?tab=hours" },
   tables: { open: "/admin/settings/tables?new=1", done: "/admin/settings/tables" },
-  imprint: { open: "/admin/booking-page?tab=content&field=impressum-legal-name", done: "/admin/booking-page?tab=content&field=impressum-url" },
+  imprint: { open: "/admin/booking-page?tab=content&field=impressum-legal-form", done: "/admin/booking-page?tab=content&field=impressum-url" },
   bookingPage: { open: "/admin/booking-page", done: "/admin/booking-page" },
 };
 
@@ -557,7 +557,7 @@ function ImprintNotice() {
     >
       <p>
         Ihre Buchungsseite hat kein Impressum.{" "}
-        <Link href="/admin/booking-page?tab=content&field=impressum-legal-name" className={LINK}>
+        <Link href="/admin/booking-page?tab=content&field=impressum-legal-form" className={LINK}>
           Eintragen
         </Link>
       </p>
