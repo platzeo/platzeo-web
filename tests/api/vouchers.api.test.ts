@@ -7,6 +7,7 @@
 import { asc, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { addDaysStr, todayStr } from "@/lib/dates";
+import { showCode } from "@/lib/vouchers/code";
 import { login } from "../helpers/auth";
 import { db, resetDb, schema } from "../helpers/db";
 import { uniqueEmail } from "../helpers/env";
@@ -69,9 +70,15 @@ async function ordered(value: number, json: Json = {}): Promise<Bought> {
   const [voucher] = await db.select().from(vouchers).where(eq(vouchers.id, row.subjectId));
   return { id: voucher.id, paymentId, intent: (await attempts(paymentId))[0].stripeIntentId!, email, token: payment.token, code: voucher.code };
 }
+/** The guest pays, and the page asks how it stands. */
+async function pays(one: Bought) {
+  stripe.guestPays(one.intent);
+  const view = await request(`/api/booking/${home.restaurant.slug}/payment?token=${encodeURIComponent(one.token)}`);
+  expect(view.json<Json>()).toMatchObject({ state: "done", voucher: { code: showCode(one.code) } });
+}
 async function bought(value: number, json: Json = {}): Promise<Bought> {
   const one = await ordered(value, json);
-  await event("payment_intent.succeeded", stripe.guestPays(one.intent));
+  await pays(one);
   return one;
 }
 const refund = (one: Bought, amount: number, refunded = 0) => request(`/api/admin/payments/${one.paymentId}/refund`, { jar: owner, json: { amount, refunded } });
@@ -178,7 +185,7 @@ describe("bought online", () => {
     const one = await ordered(5000, { recipientName: "Oma Erna", message: "Lass es dir schmecken" });
     const till = () => request(`${A}/lookup?code=${one.code}`, { jar: waiter });
     expect((await till()).status).toBe(404);
-    await event("payment_intent.succeeded", stripe.guestPays(one.intent));
+    await pays(one);
     expect((await till()).json<Json>()).toMatchObject({ value: 5000, balance: 5000, validUntil: `${Number(todayStr().slice(0, 4)) + 3}-12-31` });
     expect(await kinds(one.id)).toEqual([["issue", 5000]]);
     const mail = await waitForMail({ to: one.email, subject: "Gutschein über" });
