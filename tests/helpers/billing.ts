@@ -178,7 +178,7 @@ export async function ledgerOf(orgId: string) {
     .select()
     .from(schema.creditLedger)
     .where(eq(schema.creditLedger.orgId, orgId))
-    .orderBy(schema.creditLedger.createdAt, schema.creditLedger.id);
+    .orderBy(schema.creditLedger.seq);
 }
 
 export async function eventRow(eventId: string) {

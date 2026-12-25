@@ -11,7 +11,7 @@ import {
 import { eq, and, desc, ne, sql } from "drizzle-orm";
 import { authorize, notFound } from "@/lib/permissions/authorize";
 import { z } from "zod";
-import { reservationsFollowPhone } from "@/lib/reservation-change";
+import { reservationFields } from "@/lib/reservation-answer";
 import { dispatchWebhook } from "@/lib/webhooks";
 import { recordEvent, touched, shortGuestName } from "@/lib/events";
 import {
@@ -182,7 +182,7 @@ export async function GET(
     ...guest,
     newsletterWishAt,
     reservations: guestReservations.map((r) => ({
-      ...r.reservation,
+      ...reservationFields(ctx, r.reservation),
       table: r.table,
     })),
     loyaltyCard,
@@ -292,7 +292,6 @@ export async function PUT(
           .set({ accountId: null, updatedAt: new Date() })
           .where(eq(loyaltyCards.guestId, row.id));
       }
-      if (row && changes.phone !== undefined && changes.phone !== existing.phone) await reservationsFollowPhone(tx, row);
       return row;
     });
   } catch (err) {

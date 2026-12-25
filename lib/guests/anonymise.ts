@@ -55,7 +55,7 @@ import {
   isPlaceholderEmail,
 } from "@/lib/guest-placeholder";
 import { detachGuestReservations } from "@/lib/reservation-change";
-import { releaseCredit } from "@/lib/sms/credits";
+import { settleText } from "@/lib/sms/credits";
 import { entriesOfDeletedBookings } from "./deleted-bookings";
 import { mergedInto } from "./merge";
 import { signupsOfGuest } from "./signups";
@@ -212,7 +212,7 @@ export async function anonymiseGuest(
     )
     .returning({ id: guestMailOutbox.id, channel: guestMailOutbox.channel });
   // A text between two attempts holds a credit.
-  for (const row of unsent) if (row.channel === "sms") await releaseCredit(tx, row.id);
+  for (const row of unsent) if (row.channel === "sms") await settleText(tx, row.id, "unsent");
 
   // ── Audit log ──────────────────────────────────────────────────
   // Entries about this guest name them ("A. Müller, 12.10. 19:00 Uhr").

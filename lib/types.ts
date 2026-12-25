@@ -225,6 +225,8 @@ export interface Reservation {
   /** What the guest would like instead, while nobody has answered. */
   changeRequest?: { date: string; time: string; partySize: number } | null;
   occasion?: string;
+  /** The number given with this booking, for who may see contact data; texts go there. */
+  phone?: string;
   notes?: string;
   customFields?: { id?: string; label: string; value: string }[];
   source: "online" | "phone" | "walkin" | "google" | "api";

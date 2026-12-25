@@ -8,12 +8,11 @@ import {
 } from "@/lib/db/schema";
 import { eq, and, or, sql, inArray, getTableColumns, gt, gte, lt, lte, desc } from "drizzle-orm";
 import { authorize, type RestaurantContext } from "@/lib/permissions/authorize";
-import { withMailFlag } from "@/lib/reservation-guest-mail";
+import { reservationAnswer } from "@/lib/reservation-answer";
 import { createdMoments } from "@/lib/reservation-moments";
 import { apiError, fieldErrors, readJson, validationError } from "@/lib/api-errors";
 import {
   canSeeReservationDate,
-  guestOnReservation,
   reservationWindow,
 } from "@/lib/permissions/day-plan";
 import { adminReservationApiSchema } from "@/lib/validations";
@@ -29,7 +28,7 @@ import {
   type MinuteInterval,
 } from "@/lib/availability";
 import { HOLDING_STATUSES, rightNow, tableBlock, tableBlockMessage } from "@/lib/table-state";
-import { floorLock, reservationsFollowPhone } from "@/lib/reservation-change";
+import { floorLock } from "@/lib/reservation-change";
 import { syncTablesForReservation } from "@/lib/table-sync";
 import {
   blockingParty,
@@ -133,10 +132,9 @@ async function searchReservations(ctx: RestaurantContext, rawQuery: string) {
   const requestKinds = await cancelledRequestsAmong(restaurantId, found.map((r) => r.reservation));
   return Response.json(
     found.map((r) => ({
-      ...r.reservation,
+      ...reservationAnswer(ctx, r.reservation, r.guest),
       declined: requestKinds.get(r.reservation.id) === "declined",
       withdrawn: requestKinds.get(r.reservation.id) === "withdrawn",
-      guest: withMailFlag(guestOnReservation(ctx, r.guest), r.guest),
       table: r.table,
     })),
   );
@@ -167,11 +165,10 @@ async function openRequests(ctx: RestaurantContext, withChanges: boolean) {
   const wishes = await openChangeRequests(rows.map((r) => r.reservation.id));
   return Response.json(
     rows.map((r) => ({
-      ...r.reservation,
+      ...reservationAnswer(ctx, r.reservation, r.guest),
       changeRequest: wishes.get(r.reservation.id) ?? null,
       declined: false,
       withdrawn: false,
-      guest: withMailFlag(guestOnReservation(ctx, r.guest), r.guest),
       table: r.table,
     })),
   );
@@ -268,7 +265,7 @@ export async function GET(request: NextRequest) {
   const requestKinds = await cancelledRequestsAmong(restaurantId, rows.map((r) => r.reservation));
   const wishes = await openChangeRequests(rows.map((r) => r.reservation.id));
   const result = rows.map((r) => ({
-    ...r.reservation,
+    ...reservationAnswer(ctx, r.reservation, r.guest),
     /** What the guest would like instead, while the restaurant has not answered. */
     changeRequest: wishes.get(r.reservation.id) ?? null,
     // "Abgelehnt" instead of "Storniert" in the admin (lib/reservation-declined.ts).
@@ -276,7 +273,6 @@ export async function GET(request: NextRequest) {
     // A request the guest cancelled or that ran out: it goes back to an
     // open request, not to a confirmed reservation.
     withdrawn: requestKinds.get(r.reservation.id) === "withdrawn",
-    guest: withMailFlag(guestOnReservation(ctx, r.guest), r.guest),
     table: r.table,
   }));
 
@@ -550,7 +546,6 @@ export async function POST(request: NextRequest) {
             .where(and(eq(guests.id, guest.id), eq(guests.restaurantId, restaurantId)))
             .returning();
           if (changed) guest = changed;
-          if (changed && profile.phone) await reservationsFollowPhone(tx, changed);
         }
       }
 
@@ -594,7 +589,8 @@ export async function POST(request: NextRequest) {
           occasion: parsed.data.occasion || null,
           notes: parsed.data.notes || null,
           source,
-          phone: (isWalkIn ? "" : givenPhone || guest.phone) || null,
+          // Only what was entered for this booking, never the guest's own.
+          phone: (isWalkIn ? "" : givenPhone) || null,
         })
         .returning();
 
@@ -645,7 +641,7 @@ export async function POST(request: NextRequest) {
 
   if (created.duplicate) {
     return Response.json(
-      { ...reservation, guest: withMailFlag(guestOnReservation(ctx, guest), guest), duplicate: true },
+      { ...reservationAnswer(ctx, reservation, guest), duplicate: true },
       { status: 200 },
     );
   }
@@ -672,5 +668,5 @@ export async function POST(request: NextRequest) {
 
   // Without `guests.read` the answer names the guest and nothing more, like
   // the lists do; the stored row carries contact data and notes.
-  return Response.json({ ...reservation, guest: withMailFlag(guestOnReservation(ctx, guest), guest) }, { status: 201 });
+  return Response.json(reservationAnswer(ctx, reservation, guest), { status: 201 });
 }

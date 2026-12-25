@@ -112,7 +112,8 @@ export type GuestDetail = GuestRow & {
 
 // ── Reservations ────────────────────────────────────────────────────
 
-export type ReservationRow = Row<typeof reservations>;
+/** `phone`, the number given with the booking, is there with `guests.read` only (lib/reservation-answer.ts). */
+export type ReservationRow = Omit<Row<typeof reservations>, "phone"> & { phone?: string | null };
 
 /** The guest on a reservation: the whole row with `guests.read`, the name without. */
 export type ReservationGuest = Pick<GuestRow, "id" | "firstName" | "lastName"> &

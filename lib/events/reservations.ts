@@ -168,6 +168,8 @@ export async function recordReservationChanged(
       ...(await tableChange(before, after, conn)),
       // Notes can hold allergies and the like: that they changed is recorded, not what they say.
       ...((before.notes ?? "") !== (after.notes ?? "") ? [{ field: "notes", from: null, to: "(geändert)" }] : []),
+      // The same for the number of the booking.
+      ...((before.phone ?? "") !== (after.phone ?? "") ? [{ field: "phone", from: null, to: "(geändert)" }] : []),
     ];
     if (changes.length === 0) return;
 

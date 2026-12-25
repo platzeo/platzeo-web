@@ -75,6 +75,8 @@ export interface ReservationChanges {
   combinedTableIds?: string[];
   notes?: string | null;
   occasion?: string | null;
+  /** The number of this booking. */
+  phone?: string | null;
   status?: ReservationStatus;
   notifyGuest?: boolean;
   /** The revision on the screen; the server refuses to overwrite a newer change of the same thing. */
@@ -279,6 +281,7 @@ function mapReservation(
     guestComingAt: apiRes.guestComingAt,
     changeRequest: apiRes.changeRequest ?? null,
     occasion: apiRes.occasion || undefined,
+    phone: apiRes.phone ?? undefined,
     notes: apiRes.notes || undefined,
     customFields: apiRes.customFields || undefined,
     source: apiRes.source,

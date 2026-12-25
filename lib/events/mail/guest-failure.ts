@@ -55,14 +55,23 @@ export async function failedGuestMail(
 
 export type GuestTextState = {
   kind: GuestMailKind;
-  /** sent: the provider took it and has not said yet whether it arrived. */
-  state: "waiting" | "sent" | "delivered" | "failed";
+  /**
+   * sent: the provider took it and has not said yet whether it arrived.
+   * unconfirmed: it was handed over and the provider's answer is missing.
+   * unknown: that answer never came.
+   */
+  state: "waiting" | "sent" | "unconfirmed" | "delivered" | "unknown" | "failed";
 };
 
 /** The newest text to the guest of this reservation, for the drawer. */
 export async function lastGuestText(reservationId: string): Promise<GuestTextState | null> {
   const [last] = await db
-    .select({ kind: guestMailOutbox.kind, status: guestMailOutbox.status, delivery: guestMailOutbox.delivery })
+    .select({
+      kind: guestMailOutbox.kind,
+      status: guestMailOutbox.status,
+      delivery: guestMailOutbox.delivery,
+      lastError: guestMailOutbox.lastError,
+    })
     .from(guestMailOutbox)
     .where(
       and(eq(guestMailOutbox.entityId, reservationId), eq(guestMailOutbox.channel, "sms"), ne(guestMailOutbox.status, "skipped")),
@@ -71,7 +80,7 @@ export async function lastGuestText(reservationId: string): Promise<GuestTextSta
     .limit(1);
   if (!last) return null;
   const state =
-    last.status === "pending" ? "waiting" : last.status !== "sent" || last.delivery === "undelivered" ? "failed" : (last.delivery ?? "sent");
+    last.status === "pending" ? "waiting" : last.status !== "sent" || last.delivery === "undelivered" ? "failed" : (last.delivery ?? (last.lastError ? "unconfirmed" : "sent"));
   return { kind: last.kind as GuestMailKind, state };
 }
 

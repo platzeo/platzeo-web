@@ -2,8 +2,8 @@
  * Did somebody else change what this change is about?
  *
  * Every reservation counts its changes (`revision`) and keeps, per kind of
- * data, the revision that changed it last (`fieldRevisions`, migration
- * 0074). Whoever sends a change says which revision was on their screen. An
+ * data, the revision that changed it last (`fieldRevisions`, migrations
+ * 0074 and 0092). Whoever sends a change says which revision was on their screen. An
  * old one alone is no reason to refuse: a note and a new time do not get in
  * each other's way. Refused is a change whose own field, or the slot it
  * builds on, is not what the person saw any more.
@@ -19,7 +19,8 @@ export type ReservationField =
   | "tables"
   | "status"
   | "notes"
-  | "occasion";
+  | "occasion"
+  | "phone";
 
 const FIELDS: readonly ReservationField[] = [
   "date",
@@ -30,6 +31,7 @@ const FIELDS: readonly ReservationField[] = [
   "status",
   "notes",
   "occasion",
+  "phone",
 ];
 
 const SLOT: readonly ReservationField[] = ["date", "time", "durationMinutes", "tables"];
@@ -46,6 +48,7 @@ const BUILDS_ON: Record<ReservationField, readonly ReservationField[]> = {
   status: ["date", "time"],
   notes: [],
   occasion: [],
+  phone: [],
 };
 
 /** Everything that changed after revision `seen`. */

@@ -87,7 +87,7 @@ export type SmsSettingsAnswer =
   | { available: true; settings: SmsSettings; defaultSender: string; numberAvailable: boolean; credits: number };
 
 /** The newest text message to the guest of a reservation. */
-export type SentGuestText = { kind: string; name: string; state: "waiting" | "sent" | "delivered" | "failed" };
+export type SentGuestText = { kind: string; name: string; state: "waiting" | "sent" | "unconfirmed" | "delivered" | "unknown" | "failed" };
 
 /** Own text in a mail to guests, and an error per text: `<mail>.<lang>.<above|below>`. */
 export type GuestText = { mail: OwnTextMail; lang: OwnTextLang; above: string; below: string };

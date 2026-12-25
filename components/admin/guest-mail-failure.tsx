@@ -11,6 +11,8 @@ import { cn } from "@/lib/utils";
 const TEXT_STATE: Record<SentGuestText["state"], string> = {
   waiting: "wird gesendet",
   sent: "gesendet",
+  unconfirmed: "gesendet, noch nicht bestätigt",
+  unknown: "gesendet, Zustellung nicht bestätigt",
   delivered: "zugestellt",
   failed: "nicht zugestellt",
 };

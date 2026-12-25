@@ -39,8 +39,8 @@ export type GuestExport = {
     notes: string | null;
     customFields: Array<{ label: string; value: string }>;
     source: string;
-    /** The number given with this reservation (texts go there), where there is one. */
-    phone?: string | null;
+    /** The number given with this reservation, which texts go to. */
+    phone: string | null;
     createdAt: Date;
   }>;
   loyaltyCards: Array<{
@@ -125,6 +125,9 @@ const SIGNUP_STATUS: Record<string, string> = {
   cancelled: "Storniert",
 };
 
+/** The number given with one booking, in every export under the same name. */
+export const BOOKING_PHONE = "Telefon der Reservierung";
+
 const word = (map: Record<string, string>, key: string) => map[key] ?? key;
 const yesNo = (value: boolean) => (value ? "Ja" : "Nein");
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -185,7 +188,7 @@ export function exportAsObject(data: GuestExport) {
       anlass: r.occasion ?? "",
       notizen: r.notes ?? "",
       zusatzangaben: r.customFields.map((f) => ({ frage: f.label, antwort: f.value })),
-      ...(r.phone ? { telefon: r.phone } : {}),
+      telefonDerReservierung: r.phone ?? "",
       kanal: word(SOURCE, r.source),
       angelegtAm: iso(r.createdAt),
     })),
@@ -299,7 +302,7 @@ export function exportAsCsv(data: GuestExport, tz: string = DEFAULT_TIMEZONE): s
     ),
     ...section(
       "Reservierungen",
-      ["Datum", "Uhrzeit", "Personen", "Dauer (Minuten)", "Status", "Tisch", "Anlass", "Notizen", "Zusatzangaben", "Kanal", "Angelegt am"],
+      ["Datum", "Uhrzeit", "Personen", "Dauer (Minuten)", "Status", "Tisch", BOOKING_PHONE, "Anlass", "Notizen", "Zusatzangaben", "Kanal", "Angelegt am"],
       data.reservations.map((r) => [
         germanDay(r.date),
         shortTime(r.time),
@@ -307,6 +310,7 @@ export function exportAsCsv(data: GuestExport, tz: string = DEFAULT_TIMEZONE): s
         r.durationMinutes,
         word(RESERVATION_STATUS, r.status),
         r.tables.join(" + "),
+        r.phone ?? "",
         r.occasion ?? "",
         r.notes ?? "",
         r.customFields.map((f) => `${f.label}: ${f.value}`).join(" | "),

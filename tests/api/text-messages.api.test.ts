@@ -1,6 +1,7 @@
 /**
- * Text messages to guests (lib/sms): whose number they go to, what they cost
- * and when that comes back, that none is sent twice, and the limits.
+ * Text messages to guests (lib/sms): whose number they go to and who sees it,
+ * what they cost and when that comes back, that none is sent twice, and the
+ * limits.
  *
  * They go to a stand-in for seven.io (tests/helpers/fake-seven.ts).
  */
@@ -12,17 +13,20 @@ import { charge, checkoutSession, event, stripeId } from "../fixtures/stripe/eve
 import { login } from "../helpers/auth";
 import { billing, createOrg, deliver, notificationsOf, orgRow } from "../helpers/billing";
 import { db, resetDb, schema } from "../helpers/db";
-import { uniqueEmail } from "../helpers/env";
+import { TEST_ORIGIN, uniqueEmail } from "../helpers/env";
 import { auditOf } from "../helpers/events";
 import { startFakeSeven } from "../helpers/fake-seven";
-import { createOwnedRestaurant, type OwnedRestaurant } from "../helpers/fixtures";
+import { createOwnedRestaurant, createUser, type OwnedRestaurant } from "../helpers/fixtures";
 import { request, type CookieJar } from "../helpers/http";
 import { waitForMail } from "../helpers/mailpit";
+import { addMember } from "../helpers/roles";
 
 // The worker also runs in this process, as another process of the server.
 const server = testServerEnv() as Record<string, string>;
 for (const key of Object.keys(server)) if (key === "AUTH_SECRET" || key.startsWith("SEVEN_")) process.env[key] = server[key];
-const { drainGuestMail } = await import("@/lib/events/mail/guest-drain");
+const { drainGuestTexts } = await import("@/lib/sms/drain");
+const { settleUnansweredTexts } = await import("@/lib/sms/credits");
+const reportRoute = await import("@/app/api/sms/report/route");
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -73,7 +77,7 @@ async function cancel({ jar }: House, id: string) {
 
 const credits = async (orgId: string) => (await orgRow(orgId)).smsCredits;
 const entries = async (orgId: string) =>
-  (await db.select().from(schema.creditLedger).where(eq(schema.creditLedger.orgId, orgId)).orderBy(asc(schema.creditLedger.createdAt))).map((e) => e.reason);
+  (await db.select().from(schema.creditLedger).where(eq(schema.creditLedger.orgId, orgId)).orderBy(asc(schema.creditLedger.seq))).map((e) => e.reason);
 const rowOf = async (id: string) =>
   (
     await db
@@ -86,13 +90,18 @@ const rowOf = async (id: string) =>
 const settled = (id: string, fits: Json) => expect.poll(() => rowOf(id), { timeout: 10_000 }).toMatchObject(fits);
 /** The text and its answer are both in. */
 const accepted = (id: string) => settled(id, { status: "sent", providerId: expect.any(String) });
+/** The next attempt of a text that waits, now. */
+async function again(id: string) {
+  await db.update(schema.guestMailOutbox).set({ nextAttemptAt: new Date(0) }).where(eq(schema.guestMailOutbox.id, (await rowOf(id))!.id));
+  await drainGuestTexts();
+}
 const stateOf = async ({ jar }: House, id: string) => (await request(`/api/admin/reservations/${id}/mail`, { jar })).json<Json>().text?.state;
 
 describe("whose number", () => {
-  it("the one of the reservation, whoever books with the same address later; a change by staff follows", async () => {
+  it("the one given with the booking, whoever books with the same address later and whatever happens to the guest", async () => {
     const h = await house("Salbei", 10, { changes: true });
     const email = uniqueEmail("geteilt");
-    const [own, stranger, corrected] = [number(), number(), number()];
+    const [own, stranger, profile, corrected] = [number(), number(), number(), number()];
     const first = await book(h, { date: TOMORROW, time: "12:00", email, phone: own.typed });
     const second = await book(h, { date: TOMORROW, time: "20:00", email, phone: stranger.typed });
     await cancel(h, first.id);
@@ -101,12 +110,90 @@ describe("whose number", () => {
     expect(seven.to(stranger.sent)).toEqual([]);
 
     const [guest] = await db.select().from(schema.guests).where(eq(schema.guests.email, email));
-    const changed = await request(`/api/admin/guests/${guest.id}`, { method: "PUT", jar: h.jar, json: { phone: corrected.typed } });
+    const changed = await request(`/api/admin/guests/${guest.id}`, { method: "PUT", jar: h.jar, json: { phone: profile.typed } });
     expect(changed.status, changed.body).toBe(200);
     await cancel(h, second.id);
     await accepted(second.id);
+    expect(seven.to(stranger.sent)).toHaveLength(1);
+
+    // Staff change it in the booking itself.
+    const third = await book(h, { date: TOMORROW, time: "16:00", email, phone: own.typed });
+    const moved = await request(`/api/admin/reservations/${third.id}`, { method: "PATCH", jar: h.jar, json: { phone: corrected.typed } });
+    expect(moved.status, moved.body).toBe(200);
+    await cancel(h, third.id);
+    await accepted(third.id);
     expect(seven.to(corrected.sent)).toHaveLength(1);
-    expect(seven.to(stranger.sent)).toEqual([]);
+    expect(seven.to(own.sent)).toHaveLength(1);
+    expect(seven.to(profile.sent)).toEqual([]);
+  });
+
+  it("a booking by staff without a number gets no text, also when the guest has one", async () => {
+    const h = await house("Bohnenkraut", 5, { changes: true });
+    const phone = number();
+    const { email } = await book(h, { phone: phone.typed });
+    const made = await request("/api/admin/reservations", {
+      jar: h.jar,
+      json: { date: TOMORROW, time: "12:00", partySize: 2, guestFirstName: "Anna", guestLastName: "Becker", guestEmail: email, source: "phone" },
+    });
+    expect(made.status, made.body).toBe(201);
+    const { id, phone: kept } = made.json<Json>();
+    expect(kept).toBeNull();
+    await cancel(h, id);
+    await waitForMail({ to: email, subject: "storniert" });
+    expect(await rowOf(id)).toBeUndefined();
+    expect(seven.to(phone.sent)).toEqual([]);
+  });
+
+  it("nobody without the right to see guests gets it, on any route that answers a reservation", async () => {
+    const h = await house("Liebstock", 0, { changes: true });
+    const [role] = await db
+      .insert(schema.customRoles)
+      .values({
+        restaurantId: h.r.restaurant.id,
+        name: "Empfang",
+        permissions: ["reservations.read", "reservations.read_all", "reservations.create", "reservations.update", "reservations.status"],
+      })
+      .returning();
+    const person = await createUser({ role: "viewer", orgId: h.orgId });
+    await addMember(person.user.id, h.r.restaurant.id, "viewer", { customRoleId: role.id });
+    const theirs = await login(person.email, person.password);
+
+    const phone = number();
+    const booked = await book(h, { date: TOMORROW, time: "17:00", lastName: "Liebstock", phone: phone.typed });
+    const [{ guestId }] = await db.update(schema.reservations).set({ status: "pending" }).where(eq(schema.reservations.id, booked.id)).returning();
+    // What is found below is the number of the booking.
+    await db.update(schema.guests).set({ phone: "" }).where(eq(schema.guests.id, guestId));
+    const base = "/api/admin/reservations";
+    for (const path of [
+      `?date=${TOMORROW}`,
+      "?q=liebstock",
+      "?requests=open",
+      "/upcoming",
+      "/upcoming?meta=1",
+      `/week?from=${TOMORROW}&to=${TOMORROW}`,
+      `/${booked.id}`,
+    ]) {
+      expect((await request(base + path, { jar: h.jar })).body, path).toContain(phone.typed);
+      const seen = await request(base + path, { jar: theirs });
+      expect(seen.body, path).toContain(booked.id);
+      expect(seen.body, path).not.toContain(phone.typed);
+    }
+
+    const noted = await request(`${base}/${booked.id}`, { method: "PATCH", jar: theirs, json: { notes: "Fensterplatz" } });
+    expect(noted.json<Json>()).toMatchObject({ id: booked.id, notes: "Fensterplatz" });
+    expect(noted.body).not.toContain(phone.typed);
+    const taken = await request(`${base}/${booked.id}`, { method: "PATCH", jar: theirs, json: { phone: number().typed } });
+    expect(taken.status).toBe(403);
+
+    const entered = { date: TOMORROW, time: "12:00", partySize: 2, guestFirstName: "Tel", guestLastName: "Efon", guestPhone: number().typed, source: "phone" };
+    // The second one is the same entry sent twice.
+    const ids = [];
+    for (let i = 0; i < 2; i++) {
+      const made = await request(base, { jar: theirs, json: entered });
+      ids.push(made.json<Json>().id);
+      expect(made.body).not.toContain(entered.guestPhone);
+    }
+    expect(ids).toEqual([expect.any(String), ids[0]]);
   });
 
   it("a guest without an e-mail address gets the text alone", async () => {
@@ -180,7 +267,7 @@ describe("the credit", () => {
     const waiting = await book(h, { phone: number().typed });
     await settled(waiting.id, { status: "pending", attempts: 1, lastError: "seven.io 500" });
     expect(await credits(h.orgId)).toBe(4);
-    await drainGuestMail({ now: new Date(Date.now() + 5 * 60_000) });
+    await again(waiting.id);
     await accepted(waiting.id);
     expect(await credits(h.orgId)).toBe(4);
 
@@ -188,7 +275,13 @@ describe("the credit", () => {
     const refused = await book(h, { phone: number().typed });
     await settled(refused.id, { status: "failed" });
     expect(await credits(h.orgId)).toBe(4);
-    expect(await entries(h.orgId)).toEqual(["purchase", "consume", "consume", "release"]);
+
+    // The same text to the same number within three minutes: not sent either.
+    seven.answers.push("402");
+    const twice = await book(h, { phone: number().typed });
+    await settled(twice.id, { status: "skipped", reason: "duplicate" });
+    expect(await credits(h.orgId)).toBe(4);
+    expect(await entries(h.orgId)).toEqual(["purchase", "consume", "consume", "release", "consume", "release"]);
   });
 
   it("belongs to the pack: bought, refunded while a text was out, and nothing new when that text did not arrive", async () => {
@@ -204,6 +297,8 @@ describe("the credit", () => {
     await accepted(booking.id);
     await deliver(event("charge.refunded", charge({ id: stripeId("ch"), paymentIntent, amount: 3000, amountRefunded: 3000, metadata })));
     expect(await credits(h.orgId)).toBe(0);
+    // A transaction that waited for its turn carries an old time.
+    await db.update(schema.creditLedger).set({ createdAt: new Date() }).where(eq(schema.creditLedger.orgId, h.orgId));
     await seven.report(seven.to(phone.sent)[0], "NOTDELIVERED");
     expect(await credits(h.orgId)).toBe(0);
     expect(await entries(h.orgId)).toEqual(["purchase", "consume", "refund", "release", "refund"]);
@@ -218,14 +313,36 @@ describe("no text twice", () => {
     const phone = number();
     const booking = await book(h, { phone: phone.typed });
     await settled(booking.id, { status: "sent", providerId: null, lastError: expect.stringContaining("seven.io") });
-    for (const minutes of [2, 10, 60]) await drainGuestMail({ now: new Date(Date.now() + minutes * 60_000) });
+    for (const minutes of [2, 10, 60]) await drainGuestTexts({ now: new Date(Date.now() + minutes * 60_000) });
     expect(seven.to(phone.sent)).toHaveLength(1);
     expect(await credits(h.orgId)).toBe(2);
     await seven.report(seven.to(phone.sent)[0], "EXPIRED");
     expect(await credits(h.orgId)).toBe(3);
   });
 
-  it("a report counts when it comes before the answer, and after the outbox was emptied", async () => {
+  it("one that nobody ever answered for gives its credit back after three days, once", async () => {
+    const h = await house("Ysop", 3, { confirmation: true });
+    const taken = await book(h, { phone: number().typed });
+    await accepted(taken.id);
+    seven.answers.push("drop");
+    const phone = number();
+    const lost = await book(h, { phone: phone.typed });
+    await settled(lost.id, { status: "sent", lastError: expect.stringContaining("seven.io") });
+    expect(await stateOf(h, lost.id)).toBe("unconfirmed");
+
+    const later = (hours: number) => settleUnansweredTexts(new Date(Date.now() + hours * 3_600_000));
+    await later(71);
+    expect(await credits(h.orgId)).toBe(1);
+    // The one seven.io took stays paid.
+    await Promise.all([later(73), later(73)]);
+    expect(await credits(h.orgId)).toBe(2);
+    expect(await stateOf(h, lost.id)).toBe("unknown");
+    await seven.report(seven.to(phone.sent)[0], "NOTDELIVERED");
+    expect(await credits(h.orgId)).toBe(2);
+    expect(await entries(h.orgId)).toEqual(["purchase", "consume", "consume", "release"]);
+  });
+
+  it("a report counts when it comes before the answer, and after the outbox was emptied; the first one stays", async () => {
     const h = await house("Thymian", 5, { confirmation: true });
     seven.answers.push("report:NOTDELIVERED");
     const early = await book(h, { phone: number().typed });
@@ -241,6 +358,29 @@ describe("no text twice", () => {
     await seven.report(seven.to(phone.sent)[0], "NOTDELIVERED");
     expect(await credits(h.orgId)).toBe(5);
     expect(await auditOf(h.r.restaurant.id, "reservation.sms_failed")).toHaveLength(2);
+
+    const other = number();
+    const arrived = await book(h, { phone: other.typed });
+    await accepted(arrived.id);
+    await db.delete(schema.guestMailOutbox).where(eq(schema.guestMailOutbox.entityId, arrived.id));
+    for (const status of ["DELIVERED", "NOTDELIVERED"]) await seven.report(seven.to(other.sent)[0], status);
+    expect(await credits(h.orgId)).toBe(4);
+  });
+
+  it("reports are taken after sending was switched off", async () => {
+    const h = await house("Borretsch", 1, { confirmation: true });
+    const phone = number();
+    const booking = await book(h, { phone: phone.typed });
+    await accepted(booking.id);
+    const { SEVEN_API_KEY } = process.env;
+    delete process.env.SEVEN_API_KEY;
+    try {
+      const res = await reportRoute.POST(new Request(`${TEST_ORIGIN}/api/sms/report`, seven.reportOf(seven.to(phone.sent)[0], "NOTDELIVERED")));
+      expect(await res.json()).toEqual({ status: "noted" });
+    } finally {
+      process.env.SEVEN_API_KEY = SEVEN_API_KEY;
+    }
+    expect(await credits(h.orgId)).toBe(1);
   });
 });
 
@@ -254,6 +394,19 @@ describe("limits", () => {
     await waitForMail({ to: sixth.email, subject: "Reservierung bestätigt" });
     expect(seven.to(phone.sent)).toHaveLength(5);
     expect(await credits(two.orgId)).toBe(8);
+
+    // Asked again for every attempt, about the number it goes to by then.
+    seven.answers.push("500");
+    const waiting = await book(two, { phone: number().typed });
+    await settled(waiting.id, { status: "pending", attempts: 1 });
+    await db.update(schema.reservations).set({ phone: phone.typed }).where(eq(schema.reservations.id, waiting.id));
+    await again(waiting.id);
+    await settled(waiting.id, { status: "skipped", reason: "limit" });
+    expect(await credits(two.orgId)).toBe(8);
+
+    // One that did not arrive makes room.
+    await seven.report(seven.to(phone.sent)[4], "NOTDELIVERED");
+    await accepted((await book(two, { phone: phone.typed })).id);
   });
 
   it("two texts a seat and day for a restaurant; the owner hears of it once", async () => {
@@ -263,6 +416,7 @@ describe("limits", () => {
       for (let i = 1; i <= 23; i++) {
         await billing.credits.changeCredits(tx, { orgId: h.orgId, delta: -1, reason: "consume", unit: "sms", messageId: 9_000_000 + i, restaurantId: h.r.restaurant.id });
       }
+      await tx.update(schema.creditLedger).set({ attemptedAt: new Date() }).where(eq(schema.creditLedger.restaurantId, h.r.restaurant.id));
     });
     const last = await book(h, { phone: number().typed });
     await accepted(last.id);

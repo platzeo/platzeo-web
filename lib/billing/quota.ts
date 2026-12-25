@@ -174,7 +174,6 @@ async function takePackCredit(tx: Tx, orgId: string, reservationId: string): Pro
     reason: "consume",
     reservationId,
     balanceAfter: org.balance,
-    // Under the lock, not at the start of the booking: payOffMissing compares it.
     createdAt: sql`clock_timestamp()`,
   });
   return true;

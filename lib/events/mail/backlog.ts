@@ -27,9 +27,9 @@ export async function mailBacklog(now: Date = new Date()): Promise<MailBacklog> 
       SELECT o.created_at, (o.attempts = 0 OR o.reason IN ('away', 'broken'))
         AND (o.kind LIKE 'account.%' OR NOT EXISTS (
           SELECT 1 FROM guest_mail_outbox earlier
-          WHERE earlier.entity_id = o.entity_id AND earlier.channel = o.channel AND earlier.status = 'pending' AND earlier.id < o.id
+          WHERE earlier.entity_id = o.entity_id AND earlier.channel = 'mail' AND earlier.status = 'pending' AND earlier.id < o.id
         )) AS stuck
-      FROM guest_mail_outbox o WHERE o.status = 'pending'
+      FROM guest_mail_outbox o WHERE o.status = 'pending' AND o.channel = 'mail'
       UNION ALL
       SELECT created_at, attempts = 0 AS stuck FROM restaurant_mail_outbox WHERE status = 'pending'
     ) queued

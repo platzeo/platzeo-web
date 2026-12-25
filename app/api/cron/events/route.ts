@@ -13,6 +13,8 @@ import { pruneImports, resumeImports } from "@/lib/import/job";
 import { pruneIdempotencyKeys } from "@/lib/loyalty/idempotency";
 import { outdateChangeRequests } from "@/lib/guest-change";
 import { checkWaitlists, pruneWaitlist } from "@/lib/waitlist";
+import { settleUnansweredTexts } from "@/lib/sms/credits";
+import { drainGuestTexts } from "@/lib/sms/drain";
 import { drainWebhookOutbox, pruneWebhooks } from "@/lib/webhooks";
 
 /**
@@ -30,6 +32,7 @@ import { drainWebhookOutbox, pruneWebhooks } from "@/lib/webhooks";
  *    morning the summary of the day for the restaurants that asked for one
  *    (lib/events/mail/drain.ts).
  *  - `guestMail`: mails to guests (lib/events/mail/guest-drain.ts).
+ *  - `guestTexts`: text messages to them (lib/sms/drain.ts).
  *  - `domains`: where the restaurants' own names point (lib/custom-domain).
  *  - `waitlist`: offers that ran out, and tables that became free for
  *    somebody who waits (lib/waitlist). First, so its mails leave at once.
@@ -45,7 +48,8 @@ import { drainWebhookOutbox, pruneWebhooks } from "@/lib/webhooks";
  * (lib/loyalty/idempotency.ts, lib/api-v1-idempotency.ts), used-up links,
  * sessions and requests of accounts (lib/account-retention.ts), the booking
  * form's usage statistics (lib/analytics/booking-events-retention.ts) and
- * files of imports (lib/import/job.ts). A count of null
+ * files of imports (lib/import/job.ts), and gives back the credit of texts
+ * nobody ever answered for (lib/sms/credits.ts). A count of null
  * means that table could not be pruned this time; the others still were.
  *
  * Both are safe to call as often as you like.
@@ -67,14 +71,15 @@ async function push() {
   // The drains catch their own errors.
   const waitlist = await checkWaitlists();
   await attempt("change requests", () => outdateChangeRequests());
-  const [guestMail, webhooks, mail, domains] = await Promise.all([
+  const [guestMail, guestTexts, webhooks, mail, domains] = await Promise.all([
     drainGuestMail(),
+    drainGuestTexts(),
     drainWebhookOutbox(),
     drainRestaurantMail({ summaries: true }),
     checkDueDomains(),
     attempt("imports", () => resumeImports()),
   ]);
-  return { job: "push", ...report, webhooks, mail, guestMail, domains, waitlist };
+  return { job: "push", ...report, webhooks, mail, guestMail, guestTexts, domains, waitlist };
 }
 
 async function prune() {
@@ -95,6 +100,7 @@ async function prune() {
     bookingEvents: await attempt("booking events", () => pruneBookingEvents()),
     imports: await attempt("imports", () => pruneImports()),
     waitlist: await attempt("waitlist", () => pruneWaitlist()),
+    unansweredTexts: await attempt("unanswered texts", () => settleUnansweredTexts()),
   };
 }
 

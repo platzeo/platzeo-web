@@ -120,7 +120,7 @@ async function settlePack(
         inArray(creditLedger.reason, Object.keys(SUMMARIES)),
       ),
     )
-    .orderBy(desc(creditLedger.createdAt), desc(creditLedger.id));
+    .orderBy(desc(creditLedger.seq));
   const taken = -rows.reduce((sum, row) => sum + row.delta, 0);
   const back = Math.max(0, taken - target);
   if (back > 0) await book(back, ended, null);

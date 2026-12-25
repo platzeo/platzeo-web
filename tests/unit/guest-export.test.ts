@@ -51,6 +51,7 @@ function sample(overrides: Partial<GuestExport> = {}): GuestExport {
         notes: 'Sagt "bitte ruhig"',
         customFields: [{ label: "Kinderstuhl", value: "Ja" }],
         source: "online",
+        phone: "0172 7654321",
         createdAt: at("2026-10-01T08:15:00Z"),
       },
       {
@@ -64,6 +65,7 @@ function sample(overrides: Partial<GuestExport> = {}): GuestExport {
         notes: null,
         customFields: [],
         source: "phone",
+        phone: null,
         createdAt: at("2026-06-10T08:15:00Z"),
       },
     ],
@@ -145,7 +147,7 @@ describe("guest export as CSV", () => {
     // 03:05 UTC on 8 October is 05:05 in Berlin (summer time).
     expect(lines[2]).toBe("Exportiert am;08.10.2026 05:05");
     const first = lines[lines.indexOf("Reservierungen") + 2];
-    expect(first.startsWith("07.10.2026;19:00;4;120;Abgeschlossen;W3 + W4;Geburtstag;")).toBe(true);
+    expect(first.startsWith("07.10.2026;19:00;4;120;Abgeschlossen;W3 + W4;0172 7654321;Geburtstag;")).toBe(true);
     expect(csv).not.toMatch(/\d{2}:\d{2}:\d{2}/);
     // 18:00 UTC on 11 November is 19:00 in Berlin (winter time).
     expect(csv).toContain("Weinabend;11.11.2026 19:00;");

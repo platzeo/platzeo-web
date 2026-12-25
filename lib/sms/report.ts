@@ -6,7 +6,7 @@ import { recordEvent } from "@/lib/events";
 import { guestMailName } from "@/lib/events/mail/guest-kinds";
 import { reservationLabel } from "@/lib/events/reservations";
 import { messageIdOf } from "./build";
-import { releaseCredit } from "./credits";
+import { settleText } from "./credits";
 
 /** ACCEPTED, TRANSMITTED and BUFFERED are on the way; UNKNOWN says nothing either way. */
 const FINAL: Record<string, "delivered" | "undelivered"> = {
@@ -21,7 +21,7 @@ const FINAL: Record<string, "delivered" | "undelivered"> = {
  * Notes a delivery report. The text is known by the id we sent along, which
  * was written down before the request: a report may come before the answer
  * to it, after an answer that got lost, or when the outbox is emptied. The
- * first final word counts.
+ * first final word counts and stays with the entry in the ledger.
  */
 export function noteDelivery(report: { foreignId: string; status: string }): Promise<"noted" | "ignored"> {
   const delivery = FINAL[report.status.toUpperCase()];
@@ -44,10 +44,9 @@ export function noteDelivery(report: { foreignId: string; status: string }): Pro
       const [other] = await tx.select({ id: guestMailOutbox.id }).from(guestMailOutbox).where(eq(guestMailOutbox.id, id));
       if (other) return "ignored";
     }
-    if (delivery === "delivered") return noted ? "noted" : "ignored";
-
-    const taken = await releaseCredit(tx, id);
+    const taken = await settleText(tx, id, delivery);
     if (!taken) return "ignored";
+    if (delivery === "delivered") return "noted";
     const [about] = taken.reservationId
       ? await tx
           .select({ reservation: reservations, guest: guests })

@@ -40,6 +40,8 @@ export type SmsResult =
   | { state: "accepted"; id: string | null }
   /** No answer, or none that says it did not leave: it may be on its way. */
   | { state: "lost"; error: string }
+  /** The same text went to this number within three minutes; this one did not leave. */
+  | { state: "duplicate" }
   /** It did not leave and never will. */
   | { state: "refused"; error: string }
   /** It did not leave through no fault of the number: worth another attempt. */
@@ -84,8 +86,7 @@ export async function sendSms(message: SmsMessage): Promise<SmsResult> {
   const code = String((sent && sent.success === false && sent.error) || body.success || `HTTP ${res.status}`);
   const error = `seven.io ${code}`;
   if (code === "100" && sent?.success !== false) return { state: "accepted", id: sent?.id == null ? null : String(sent.id) };
-  // The same text went to this number within three minutes.
-  if (code === "402") return { state: "accepted", id: null };
+  if (code === "402") return { state: "duplicate" };
   if (REFUSED.has(code)) return { state: "refused", error };
   if (OURS.has(code) || (res.status >= 400 && res.status < 500)) return { state: "later", error };
   return { state: "lost", error };

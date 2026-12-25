@@ -102,8 +102,8 @@ export async function changeCredits(
     missing: args.reason === "refund" || args.reason === "dispute" ? delta - args.delta : 0,
     note: args.note ?? null,
     createdBy: args.createdBy ?? null,
-    // Not the start of the transaction: one event can write two rows, and the
-    // ledger is read in this order.
+    // Not the start of the transaction, which may have waited for the lock.
+    // The order of the entries is `seq`.
     createdAt: sql`clock_timestamp()`,
   });
   return { applied: true, delta, balance: next };
@@ -124,7 +124,7 @@ export async function payOffMissing(
 ): Promise<void> {
   const used = "messageId" in usedBy ? sql`used.message_id = ${usedBy.messageId}` : sql`used.reservation_id = ${usedBy.reservationId}`;
   const usedAt = sql`(
-    SELECT max(used.created_at) FROM ${creditLedger} AS used
+    SELECT max(used.seq) FROM ${creditLedger} AS used
     WHERE ${used} AND used.unit = ${unit} AND used.reason = 'consume')`;
   const [short] = await tx
     .select()
@@ -134,10 +134,10 @@ export async function payOffMissing(
         eq(creditLedger.orgId, orgId),
         eq(creditLedger.unit, unit),
         gt(creditLedger.missing, 0),
-        gt(creditLedger.createdAt, usedAt),
+        gt(creditLedger.seq, usedAt),
       ),
     )
-    .orderBy(asc(creditLedger.createdAt), asc(creditLedger.id))
+    .orderBy(asc(creditLedger.seq))
     .limit(1);
   if (!short) return;
   await tx
@@ -192,7 +192,7 @@ export async function listCreditLedger(orgId: string, limit = 50, unit: CreditUn
     })
     .from(creditLedger)
     .where(and(eq(creditLedger.orgId, orgId), eq(creditLedger.unit, unit)))
-    .orderBy(desc(creditLedger.createdAt), desc(creditLedger.id))
+    .orderBy(desc(creditLedger.seq))
     .limit(limit);
 }
 

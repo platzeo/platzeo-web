@@ -47,8 +47,9 @@ export async function startFakeSeven() {
     });
   });
   await new Promise<void>((resolve, reject) => server.once("error", reject).listen(FAKE_SEVEN_PORT, "127.0.0.1", resolve));
-  /** What became of a text, as seven.io reports it. */
-  function report(text: FakeText, status: string, forge: { key?: string; at?: number } = {}) {
+  type Forge = { key?: string; at?: number };
+  /** What became of a text, as seven.io reports it: body and signed headers. */
+  function reportOf(text: FakeText, status: string, forge: Forge = {}) {
     const body = JSON.stringify({
       webhook_event: "dlr",
       webhook_timestamp: new Date().toISOString(),
@@ -58,14 +59,12 @@ export async function startFakeSeven() {
     const nonce = randomBytes(16).toString("hex");
     const toSign = [at, nonce, "POST", `${TEST_ORIGIN}/api/sms/report`, createHash("md5").update(body).digest("hex")].join("\n");
     const signature = createHmac("sha256", forge.key ?? FAKE_SEVEN_SIGNING_KEY).update(toSign).digest("hex");
-    return request("/api/sms/report", {
-      method: "POST",
-      body,
-      headers: { "Content-Type": "application/json", "X-Timestamp": at, "X-Nonce": nonce, "X-Signature": signature },
-    });
+    return { method: "POST", body, headers: { "Content-Type": "application/json", "X-Timestamp": at, "X-Nonce": nonce, "X-Signature": signature } };
   }
+  const report = (text: FakeText, status: string, forge?: Forge) => request("/api/sms/report", reportOf(text, status, forge));
   return {
     report,
+    reportOf,
     texts,
     answers,
     /** The texts to one number, "4915112345678". */

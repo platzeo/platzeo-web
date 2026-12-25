@@ -1483,6 +1483,12 @@ export const creditLedger = pgTable(
       .references(() => organisations.id, { onDelete: "cascade" }),
     /** What the credit buys: an online reservation or a text message. */
     unit: varchar("unit", { length: 12 }).$type<"reservation" | "sms">().notNull().default("reservation"),
+    /**
+     * The order of the entries (0092). Drawn under the lock on the
+     * organisation, so it is the order in which the balance changed; a clock
+     * can stand still or go back.
+     */
+    seq: bigserial("seq", { mode: "number" }).notNull(),
     delta: integer("delta").notNull(),
     /** purchase | consume | release | refund | refund_failed | dispute | dispute_ended | admin */
     reason: varchar("reason", { length: 24 }).notNull(),
@@ -1495,6 +1501,10 @@ export const creditLedger = pgTable(
     /** A text message: its row in guest_mail_outbox, and whose it was (0092, lib/sms/credits.ts). */
     messageId: bigint("message_id", { mode: "number" }),
     restaurantId: uuid("restaurant_id").references(() => restaurants.id, { onDelete: "set null" }),
+    /** On the entry a text was paid with: whom it went to, when it was last tried, how it ended. */
+    recipient: varchar("recipient", { length: 43 }),
+    attemptedAt: timestamp("attempted_at", { withTimezone: true }),
+    outcome: varchar("outcome", { length: 12 }).$type<"delivered" | "undelivered" | "unsent" | "unknown">(),
     balanceAfter: integer("balance_after").notNull(),
     /** Credits this refund or dispute should have taken and did not find yet. */
     missing: integer("missing").notNull().default(0),
@@ -1507,11 +1517,14 @@ export const creditLedger = pgTable(
       .on(t.reason, t.stripeRef)
       .where(sql`${t.stripeRef} IS NOT NULL`),
     index("credit_ledger_org_idx").on(t.orgId, t.createdAt),
+    index("credit_ledger_org_seq_idx").on(t.orgId, t.seq),
     index("credit_ledger_reservation_idx").on(t.reservationId),
     index("credit_ledger_created_by_idx").on(t.createdBy),
     // A credit is taken and given back once per text.
     uniqueIndex("credit_ledger_message_idx").on(t.messageId, t.reason).where(sql`${t.messageId} IS NOT NULL`),
-    index("credit_ledger_restaurant_idx").on(t.restaurantId, t.createdAt).where(sql`${t.restaurantId} IS NOT NULL`),
+    // The limits of a day.
+    index("credit_ledger_restaurant_idx").on(t.restaurantId, t.attemptedAt).where(sql`${t.restaurantId} IS NOT NULL`),
+    index("credit_ledger_recipient_idx").on(t.recipient).where(sql`${t.recipient} IS NOT NULL`),
     check("credit_ledger_unit", sql`${t.unit} IN ('reservation', 'sms')`),
     index("credit_ledger_payment_intent_idx")
       .on(t.stripePaymentIntent)
@@ -2866,9 +2879,9 @@ export const guestMailOutbox = pgTable(
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     /** The mail server's answer without any address in it. */
     lastError: text("last_error"),
-    /** Texts: the provider's id and its final word. */
+    /** Texts: the provider's id and its final word; unknown: none came in three days. */
     providerId: varchar("provider_id", { length: 64 }),
-    delivery: varchar("delivery", { length: 12 }).$type<"delivered" | "undelivered">(),
+    delivery: varchar("delivery", { length: 12 }).$type<"delivered" | "undelivered" | "unknown">(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     processedAt: timestamp("processed_at", { withTimezone: true }),
   },

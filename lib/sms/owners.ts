@@ -18,7 +18,7 @@ export async function tellOwners(
       .select({ id: creditLedger.id })
       .from(creditLedger)
       .where(and(eq(creditLedger.orgId, orgId), eq(creditLedger.unit, "sms"), eq(creditLedger.reason, "purchase")))
-      .orderBy(desc(creditLedger.createdAt))
+      .orderBy(desc(creditLedger.seq))
       .limit(1);
     await sendBillingMail(orgId, "sms_empty", last?.id ?? "none");
     return;

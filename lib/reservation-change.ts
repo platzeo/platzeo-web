@@ -29,11 +29,10 @@
  *    deleting a guest lock the guest before the reservations too.
  *  - the reservation itself, then the plan's counter and the tables.
  */
-import { and, eq, gte, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { bookingVerifications, guests, reservations, restaurants, tables } from "@/lib/db/schema";
 import { adjacentDates, bookingLock, datesInReach, relativeToDate, timeToMinutes } from "@/lib/availability";
-import { dateStrInTz } from "@/lib/dates";
 import { releaseReservationQuota, restoreReservationQuota } from "@/lib/billing/quota";
 import { recordEvent, recordReservationChanged, type EventBy, type Tx } from "@/lib/events";
 import { reservationLabel } from "@/lib/events/reservations";
@@ -62,6 +61,7 @@ export type ReservationPatch = Partial<
     | "combinedTableIds"
     | "notes"
     | "occasion"
+    | "phone"
     | "seatedAt"
     | "completedAt"
     | "declinedAt"
@@ -211,7 +211,7 @@ function touchedFields(before: Reservation, next: Reservation): ReservationField
   for (const field of ["date", "time", "durationMinutes", "partySize", "status"] as const) {
     if (before[field] !== next[field]) touched.push(field);
   }
-  for (const field of ["notes", "occasion"] as const) {
+  for (const field of ["notes", "occasion", "phone"] as const) {
     if ((before[field] ?? "") !== (next[field] ?? "")) touched.push(field);
   }
   if (!sameIds(reservationTableIds(before), reservationTableIds(next)) || before.tableId !== next.tableId) {
@@ -332,7 +332,7 @@ export async function changeReservationIn(tx: Tx, input: ReservationChangeInput)
 
   // Confirming an offer, or moving it, would answer for the guest.
   if (before.offeredUntil && before.status === "pending" && !input.answersOffer && next.status !== "cancelled") {
-    if (touched.some((field) => field !== "tables" && field !== "notes" && field !== "occasion")) {
+    if (touched.some((field) => !["tables", "notes", "occasion", "phone"].includes(field))) {
       return { ok: false, reason: "offered", current: before };
     }
   }
@@ -554,29 +554,6 @@ export async function detachGuestReservations(
     .where(and(eq(reservations.guestId, input.guestId), eq(reservations.restaurantId, input.restaurantId)))
     .returning({ id: reservations.id });
   return rows.map((r) => r.id);
-}
-
-/**
- * Staff changed the number of a guest: the visits that are still ahead have
- * the old one (reservations.phone) and follow. A guest who books again with
- * another number changes only that booking.
- */
-export async function reservationsFollowPhone(
-  tx: Tx,
-  guest: { id: string; restaurantId: string; phone: string | null },
-  now: Date = new Date(),
-): Promise<void> {
-  await tx
-    .update(reservations)
-    .set({ phone: guest.phone || null, updatedAt: now })
-    .where(
-      and(
-        eq(reservations.guestId, guest.id),
-        eq(reservations.restaurantId, guest.restaurantId),
-        gte(reservations.date, dateStrInTz(now)),
-        inArray(reservations.status, ["pending", "confirmed"]),
-      ),
-    );
 }
 
 /**

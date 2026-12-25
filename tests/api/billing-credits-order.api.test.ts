@@ -219,6 +219,9 @@ describe("a refund while reservations still use the pack", () => {
     await deliver(pack.refund(2000));
     expect(await balance(org.id)).toBe(0);
 
+    // A transaction that waited for its turn carries an old time.
+    await db.update(schema.creditLedger).set({ createdAt: new Date() }).where(eq(schema.creditLedger.orgId, org.id));
+
     // A pack bought later is not touched: what it paid for comes back to it.
     await grantCredits(org.id, OTHER);
     const late = await book();

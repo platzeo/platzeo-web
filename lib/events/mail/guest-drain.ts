@@ -1,7 +1,6 @@
 /**
- * Sends the mails and texts to guests that are waiting in
- * `guest_mail_outbox`. What follows is about mails. A text is the other way
- * round (sendText below): one that may have left is never sent again.
+ * Sends the mails to guests that are waiting in `guest_mail_outbox`. The
+ * texts in it have a drain of their own (lib/sms/drain.ts).
  *
  * The same design as the mails to restaurants (drain.ts): the row is written
  * in the transaction of the booking (guest-queue.ts), every server process
@@ -32,12 +31,7 @@ import { and, eq, lt, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { guestMailOutbox } from "@/lib/db/schema";
 import { reportError } from "@/lib/error-report";
-import { rateLimitDb } from "@/lib/api-rate-limit";
-import { buildGuestText, numberKey, type BuiltText } from "@/lib/sms/build";
-import { holdsCredit, releaseCredit, reserveCredit } from "@/lib/sms/credits";
-import { tellOwners } from "@/lib/sms/owners";
-import { SMS_PER_NUMBER } from "@/lib/sms/rules";
-import { sendSms } from "@/lib/sms/seven";
+import { settleText } from "@/lib/sms/credits";
 import { deliverMail, type Delivery, type MailMessage } from "@/lib/email/transport";
 import type { AuditAction } from "../catalogue";
 import { recordEvent } from "../record";
@@ -61,7 +55,7 @@ export type GuestMailReport = {
 
 export type GuestMailSender = (mail: MailMessage) => Promise<Delivery>;
 
-async function claim(now: Date): Promise<GuestMailRow | null> {
+export async function claim(now: Date, channel: GuestMailRow["channel"] = "mail"): Promise<GuestMailRow | null> {
   const at = sql`${now.toISOString()}::timestamptz`;
   // Not before the earlier mails about the same booking are settled. The
   // mails of a guest account have no order to keep: a sign-in link is of no
@@ -70,7 +64,7 @@ async function claim(now: Date): Promise<GuestMailRow | null> {
   const result = await db.execute(sql`
     WITH due AS MATERIALIZED (
       SELECT o.id FROM guest_mail_outbox o
-      WHERE o.status = 'pending'
+      WHERE o.status = 'pending' AND o.channel = ${channel}
         AND o.next_attempt_at <= ${at}
         AND (o.claimed_until IS NULL OR o.claimed_until <= ${at})
         AND (o.kind LIKE 'account.%' OR NOT EXISTS (
@@ -96,7 +90,7 @@ async function claim(now: Date): Promise<GuestMailRow | null> {
  * The row, as long as it is still this worker's: a later claim counts one
  * attempt more. A text is marked as sent while its request runs.
  */
-const mine = (row: GuestMailRow, status: "pending" | "sent" = "pending") =>
+export const mine = (row: GuestMailRow, status: "pending" | "sent" = "pending") =>
   and(eq(guestMailOutbox.id, row.id), eq(guestMailOutbox.attempts, row.attempts), eq(guestMailOutbox.status, status));
 
 /** Whatever a settled row held about a person goes with it. */
@@ -134,7 +128,7 @@ const LOG_WITHOUT_NAME: Record<string, { action: AuditAction; type: string }> = 
   loyalty: { action: "loyalty.card.mail_failed", type: "loyalty_card" },
 };
 
-async function giveUp(
+export async function giveUp(
   row: GuestMailRow,
   log: MailLog | undefined,
   why: { status: "failed" | "expired"; reason: "refused" | "broken" | null; error: string | null },
@@ -157,7 +151,7 @@ async function giveUp(
       .where(mine(row, from))
       .returning({ id: guestMailOutbox.id });
     if (updated.length === 0) return false;
-    if (sms) await releaseCredit(tx, row.id);
+    if (sms) await settleText(tx, row.id, "unsent");
     if (!row.restaurantId) return true;
     const plain = sms ? { action: "reservation.sms_failed" as const, type: "reservation" } : LOG_WITHOUT_NAME[row.kind.split(".")[0]];
     const action = log?.action ?? plain?.action;
@@ -190,7 +184,7 @@ async function giveUp(
 }
 
 /** Later again. Not later than the moment it is given up, so that is noticed in time. */
-async function retry(
+export async function retry(
   row: GuestMailRow,
   why: { error: string; reason?: "away" | "broken" },
   now: Date,
@@ -232,7 +226,7 @@ function messageIdOf(row: GuestMailRow): string {
  * What was not sent does not count: its key is free, so the same message can
  * be queued again if it becomes true again.
  */
-async function skip(row: GuestMailRow, reason: string, now: Date) {
+export async function skip(row: GuestMailRow, reason: string, now: Date, from: "pending" | "sent" = "pending") {
   await db.transaction(async (tx) => {
     const updated = await tx
       .update(guestMailOutbox)
@@ -242,92 +236,14 @@ async function skip(row: GuestMailRow, reason: string, now: Date) {
         dedupeKey: sql`left(${guestMailOutbox.dedupeKey}, 180) || ':' || ${guestMailOutbox.id}`,
         ...settled(now),
       })
-      .where(mine(row))
+      .where(mine(row, from))
       .returning({ id: guestMailOutbox.id });
-    if (updated.length > 0 && row.channel === "sms") await releaseCredit(tx, row.id);
-  });
-}
-
-/**
- * One text. The provider can be asked nothing afterwards, and a second text
- * is worse than a missing one. So the attempt is written down before the
- * request, together with the credit: the text counts as sent from there on.
- * Only an answer that says it did not leave takes that back. Without an
- * answer, or when this process dies, it stays sent and waits for its report
- * (lib/sms/report.ts).
- */
-async function sendText(row: GuestMailRow, clock: () => Date, report: GuestMailReport): Promise<void> {
-  const now = clock();
-  const built = await buildGuestText(row, now);
-  if (!("skip" in built) && row.expiresAt <= now) {
-    report.failed += 1;
-    return giveUp(row, built.log, { status: "expired", reason: null, error: row.lastError }, now);
-  }
-  if ("skip" in built) {
-    report.skipped += 1;
-    return skip(row, built.skip, now);
-  }
-  const start = await startText(row, built, now);
-  if (start === "taken") return;
-  if (start !== "started") {
-    report.skipped += 1;
-    await skip(row, start, now);
-    if (start !== "limit") await tellOwners(built, start, now);
-    return;
-  }
-  const result = await sendSms(built.message);
-  switch (result.state) {
-    case "accepted":
-    case "lost":
-      report.sent += 1;
-      await db
-        .update(guestMailOutbox)
-        .set({ payload: {}, ...(result.state === "accepted" ? { providerId: result.id, lastError: null } : { lastError: result.error }) })
-        .where(mine(row, "sent"));
-      return;
-    case "refused":
-      report.failed += 1;
-      return giveUp(row, built.log, { status: "failed", reason: "refused", error: result.error }, clock(), "sent");
-    case "later":
-      report.retried += 1;
-      return retry(row, { error: result.error, reason: "away" }, clock(), "sent");
-  }
-}
-
-/** Takes the credit and writes the attempt down, or says why the text must not go out. */
-async function startText(
-  row: GuestMailRow,
-  built: Exclude<BuiltText, { skip: unknown }>,
-  now: Date,
-): Promise<"started" | "taken" | "no_credits" | "limit" | "ceiling"> {
-  // Counted once per text, not per attempt, and for all restaurants together:
-  // nobody can fill somebody's phone by booking with their number.
-  const again = await holdsCredit(db, row.id);
-  if (!again && !(await rateLimitDb(`sms:number:${numberKey(built.message.to)}`, SMS_PER_NUMBER, 86_400_000)).ok) return "limit";
-  return db.transaction(async (tx) => {
-    const [ours] = await tx.select({ id: guestMailOutbox.id }).from(guestMailOutbox).where(mine(row)).for("update");
-    if (!ours) return "taken";
-    const credit = await reserveCredit(
-      tx,
-      { messageId: row.id, orgId: built.orgId, restaurantId: built.restaurant.id, reservationId: built.reservationId, kind: row.kind },
-      now,
-    );
-    if (credit !== "reserved") return credit;
-    await tx
-      .update(guestMailOutbox)
-      .set({ status: "sent", reason: null, about: built.about, claimedUntil: null, processedAt: now })
-      .where(mine(row));
-    return "started";
+    if (updated.length > 0 && row.channel === "sms") await settleText(tx, row.id, "unsent");
   });
 }
 
 /** One claimed row. Answers whether there is a mail server to talk to. */
 async function sendRow(row: GuestMailRow, send: GuestMailSender, clock: () => Date, report: GuestMailReport): Promise<boolean> {
-  if (row.channel === "sms") {
-    await sendText(row, clock, report);
-    // The provider of the texts being away holds up no mail.
-    return true;
-  }
   const now = clock();
   const built = await buildGuestMail(row, now);
   if ("skip" in built) {
@@ -367,19 +283,29 @@ async function sendRow(row: GuestMailRow, send: GuestMailSender, clock: () => Da
  * tests. When the mail server is away the drain stops: the rows it did not
  * get to stay due and go out as soon as the server answers again.
  */
-export async function drainGuestMail(options: { now?: Date; send?: GuestMailSender } = {}): Promise<GuestMailReport> {
-  const report: GuestMailReport = { sent: 0, skipped: 0, retried: 0, failed: 0 };
+export function drainGuestMail(options: { now?: Date; send?: GuestMailSender } = {}): Promise<GuestMailReport> {
   const send = options.send ?? deliverMail;
   const clock = () => options.now ?? new Date();
+  return runWorkers(WORKERS, clock, () => claim(clock()), (row, report) => sendRow(row, send, clock, report));
+}
+
+/** Workers that take a row each until none is due, time is up, or `sendOne` says that nothing can be sent now. */
+export async function runWorkers(
+  workers: number,
+  clock: () => Date,
+  next: () => Promise<GuestMailRow | null>,
+  sendOne: (row: GuestMailRow, report: GuestMailReport) => Promise<boolean>,
+): Promise<GuestMailReport> {
+  const report: GuestMailReport = { sent: 0, skipped: 0, retried: 0, failed: 0 };
   const until = performance.now() + RUN_FOR_MS;
   let away = false;
 
   const worker = async () => {
     while (!away && performance.now() < until) {
-      const row = await claim(clock());
+      const row = await next();
       if (!row) return;
       try {
-        if (!(await sendRow(row, send, clock, report))) away = true;
+        if (!(await sendOne(row, report))) away = true;
       } catch (err) {
         if (deletedMeanwhile(err) && row.attempts <= 2) {
           await db.update(guestMailOutbox).set({ claimedUntil: null }).where(mine(row));
@@ -395,7 +321,7 @@ export async function drainGuestMail(options: { now?: Date; send?: GuestMailSend
       }
     }
   };
-  const results = await Promise.allSettled(Array.from({ length: WORKERS }, worker));
+  const results = await Promise.allSettled(Array.from({ length: workers }, worker));
   for (const result of results) {
     if (result.status === "rejected") console.error("[mail] guest mail drain failed:", result.reason);
   }

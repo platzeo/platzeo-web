@@ -1,7 +1,7 @@
 import { apiError } from "@/lib/api-errors";
 import { appBaseUrl } from "@/lib/security";
 import { noteDelivery } from "@/lib/sms/report";
-import { signedBySeven, smsConfigured } from "@/lib/sms/seven";
+import { signedBySeven } from "@/lib/sms/seven";
 
 /**
  * POST /api/sms/report: the delivery reports of seven.io (webhook "dlr").
@@ -10,7 +10,8 @@ import { signedBySeven, smsConfigured } from "@/lib/sms/seven";
  * sent again.
  */
 export async function POST(request: Request) {
-  if (!smsConfigured() || !process.env.SEVEN_SIGNING_KEY) return apiError("NOT_FOUND");
+  // Also after sending was switched off: texts are still on their way.
+  if (!process.env.SEVEN_SIGNING_KEY) return apiError("NOT_FOUND");
   const body = await request.text();
   if (!signedBySeven({ headers: request.headers, url: `${appBaseUrl()}/api/sms/report`, body })) return apiError("FORBIDDEN");
   let report: { webhook_event?: unknown; data?: { status?: unknown; foreign_id?: unknown } | null } | null;

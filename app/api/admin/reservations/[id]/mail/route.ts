@@ -36,7 +36,8 @@ async function load(ctx: RestaurantContext, id: string) {
  * time). `address` is null without `guests.read`.
  *
  * `text`: the newest text message to the guest, `{ kind, name, state }` with
- * `waiting`, `sent`, `delivered` or `failed`, or null.
+ * `waiting`, `sent`, `unconfirmed`, `delivered`, `unknown` or
+ * `failed` (lib/events/mail/guest-failure.ts), or null.
  */
 export async function GET(_request: NextRequest, { params }: Params) {
   const ctx = await authorize("reservations.read");
