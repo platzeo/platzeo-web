@@ -51,7 +51,7 @@ test("an owner with one restaurant lands in it and only gains the entry to add a
 
   await loginThroughForm(page, world.owner.email, world.owner.password);
   await page.waitForURL(/\/admin\/dashboard$/);
-  await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Übersicht" })).toBeVisible();
 
   await openSidebar(page);
   await expect(page.getByTestId("sidebar-role")).toHaveText("Inhaber");
@@ -209,7 +209,7 @@ test("a new signup sees the first steps until hours and a table exist", async ({
   await guide(page).getByRole("button", { name: "Ausblenden" }).click();
   await expect(guide(page)).toHaveCount(0);
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Übersicht" })).toBeVisible();
   await expect(guide(page)).toHaveCount(0);
 });
 

@@ -692,7 +692,7 @@ function Health({ data }: { data: Overview }) {
           {more}
           <Note>
             Team zuletzt aktiv: jüngste Web-Anmeldung eines Teammitglieds oder jüngster Kontakt eines Geräts der
-            Staff App, je nachdem, was später war.
+            Team-App, je nachdem, was später war.
           </Note>
         </>
       )}
@@ -710,7 +710,7 @@ function TeamActivity({ web, device, now }: { web: string | null; device: string
       {fmtDate(at)}
       <span className={cn("text-xs", muted)}>
         {" "}
-        {fmtRelativeDay(at, now)}, {viaDevice ? "Staff App" : "Web"}
+        {fmtRelativeDay(at, now)}, {viaDevice ? "Team-App" : "Web"}
       </span>
     </>
   );

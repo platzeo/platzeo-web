@@ -1139,7 +1139,7 @@ function TagPicker({
   return (
     <div>
       <p className="text-sm font-medium text-[var(--color-on-surface-variant)] mb-2">
-        Tags
+        Merkmale
       </p>
 
       {selected.length > 0 && (
@@ -1190,8 +1190,8 @@ function TagPicker({
             }}
             placeholder={
               availableTags.length === 0
-                ? "Neuen Tag eingeben…"
-                : "Tag suchen oder neu anlegen…"
+                ? "Neues Merkmal eingeben…"
+                : "Merkmal suchen oder neu anlegen…"
             }
             className="flex-1 h-full bg-transparent text-sm pointer-coarse:text-base text-[var(--color-on-surface)] placeholder:text-[var(--color-on-surface-variant)] focus:outline-none"
           />
@@ -1226,13 +1226,13 @@ function TagPicker({
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span className="truncate">
-                  Tag „{query.trim()}“ anlegen
+                  Merkmal „{query.trim()}“ anlegen
                 </span>
               </button>
             )}
             {!canCreate && matches.length === 0 && (
               <p className="px-3 py-2 text-xs text-[var(--color-on-surface-variant)]">
-                Kein Tag gefunden
+                Kein Merkmal gefunden
               </p>
             )}
           </div>

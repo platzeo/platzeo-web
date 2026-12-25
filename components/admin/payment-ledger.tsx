@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ChevronLeft, ChevronRight, Download, FileText } from "lucide-react";
 import type { LedgerAnswer } from "@/app/api/admin/payments/route";
 import { useAccess } from "@/components/access-provider";
+import { SectionTitle } from "@/components/admin/access/ui";
 import { ErrorLine } from "@/components/admin/error-line";
 import { Select } from "@/components/ui/input";
 import { adminErrorMessage } from "@/lib/admin-errors";
@@ -88,7 +89,8 @@ export function PaymentLedger() {
   const payout = (r: LedgerRow) => (r.payout ? (r.payout.state === "failed" ? "gescheitert" : formatDay(r.payout.on)) : "offen");
 
   return (
-    <main className="flex-1 px-4 sm:px-8 py-6 space-y-6">
+    <div className="space-y-6">
+      <SectionTitle className="max-md:sr-only">Zahlungen</SectionTitle>
       {answer && !answer.account ? (
         <p className="text-sm text-[var(--color-on-surface)]">
           Es ist kein Stripe-Konto verbunden.{" "}
@@ -200,6 +202,6 @@ export function PaymentLedger() {
           )}
         </>
       )}
-    </main>
+    </div>
   );
 }

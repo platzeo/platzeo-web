@@ -313,7 +313,7 @@ const integrations = [
     description: "Echtzeit-Events bei Buchung, Änderung und Stornierung",
   },
   {
-    name: "Staff-App für Android",
+    name: "Team-App für Android",
     description: "Reservierungen, Tische und Treuekarten auf Handy und Tablet",
   },
 ];

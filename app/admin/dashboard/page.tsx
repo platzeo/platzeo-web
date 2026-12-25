@@ -279,7 +279,7 @@ export default function DashboardPage() {
   if (loading && reservations.length === 0 && !reservationsLoaded && !reservationsError) {
     return (
       <div className="flex-1 flex flex-col">
-        <AdminHeader title="Dashboard" subtitle={formatDate(todayAsLocalDate())} shortSubtitle={germanDate(todayStr())} action={<div className="flex items-center gap-2"><QuickWalkInButton /><QuickAddButton /></div>} />
+        <AdminHeader title="Übersicht" subtitle={formatDate(todayAsLocalDate())} shortSubtitle={germanDate(todayStr())} action={<div className="flex items-center gap-2"><QuickWalkInButton /><QuickAddButton /></div>} />
         <div className="flex-1 flex items-center justify-center">
           <Loader2 className="w-6 h-6 animate-spin text-[var(--color-outline)]" />
         </div>
@@ -290,7 +290,7 @@ export default function DashboardPage() {
   if (error) {
     return (
       <div className="flex-1 flex flex-col">
-        <AdminHeader title="Dashboard" subtitle={formatDate(todayAsLocalDate())} shortSubtitle={germanDate(todayStr())} action={<div className="flex items-center gap-2"><QuickWalkInButton /><QuickAddButton /></div>} />
+        <AdminHeader title="Übersicht" subtitle={formatDate(todayAsLocalDate())} shortSubtitle={germanDate(todayStr())} action={<div className="flex items-center gap-2"><QuickWalkInButton /><QuickAddButton /></div>} />
         <div role="alert" className="flex-1 flex flex-col items-center justify-center gap-4 px-6 text-center">
           <p className="text-sm text-[var(--color-on-surface)] max-w-sm">{error}</p>
           <Button variant="secondary" className="h-11" onClick={() => window.location.reload()}>
@@ -303,7 +303,7 @@ export default function DashboardPage() {
 
   return (
     <div className="flex-1 flex flex-col">
-      <AdminHeader title="Dashboard" subtitle={formatDate(todayAsLocalDate())} shortSubtitle={germanDate(todayStr())} action={<div className="flex items-center gap-2"><QuickWalkInButton /><QuickAddButton /></div>} />
+      <AdminHeader title="Übersicht" subtitle={formatDate(todayAsLocalDate())} shortSubtitle={germanDate(todayStr())} action={<div className="flex items-center gap-2"><QuickWalkInButton /><QuickAddButton /></div>} />
 
       <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8 flex flex-col gap-6 sm:gap-8">
         {/* ── Stats strip ─────────────────────────────────────── */}

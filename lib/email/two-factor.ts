@@ -49,7 +49,7 @@ export function twoFactorNotice(notice: TwoFactorNotice): { subject: string; tit
       return {
         subject: "Zwei-Faktor-Anmeldung zurückgesetzt",
         title: "Zwei-Faktor-Anmeldung zur&uuml;ckgesetzt",
-        text: "Der Platzeo-Support hat die Zwei-Faktor-Anmeldung Ihres Kontos zur&uuml;ckgesetzt. Sie melden sich jetzt ohne Code an und k&ouml;nnen sie danach neu einrichten. Alle Browser, Ger&auml;te der Staff App und verbundenen Anwendungen wurden abgemeldet.",
+        text: "Der Platzeo-Support hat die Zwei-Faktor-Anmeldung Ihres Kontos zur&uuml;ckgesetzt. Sie melden sich jetzt ohne Code an und k&ouml;nnen sie danach neu einrichten. Alle Browser, Ger&auml;te der Team-App und verbundenen Anwendungen wurden abgemeldet.",
       };
   }
 }

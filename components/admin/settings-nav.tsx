@@ -5,13 +5,13 @@ import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { AdminHeader } from "@/components/admin/header";
 import { useAccess } from "@/components/access-provider";
-import { ADMIN_SETTINGS_TABS } from "@/lib/permissions/navigation";
+import { ADMIN_SETTINGS_TABS, PAYMENTS_PAGE } from "@/lib/permissions/navigation";
 import { SectionSelect } from "@/components/ui/section-select";
 import { cn } from "@/lib/utils";
 
 /**
  * The sections of /admin/settings. Entries without `href` are tabs of the
- * settings page itself; the others are pages of their own below it. What
+ * settings page itself; the others are pages of their own. What
  * each needs is in ADMIN_SETTINGS_TABS (lib/permissions/navigation.ts).
  */
 export const SETTINGS_SECTIONS = [
@@ -25,15 +25,19 @@ export const SETTINGS_SECTIONS = [
   { id: "roles", label: "Rollen", href: "/admin/settings/roles" },
   // API keys, connected applications and webhooks are opened from there.
   { id: "connections", label: "Verbindungen", href: "/admin/settings/connections" },
+  { id: "staff-app", label: "Team-App", href: "/admin/staff-app" },
+  { id: "billing", label: "Abrechnung", href: "/admin/billing" },
+  { id: "payments", label: "Zahlungen", href: PAYMENTS_PAGE },
   { id: "import", label: "Datenimport" },
   { id: "export", label: "Datenexport" },
+  { id: "activity", label: "Protokoll", href: "/admin/activity" },
   { id: "account", label: "Mein Konto" },
 ] as const;
 
 export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number]["id"];
 
 /** Ids of the sections that are tabs of the settings page itself. */
-export type SettingsTabId = Exclude<SettingsSectionId, "tables" | "team" | "roles" | "connections">;
+export type SettingsTabId = Exclude<(typeof SETTINGS_SECTIONS)[number], { href: string }>["id"];
 
 export function isSettingsTab(value: unknown): value is SettingsTabId {
   return SETTINGS_SECTIONS.some((s) => s.id === value && !("href" in s));
@@ -51,8 +55,9 @@ export function SettingsNav({
   active: SettingsSectionId;
   onSelect?: (id: SettingsTabId) => void;
 }) {
-  const { canAny } = useAccess();
+  const { canAny, overview } = useAccess();
   const visible = SETTINGS_SECTIONS.filter(({ id }) => {
+    if (id === "payments" && overview.guestPayments !== "connected") return false;
     const needed = ADMIN_SETTINGS_TABS[id] ?? [];
     return needed.length === 0 || canAny(needed);
   });
@@ -125,7 +130,7 @@ export function SettingsNav({
   );
 }
 
-/** Frame of a page below /admin/settings: header, section list, content. */
+/** Frame of a page of the settings: header, section list, content. */
 export function SettingsShell({
   active,
   children,

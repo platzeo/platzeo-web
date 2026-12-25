@@ -16,8 +16,8 @@ interface TagFilterProps {
 export function TagFilter({
   selectedTagIds,
   onChange,
-  label = "Tags filtern",
-  placeholder = "Tag suchen…",
+  label = "Merkmale filtern",
+  placeholder = "Merkmal suchen…",
   compact = false,
 }: TagFilterProps) {
   const { tags } = useAdminStore();
@@ -83,7 +83,7 @@ export function TagFilter({
           {selected.length === 0 && !open && (
             <span className="text-xs text-[var(--color-outline)] flex items-center gap-1.5">
               <Search className="w-3 h-3" />
-              Tag auswählen…
+              Merkmal auswählen…
             </span>
           )}
           {selected.map((t) => (
@@ -149,7 +149,7 @@ export function TagFilter({
 
         {open && suggestions.length === 0 && query && (
           <div className="absolute left-0 right-0 top-full mt-1 z-50 bg-[var(--color-surface-container-lowest)] rounded-lg floating px-3 py-2 text-xs text-[var(--color-outline)]">
-            Kein Tag gefunden
+            Kein Merkmal gefunden
           </div>
         )}
       </div>

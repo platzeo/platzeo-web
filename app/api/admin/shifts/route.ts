@@ -44,7 +44,7 @@ export async function PUT(request: NextRequest) {
     const row = first && first.path[0] === "shifts" && typeof first.path[1] === "number"
       ? (body as { shifts?: { name?: unknown }[] } | null)?.shifts?.[first.path[1]]
       : undefined;
-    const name = typeof row?.name === "string" && row.name.trim() ? `Schicht „${row.name.trim().slice(0, 40)}“: ` : "";
+    const name = typeof row?.name === "string" && row.name.trim() ? `Öffnungszeit „${row.name.trim().slice(0, 40)}“: ` : "";
     // German also where the validator would write its own English ("Invalid
     // input: expected array, …"); messages shiftSchema names are kept.
     const errors = fieldErrors(parsed.error);

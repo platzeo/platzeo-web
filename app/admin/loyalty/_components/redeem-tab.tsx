@@ -209,7 +209,7 @@ export function RedeemTab({
         )}
         <p className="text-sm text-[var(--color-on-surface-variant)]">
           Die Kartennummer steht auf der Karte des Gastes unter dem QR-Code. Den QR-Code selbst scannen Sie mit der
-          Staff App oder einem Handscanner; die Kamera dieses Browsers wird nicht verwendet.
+          Team-App oder einem Handscanner; die Kamera dieses Browsers wird nicht verwendet.
         </p>
       </form>
 

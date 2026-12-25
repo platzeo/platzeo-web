@@ -476,7 +476,7 @@ const tableBaseSchema = z.object({
   maxCapacity: z.number().int().min(1, "Max. Kapazität muss mindestens 1 sein"),
   isOnlineBookable: z.boolean().optional(),
   isCombinable: z.boolean().optional(),
-  tags: z.array(z.string().uuid("Ungültige Tag-ID")).optional(),
+  tags: z.array(z.string().uuid("Ungültiges Merkmal")).optional(),
   status: z.enum(["free", "reserved", "occupied", "maintenance"]).optional(),
   sortOrder: z.number().int().optional(),
   posX: z.number().int().min(-500).max(500).nullable().optional(),
@@ -643,7 +643,7 @@ const shiftTimes = z.object({
 });
 
 const END_AFTER_START = {
-  message: "Das Ende einer Schicht muss nach ihrem Beginn liegen",
+  message: "Das Ende einer Öffnungszeit muss nach ihrem Beginn liegen",
   path: ["endTime"],
 };
 
@@ -688,17 +688,17 @@ function noneOverlap(list: readonly Times[]): boolean {
   );
 }
 
-const NO_OVERLAP = { message: "Zwei Schichten am selben Tag überschneiden sich" };
+const NO_OVERLAP = { message: "Zwei Öffnungszeiten am selben Tag überschneiden sich" };
 
 export const shiftsUpdateSchema = z.object({
-  shifts: z.array(shiftSchema).max(70, "Zu viele Schichten").refine(noneOverlap, NO_OVERLAP),
+  shifts: z.array(shiftSchema).max(70, "Zu viele Öffnungszeiten").refine(noneOverlap, NO_OVERLAP),
 });
 
 /** The opening times of a single date (`restaurant_closures.hours`). */
 export const specialHoursSchema = z
   .array(shiftTimes.refine(endsAfterStart, END_AFTER_START), "Die Zeiten fehlen")
   .min(1, "Bitte mindestens eine Zeit eintragen")
-  .max(10, "Zu viele Schichten")
+  .max(10, "Zu viele Öffnungszeiten")
   .refine(noneOverlap, NO_OVERLAP);
 
 // ── Event schemas ───────────────────────────────────────────────────

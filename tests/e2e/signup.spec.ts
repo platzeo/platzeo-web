@@ -39,7 +39,7 @@ test("a new owner signs up on one screen and lands in the dashboard, signed in",
   await signUp(page, email, slug);
 
   await page.waitForURL("**/admin/dashboard", { timeout: 20_000 });
-  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Übersicht" })).toBeVisible();
   // The address waits for its confirmation; the admin works all the same.
   await expect(page.getByText("Bitte bestätigen Sie Ihre E-Mail-Adresse")).toBeVisible();
   await expectNoHorizontalOverflow(page);

@@ -40,7 +40,7 @@ export const PERMISSION_GROUPS = {
   analytics: "Auswertungen",
   settings: "Einstellungen",
   integrations: "Integrationen",
-  devices: "Staff App",
+  devices: "Team-App",
   team: "Team und Rollen",
   billing: "Abrechnung",
   payments: "Zahlungen von Gästen",
@@ -94,7 +94,7 @@ export const PERMISSIONS = {
   // ── Tables and floor plan ───────────────────────────────────────
   "tables.read": def("restaurant", "tables", "read", "Tische, Bereiche und Verfügbarkeit ansehen", DEVICE_KEY_OAUTH),
   "tables.set_status": def("restaurant", "tables", "write", "Tischstatus ändern (frei, besetzt, reserviert, gesperrt)", DEVICE),
-  "tables.manage": def("restaurant", "tables", "write", "Tische, Bereiche und Tags anlegen, bearbeiten und löschen", DEVICE_OAUTH),
+  "tables.manage": def("restaurant", "tables", "write", "Tische, Bereiche und Merkmale anlegen, bearbeiten und löschen", DEVICE_OAUTH),
   "floorplan.edit": def("restaurant", "tables", "write", "Raumplan bearbeiten (Positionen, Wände, Vorlagen)", DEVICE_OAUTH),
 
   // ── Guests ──────────────────────────────────────────────────────
@@ -138,8 +138,8 @@ export const PERMISSIONS = {
   // ── Settings ────────────────────────────────────────────────────
   "settings.read": def("restaurant", "settings", "read", "Restaurantdaten und Öffnungszeiten ansehen", DEVICE_KEY_OAUTH),
   "settings.profile": def("restaurant", "settings", "write", "Stammdaten ändern (Name, Adresse, Kontakt, Web-Adresse)", OAUTH),
-  "settings.hours": def("restaurant", "settings", "write", "Öffnungszeiten und Schichten ändern", OAUTH),
-  "settings.booking_rules": def("restaurant", "settings", "write", "Buchungsregeln ändern (Vorlauf, Intervalle, Bestätigung)", OAUTH),
+  "settings.hours": def("restaurant", "settings", "write", "Öffnungszeiten ändern", OAUTH),
+  "settings.booking_rules": def("restaurant", "settings", "write", "Buchungsregeln ändern (wie weit im Voraus, Abstand der Uhrzeiten, Bestätigung)", OAUTH),
   "settings.booking_page": def("restaurant", "settings", "write", "Buchungsseite gestalten und aktivieren", OAUTH),
   // Everything of the restaurant as one download (S3PR-05, AGB § 15). The
   // owner's: people only, no manager, and not the platform's either. "read",

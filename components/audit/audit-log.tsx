@@ -200,256 +200,254 @@ export function AuditLog({ scope }: { scope: "restaurant" | "platform" }) {
     : [];
 
   return (
-    <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8">
-      <div className="max-w-[60rem]">
-        <form
-          role="search"
-          aria-label="Protokoll filtern"
-          onSubmit={(e) => e.preventDefault()}
-          className="space-y-4"
-        >
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-0 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-outline)]" />
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Name, Tisch oder Aktion suchen"
-              aria-label="Im Protokoll suchen"
-              className={cn(fieldClass, "pl-7")}
-            />
-          </div>
+    <div className="max-w-[60rem]">
+      <form
+        role="search"
+        aria-label="Protokoll filtern"
+        onSubmit={(e) => e.preventDefault()}
+        className="space-y-4"
+      >
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-0 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-outline)]" />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Name, Tisch oder Aktion suchen"
+            aria-label="Im Protokoll suchen"
+            className={cn(fieldClass, "pl-7")}
+          />
+        </div>
 
-          <div className={cn("grid grid-cols-2 gap-x-6 gap-y-4", scope === "platform" ? "lg:grid-cols-5" : "lg:grid-cols-4")}>
-            {scope === "platform" && (
-              <>
-                <label className="max-lg:col-span-2 flex flex-col gap-1">
-                  <span className={labelClass}>Organisation</span>
-                  <select
-                    value={filters.organisation}
-                    onChange={(e) =>
-                      setFilters((f) => ({ ...f, organisation: e.target.value, restaurant: "" }))
-                    }
-                    className={fieldClass}
-                  >
-                    <option value="">Alle Organisationen</option>
-                    {targets?.organisations.map((o) => (
-                      <option key={o.id} value={o.id}>
-                        {o.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="flex flex-col gap-1">
-                  <span className={labelClass}>Restaurant</span>
-                  <select value={filters.restaurant} onChange={set("restaurant")} className={fieldClass}>
-                    <option value="">Alle Restaurants</option>
-                    {restaurantOptions.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </>
-            )}
-            <label className="flex flex-col gap-1">
-              <span className={labelClass}>Bereich</span>
-              <select value={filters.area} onChange={set("area")} className={fieldClass}>
-                <option value="">Alle Bereiche</option>
-                {(Object.keys(AUDIT_AREAS) as AuditArea[]).map((area) => (
-                  <option key={area} value={area}>
-                    {AUDIT_AREAS[area]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {scope === "restaurant" && (
-              <label className="flex flex-col gap-1">
-                <span className={labelClass}>Person</span>
-                <select value={filters.person} onChange={set("person")} className={fieldClass}>
-                  <option value="">Alle Personen</option>
-                  {people.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
+        <div className={cn("grid grid-cols-2 gap-x-6 gap-y-4", scope === "platform" ? "lg:grid-cols-5" : "lg:grid-cols-4")}>
+          {scope === "platform" && (
+            <>
+              <label className="max-lg:col-span-2 flex flex-col gap-1">
+                <span className={labelClass}>Organisation</span>
+                <select
+                  value={filters.organisation}
+                  onChange={(e) =>
+                    setFilters((f) => ({ ...f, organisation: e.target.value, restaurant: "" }))
+                  }
+                  className={fieldClass}
+                >
+                  <option value="">Alle Organisationen</option>
+                  {targets?.organisations.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.name}
                     </option>
                   ))}
                 </select>
               </label>
-            )}
+              <label className="flex flex-col gap-1">
+                <span className={labelClass}>Restaurant</span>
+                <select value={filters.restaurant} onChange={set("restaurant")} className={fieldClass}>
+                  <option value="">Alle Restaurants</option>
+                  {restaurantOptions.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </>
+          )}
+          <label className="flex flex-col gap-1">
+            <span className={labelClass}>Bereich</span>
+            <select value={filters.area} onChange={set("area")} className={fieldClass}>
+              <option value="">Alle Bereiche</option>
+              {(Object.keys(AUDIT_AREAS) as AuditArea[]).map((area) => (
+                <option key={area} value={area}>
+                  {AUDIT_AREAS[area]}
+                </option>
+              ))}
+            </select>
+          </label>
+          {scope === "restaurant" && (
             <label className="flex flex-col gap-1">
-              <span className={labelClass}>Von</span>
-              <input
-                type="date"
-                value={filters.from}
-                max={filters.to || undefined}
-                onChange={set("from")}
-                className={fieldClass}
-              />
+              <span className={labelClass}>Person</span>
+              <select value={filters.person} onChange={set("person")} className={fieldClass}>
+                <option value="">Alle Personen</option>
+                {people.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
             </label>
-            <label className="flex flex-col gap-1">
-              <span className={labelClass}>Bis</span>
-              <input
-                type="date"
-                value={filters.to}
-                min={filters.from || undefined}
-                onChange={set("to")}
-                className={fieldClass}
-              />
-            </label>
-          </div>
-
-          {filtered && (
-            <button
-              type="button"
-              onClick={reset}
-              className="text-sm pointer-coarse:min-h-11 text-[var(--color-primary)] hover:underline cursor-pointer"
-            >
-              Filter zurücksetzen
-            </button>
           )}
-        </form>
-
-        <div className="mt-8" aria-live="polite" aria-busy={state === "loading"}>
-          {state === "loading" && entries.length === 0 && (
-            <p className="flex items-center gap-2 py-10 text-sm text-[var(--color-on-surface-variant)]">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              Protokoll wird geladen
-            </p>
-          )}
-
-          {state === "error" && (
-            <p className="py-10 text-sm text-[var(--color-error)]">
-              Das Protokoll konnte nicht geladen werden. Bitte laden Sie die Seite neu.
-            </p>
-          )}
-
-          {state === "ready" && entries.length === 0 && (
-            <div className="py-10 max-w-[46ch]">
-              <p className="font-display text-lg font-semibold text-[var(--color-on-surface)]">
-                {filtered ? "Keine Einträge für diese Auswahl" : "Noch keine Einträge"}
-              </p>
-              <p className="mt-2 text-sm leading-relaxed text-[var(--color-on-surface-variant)]">
-                {filtered
-                  ? "Ändern Sie den Zeitraum oder setzen Sie die Filter zurück."
-                  : "Sobald jemand eine Reservierung, eine Einstellung oder das Team ändert, steht es hier."}
-              </p>
-            </div>
-          )}
-
-          <div className={cn(state === "loading" && entries.length > 0 && "opacity-60 transition-opacity")}>
-            {groups.map((group) => (
-              <section key={group.key} className="mb-8">
-                <h2 className="mb-1 text-sm font-medium text-[var(--color-on-surface-variant)]">
-                  {group.heading}
-                </h2>
-                <ul>
-                  {group.entries.map((entry) => {
-                    const isOpen = open.has(entry.id);
-                    const changes = entry.changes ?? [];
-                    const where =
-                      scope === "platform"
-                        ? (entry.restaurantName ?? entry.organisationName ?? null)
-                        : null;
-                    return (
-                      <li
-                        key={entry.id}
-                        className="-mx-2 flex gap-3 rounded-md px-2 py-3 sm:gap-5 hover:bg-[var(--color-surface-container-low)]"
-                      >
-                        <time
-                          dateTime={entry.createdAt}
-                          className="w-11 flex-shrink-0 pt-px text-sm tabular-nums text-[var(--color-on-surface-variant)]"
-                        >
-                          {timeFormat.format(new Date(entry.createdAt))}
-                        </time>
-                        <div className="min-w-0 flex-1">
-                          <p className="break-words text-sm leading-snug text-[var(--color-on-surface)]">
-                            {entry.summary}
-                          </p>
-                          <p className="mt-1 break-words text-xs leading-snug text-[var(--color-on-surface-variant)]">
-                            {actorLine(entry)}
-                            {where ? `, ${where}` : ""}
-                            {`, ${AUDIT_AREAS[entry.area as AuditArea] ?? entry.area}`}
-                          </p>
-                          {changes.length > 0 && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => toggle(entry.id)}
-                                aria-expanded={isOpen}
-                                className="mt-1.5 inline-flex items-center gap-1 pointer-coarse:min-h-11 text-xs pointer-coarse:text-sm text-[var(--color-primary)] hover:underline cursor-pointer"
-                              >
-                                {isOpen
-                                  ? "Änderungen ausblenden"
-                                  : changes.length === 1
-                                    ? "1 Änderung anzeigen"
-                                    : `${changes.length} Änderungen anzeigen`}
-                                <ChevronDown
-                                  className={cn("h-3 w-3 transition-transform", isOpen && "rotate-180")}
-                                />
-                              </button>
-                              {isOpen && (
-                                <dl className="mt-2 space-y-2 text-sm">
-                                  {changes.map((c, index) => (
-                                    <div
-                                      key={`${c.field}-${index}`}
-                                      className="sm:grid sm:grid-cols-[11rem_1fr] sm:gap-4"
-                                    >
-                                      <dt className="text-[var(--color-on-surface-variant)]">
-                                        {fieldLabel(c.field)}
-                                      </dt>
-                                      <dd className="break-words text-[var(--color-on-surface)]">
-                                        {c.from === null && c.to === "(geändert)" ? (
-                                          "geändert"
-                                        ) : c.from === null || c.from === undefined ? (
-                                          formatChangeValue(c.field, c.to)
-                                        ) : (
-                                          <>
-                                            <span className="text-[var(--color-on-surface-variant)] line-through">
-                                              {formatChangeValue(c.field, c.from)}
-                                            </span>
-                                            <span aria-hidden="true"> → </span>
-                                            <span className="sr-only"> geändert in </span>
-                                            {formatChangeValue(c.field, c.to)}
-                                          </>
-                                        )}
-                                      </dd>
-                                    </div>
-                                  ))}
-                                </dl>
-                              )}
-                            </>
-                          )}
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </section>
-            ))}
-          </div>
-
-          {entries.length > 0 && (
-            <div className="pb-10">
-              {nextCursor ? (
-                <Button variant="secondary" size="sm" onClick={loadMore} disabled={loadingMore}>
-                  {loadingMore && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                  Ältere Einträge laden
-                </Button>
-              ) : (
-                <p className="text-sm text-[var(--color-on-surface-variant)]">
-                  Das sind alle Einträge{filtered ? " für diese Auswahl" : ""}.
-                </p>
-              )}
-              <p className="mt-6 max-w-[62ch] text-xs leading-relaxed text-[var(--color-on-surface-variant)]">
-                Einträge zu Gästen (Reservierungen, Anmeldungen, Treuekarten) werden 12 Monate
-                aufbewahrt, Anmeldungen am Konto 90 Tage, alle übrigen Einträge 24 Monate. Danach
-                werden sie automatisch gelöscht. Einträge lassen sich nicht ändern.
-              </p>
-            </div>
-          )}
+          <label className="flex flex-col gap-1">
+            <span className={labelClass}>Von</span>
+            <input
+              type="date"
+              value={filters.from}
+              max={filters.to || undefined}
+              onChange={set("from")}
+              className={fieldClass}
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className={labelClass}>Bis</span>
+            <input
+              type="date"
+              value={filters.to}
+              min={filters.from || undefined}
+              onChange={set("to")}
+              className={fieldClass}
+            />
+          </label>
         </div>
+
+        {filtered && (
+          <button
+            type="button"
+            onClick={reset}
+            className="text-sm pointer-coarse:min-h-11 text-[var(--color-primary)] hover:underline cursor-pointer"
+          >
+            Filter zurücksetzen
+          </button>
+        )}
+      </form>
+
+      <div className="mt-8" aria-live="polite" aria-busy={state === "loading"}>
+        {state === "loading" && entries.length === 0 && (
+          <p className="flex items-center gap-2 py-10 text-sm text-[var(--color-on-surface-variant)]">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            Protokoll wird geladen
+          </p>
+        )}
+
+        {state === "error" && (
+          <p className="py-10 text-sm text-[var(--color-error)]">
+            Das Protokoll konnte nicht geladen werden. Bitte laden Sie die Seite neu.
+          </p>
+        )}
+
+        {state === "ready" && entries.length === 0 && (
+          <div className="py-10 max-w-[46ch]">
+            <p className="font-display text-lg font-semibold text-[var(--color-on-surface)]">
+              {filtered ? "Keine Einträge für diese Auswahl" : "Noch keine Einträge"}
+            </p>
+            <p className="mt-2 text-sm leading-relaxed text-[var(--color-on-surface-variant)]">
+              {filtered
+                ? "Ändern Sie den Zeitraum oder setzen Sie die Filter zurück."
+                : "Sobald jemand eine Reservierung, eine Einstellung oder das Team ändert, steht es hier."}
+            </p>
+          </div>
+        )}
+
+        <div className={cn(state === "loading" && entries.length > 0 && "opacity-60 transition-opacity")}>
+          {groups.map((group) => (
+            <section key={group.key} className="mb-8">
+              <h2 className="mb-1 text-sm font-medium text-[var(--color-on-surface-variant)]">
+                {group.heading}
+              </h2>
+              <ul>
+                {group.entries.map((entry) => {
+                  const isOpen = open.has(entry.id);
+                  const changes = entry.changes ?? [];
+                  const where =
+                    scope === "platform"
+                      ? (entry.restaurantName ?? entry.organisationName ?? null)
+                      : null;
+                  return (
+                    <li
+                      key={entry.id}
+                      className="-mx-2 flex gap-3 rounded-md px-2 py-3 sm:gap-5 hover:bg-[var(--color-surface-container-low)]"
+                    >
+                      <time
+                        dateTime={entry.createdAt}
+                        className="w-11 flex-shrink-0 pt-px text-sm tabular-nums text-[var(--color-on-surface-variant)]"
+                      >
+                        {timeFormat.format(new Date(entry.createdAt))}
+                      </time>
+                      <div className="min-w-0 flex-1">
+                        <p className="break-words text-sm leading-snug text-[var(--color-on-surface)]">
+                          {entry.summary}
+                        </p>
+                        <p className="mt-1 break-words text-xs leading-snug text-[var(--color-on-surface-variant)]">
+                          {actorLine(entry)}
+                          {where ? `, ${where}` : ""}
+                          {`, ${AUDIT_AREAS[entry.area as AuditArea] ?? entry.area}`}
+                        </p>
+                        {changes.length > 0 && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => toggle(entry.id)}
+                              aria-expanded={isOpen}
+                              className="mt-1.5 inline-flex items-center gap-1 pointer-coarse:min-h-11 text-xs pointer-coarse:text-sm text-[var(--color-primary)] hover:underline cursor-pointer"
+                            >
+                              {isOpen
+                                ? "Änderungen ausblenden"
+                                : changes.length === 1
+                                  ? "1 Änderung anzeigen"
+                                  : `${changes.length} Änderungen anzeigen`}
+                              <ChevronDown
+                                className={cn("h-3 w-3 transition-transform", isOpen && "rotate-180")}
+                              />
+                            </button>
+                            {isOpen && (
+                              <dl className="mt-2 space-y-2 text-sm">
+                                {changes.map((c, index) => (
+                                  <div
+                                    key={`${c.field}-${index}`}
+                                    className="sm:grid sm:grid-cols-[11rem_1fr] sm:gap-4"
+                                  >
+                                    <dt className="text-[var(--color-on-surface-variant)]">
+                                      {fieldLabel(c.field)}
+                                    </dt>
+                                    <dd className="break-words text-[var(--color-on-surface)]">
+                                      {c.from === null && c.to === "(geändert)" ? (
+                                        "geändert"
+                                      ) : c.from === null || c.from === undefined ? (
+                                        formatChangeValue(c.field, c.to)
+                                      ) : (
+                                        <>
+                                          <span className="text-[var(--color-on-surface-variant)] line-through">
+                                            {formatChangeValue(c.field, c.from)}
+                                          </span>
+                                          <span aria-hidden="true"> → </span>
+                                          <span className="sr-only"> geändert in </span>
+                                          {formatChangeValue(c.field, c.to)}
+                                        </>
+                                      )}
+                                    </dd>
+                                  </div>
+                                ))}
+                              </dl>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
+        </div>
+
+        {entries.length > 0 && (
+          <div className="pb-10">
+            {nextCursor ? (
+              <Button variant="secondary" size="sm" onClick={loadMore} disabled={loadingMore}>
+                {loadingMore && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                Ältere Einträge laden
+              </Button>
+            ) : (
+              <p className="text-sm text-[var(--color-on-surface-variant)]">
+                Das sind alle Einträge{filtered ? " für diese Auswahl" : ""}.
+              </p>
+            )}
+            <p className="mt-6 max-w-[62ch] text-xs leading-relaxed text-[var(--color-on-surface-variant)]">
+              Einträge zu Gästen (Reservierungen, Anmeldungen, Treuekarten) werden 12 Monate
+              aufbewahrt, Anmeldungen am Konto 90 Tage, alle übrigen Einträge 24 Monate. Danach
+              werden sie automatisch gelöscht. Einträge lassen sich nicht ändern.
+            </p>
+          </div>
+        )}
       </div>
-    </main>
+    </div>
   );
 }

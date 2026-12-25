@@ -359,7 +359,7 @@ export function WalkInModal() {
           {!showInitialLoading && noTagMatch && (
             <div className="flex items-start gap-1.5 text-xs text-[var(--color-warning,#7a5d00)] bg-[var(--color-warning-container,#fff3cd)] rounded px-3 py-2 mb-2">
               <Info className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
-              <span>Kein Tisch mit den gewählten Tags frei – nächste Alternativen unten.</span>
+              <span>Kein Tisch mit den gewählten Merkmalen frei – nächste Alternativen unten.</span>
             </div>
           )}
 
@@ -411,7 +411,7 @@ export function WalkInModal() {
                     capacity={formatCap(t.minCapacity, t.maxCapacity)}
                     hint={
                       tagMiss
-                        ? "Ohne gewählte Tags"
+                        ? "Ohne gewählte Merkmale"
                         : t.hasWarning
                           ? `Folge-Res. ${t.warningTime}`
                           : undefined

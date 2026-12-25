@@ -14,18 +14,16 @@ import { expect, expectNoHorizontalOverflow, loginAs, test, type Page } from "./
 import { snap } from "./access-snap";
 
 const ALL_NAV = [
-  "Dashboard",
+  "Übersicht",
   "Kalender",
   "Reservierungen",
   "Veranstaltungen",
   "Aktivitäten",
   "Tische",
   "Gäste",
-  "Analytics",
+  "Auswertung",
   "Buchungsseite",
   "Treueprogramm",
-  "Staff App",
-  "Abrechnung",
   "Einstellungen",
 ];
 
@@ -75,7 +73,7 @@ test("the sidebar and the settings offer what the role may open and nothing else
   await page.goto("/admin/dashboard");
   await expect(page).toHaveURL(/\/admin\/analytics$/);
   await openSidebar(page);
-  expect((await navLabels(page)).filter((label) => ALL_NAV.includes(label))).toEqual(["Analytics", "Abrechnung", "Einstellungen"]);
+  expect((await navLabels(page)).filter((label) => ALL_NAV.includes(label))).toEqual(["Auswertung", "Einstellungen"]);
   // The role of this restaurant, not the account role (which is "viewer").
   await expect(page.getByTestId("sidebar-role")).toHaveText("Buchhaltung");
   await snap(page, "sidebar-accountant");
@@ -85,7 +83,7 @@ test("the sidebar and the settings offer what the role may open and nothing else
     test.info().project.name === "phone"
       ? page.getByLabel("Bereich der Einstellungen").locator("option")
       : page.getByRole("navigation", { name: "Bereiche der Einstellungen" }).locator("a, button");
-  await expect(sections).toHaveText(["Mein Konto"]);
+  await expect(sections).toHaveText(["Abrechnung", "Mein Konto"]);
   await expect(page.getByTestId("account-role")).toHaveText(`Rolle in ${restaurant.name}: Buchhaltung`);
   await expectNoHorizontalOverflow(page);
   await snap(page, "account-accountant");
@@ -99,7 +97,7 @@ test("a page the role may not open says so and leads back", async ({ page, conte
 
   for (const [path, label] of [
     ["/admin/guests", "Gäste"],
-    ["/admin/analytics", "Analytics"],
+    ["/admin/analytics", "Auswertung"],
     ["/admin/billing", "Abrechnung"],
     ["/admin/webhooks", "Webhooks"],
     ["/admin/settings/tables", "Tische & Raumplan"],
@@ -326,7 +324,7 @@ test("no restaurant, a lost restaurant and a locked restaurant each get their ow
   // The page offers what is left, and never switches silently.
   await theirs.getByRole("button", { name: /Zweites Haus/ }).click();
   await theirs.waitForURL(/\/admin\/dashboard$/);
-  await expect(theirs.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+  await expect(theirs.getByRole("heading", { name: "Übersicht" })).toBeVisible();
 
   // Locked by the platform.
   await db.update(schema.restaurants).set({ status: "suspended" }).where(eq(schema.restaurants.id, other.id));

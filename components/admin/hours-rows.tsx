@@ -110,7 +110,7 @@ export function validateHours(rows: readonly HoursRow[]): HoursErrors {
         timeToMinutes(s.startTime) < timeToMinutes(o.endTime) &&
         timeToMinutes(o.startTime) < timeToMinutes(s.endTime),
     );
-    if (overlaps) errors[`${s.key}.overlap`] = "Überschneidung mit anderer Schicht";
+    if (overlaps) errors[`${s.key}.overlap`] = "Überschneidung mit einer anderen Öffnungszeit";
   }
   return errors;
 }
@@ -208,7 +208,7 @@ export function HoursRows({
           className="flex items-center gap-1.5 min-h-10 pointer-coarse:min-h-11 text-sm text-[var(--color-primary)] hover:underline cursor-pointer"
         >
           <Plus className="w-4 h-4" />
-          Schicht hinzufügen
+          Öffnungszeit hinzufügen
         </button>
       )}
     </div>
@@ -279,8 +279,8 @@ function ShiftFields({
         {onRemove ? (
           <button
             type="button"
-            aria-label={`Schicht ${title} am ${day} löschen`}
-            title="Schicht löschen"
+            aria-label={`Öffnungszeit ${title} am ${day} löschen`}
+            title="Öffnungszeit löschen"
             onClick={onRemove}
             className="mt-5 w-10 h-10 pointer-coarse:w-11 pointer-coarse:h-11 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:text-[var(--color-error)] hover:bg-[var(--color-surface-container-low)] transition-colors cursor-pointer"
           >
@@ -317,7 +317,7 @@ function ShiftFields({
         {!more && (
           <button
             type="button"
-            aria-label={`Mehr zu Schicht ${title} am ${day}`}
+            aria-label={`Mehr zu ${title} am ${day}`}
             aria-expanded={false}
             onClick={() => setOpened(true)}
             className="min-h-8 pointer-coarse:min-h-11 text-xs font-medium text-[var(--color-primary)] hover:underline cursor-pointer"

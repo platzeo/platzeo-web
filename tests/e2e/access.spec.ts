@@ -99,10 +99,10 @@ test("the owner invites a person, who accepts with a password and sees what the 
   // Service: the day plan and the tables, nothing else.
   if (test.info().project.name === "desktop") {
     const nav = theirs.getByRole("navigation").first();
-    await expect(nav.getByRole("link", { name: "Dashboard" })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "Übersicht" })).toBeVisible();
     await expect(nav.getByRole("link", { name: "Tische" })).toBeVisible();
     await expect(nav.getByRole("link", { name: "Gäste" })).toHaveCount(0);
-    await expect(nav.getByRole("link", { name: "Staff App" })).toHaveCount(0);
+    await expect(nav.getByRole("link", { name: "Team-App" })).toHaveCount(0);
     await expect(theirs.getByTestId("sidebar-role")).toHaveText("Service");
   }
   await theirs.goto("/admin/settings/team");
@@ -160,7 +160,7 @@ test("removing a person says what happens to their devices and ends their access
   await loginAs(theirs, samir.email, samir.password);
   const theirPage = await theirs.newPage();
   await theirPage.goto("/admin/dashboard");
-  await expect(theirPage.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+  await expect(theirPage.getByRole("heading", { name: "Übersicht" })).toBeVisible();
 
   await loginAs(context, home.owner.email, home.owner.password);
   await openTeam(page);
@@ -596,7 +596,7 @@ test("pairing asks what the device may do and stores the choice", async ({ page,
   await expectNoHorizontalOverflow(page);
   await snap(page, "devices-pairing", { full: true });
   await page.getByRole("button", { name: "QR-Code erzeugen" }).click();
-  await expect(page.getByAltText("QR-Code für die Anmeldung in der Staff App")).toBeVisible();
+  await expect(page.getByAltText("QR-Code für die Anmeldung in der Team-App")).toBeVisible();
   await expect(page.getByText("Das Gerät bekommt den Umfang „Service“.")).toBeVisible();
 
   const tokens = await db
@@ -642,7 +642,7 @@ test("a device shows what it can do and whose role it uses, and its set can be c
   await item.getByRole("radio", { name: "Eigene Auswahl", exact: true }).check();
   // What the role does not allow is named, not offered.
   await expect(item).toContainText("Die Rolle Empfang von Lotte Beispiel erlaubt das nicht.");
-  await expect(item.getByLabel("Tische, Bereiche und Tags anlegen, bearbeiten und löschen")).toHaveCount(0);
+  await expect(item.getByLabel("Tische, Bereiche und Merkmale anlegen, bearbeiten und löschen")).toHaveCount(0);
   await item.getByRole("group", { name: "Gäste" }).getByRole("button", { name: "Gäste: nichts auswählen" }).click();
   await item.getByLabel("Auswertungen ansehen").uncheck();
   await expectNoHorizontalOverflow(page);
@@ -809,7 +809,7 @@ test("a host has no way to the team, the roles or the API keys", async ({ page, 
     ["/admin/settings/roles", "Rollen"],
     ["/admin/settings/api-keys", "API-Schlüssel"],
     ["/admin/settings/tables", "Tische & Raumplan"],
-    ["/admin/staff-app", "Staff App"],
+    ["/admin/staff-app", "Team-App"],
   ]) {
     await page.goto(path);
     await expect(page.getByRole("heading", { name: `Kein Zugriff auf ${label}` })).toBeVisible();

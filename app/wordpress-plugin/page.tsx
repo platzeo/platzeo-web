@@ -19,11 +19,11 @@ export const metadata = marketingMetadata({
 const features = [
   "4 Gutenberg-Blöcke mit Vorschau im Editor",
   "4 Shortcodes für den Classic Editor",
-  "Verbindung per OAuth-Login oder API-Schlüssel aus dem platzeo-Dashboard, je Verbindung ein Restaurant",
-  "Farben, Theme und Sprache wie im Dashboard eingestellt, auf Wunsch je Website oder je Block anders",
+  "Verbindung per OAuth-Login oder API-Schlüssel aus Platzeo, je Verbindung ein Restaurant",
+  "Farben, Theme und Sprache wie in Platzeo eingestellt, auf Wunsch je Website oder je Block anders",
   "Buchungsformular als iFrame Ihrer Buchungsseite oder nativ im HTML Ihrer Seite",
   "Aktivitäten und Veranstaltungen unter dem Formular (Attribut sections, nur im iFrame)",
-  "Individuelle Formularfelder und Newsletter-Opt-in aus Ihrem Dashboard",
+  "Individuelle Formularfelder und Newsletter-Opt-in aus Platzeo",
   "Deutsch und Englisch",
   "Open Source, GPL-2.0-or-later",
 ];
@@ -39,7 +39,7 @@ const blocks = [
     name: "Buchungsformular",
     shortcode: "[platzeo]",
     description:
-      "Das komplette Reservierungsformular direkt auf Ihrer Seite. Als iFrame sieht es aus wie Ihre Buchungsseite; nativ übernimmt es die Schrift Ihrer Website, aber weder eigenes CSS noch die Schrift aus dem Dashboard.",
+      "Das komplette Reservierungsformular direkt auf Ihrer Seite. Als iFrame sieht es aus wie Ihre Buchungsseite; nativ übernimmt es die Schrift Ihrer Website, aber weder eigenes CSS noch die Schrift aus Platzeo.",
   },
   {
     name: "Buchungs-Button",
@@ -55,7 +55,7 @@ const blocks = [
   {
     name: "Restaurant-Info",
     shortcode: "[platzeo_info]",
-    description: "Name, Adresse, Telefon und Öffnungszeiten aus Ihrem Dashboard.",
+    description: "Name, Adresse, Telefon und Öffnungszeiten aus Platzeo.",
   },
 ];
 
@@ -73,7 +73,7 @@ const steps = [
   {
     title: "Restaurant verbinden",
     description:
-      "Gehen Sie zu Einstellungen → platzeo Reservations und klicken Sie auf „Mit platzeo verbinden“ (Login per OAuth). Oder erstellen Sie im platzeo-Dashboard unter Einstellungen → API-Schlüssel einen Schlüssel und fügen Sie ihn ein. Verbinden können Inhaberinnen, Inhaber und die Restaurantleitung. Eine Verbindung gilt für genau ein Restaurant; es wird als Standard-Restaurant eingetragen. Theme, Sprache, Primärfarbe und Kompakt-Modus stellen Sie dort für alle Blöcke und Shortcodes ein. Ohne Angabe gilt, was im platzeo-Dashboard steht.",
+      "Gehen Sie zu Einstellungen → platzeo Reservations und klicken Sie auf „Mit platzeo verbinden“ (Login per OAuth). Oder erstellen Sie in Platzeo unter Einstellungen → API-Schlüssel einen Schlüssel und fügen Sie ihn ein. Verbinden können Inhaberinnen, Inhaber und die Restaurantleitung. Eine Verbindung gilt für genau ein Restaurant; es wird als Standard-Restaurant eingetragen. Theme, Sprache, Primärfarbe und Kompakt-Modus stellen Sie dort für alle Blöcke und Shortcodes ein. Ohne Angabe gilt, was im platzeo-Dashboard steht.",
   },
   {
     title: "Einbauen",

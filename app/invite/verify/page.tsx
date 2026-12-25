@@ -87,7 +87,7 @@ function VerifyEmail() {
   return (
     <AuthShell
       title="Dieser Link gilt nicht mehr"
-      intro="Er ist abgelaufen, wurde schon verwendet oder durch einen neueren ersetzt. Ist Ihre Adresse noch nicht bestätigt, senden Sie sich nach der Anmeldung über den Hinweis oben im Dashboard einen neuen Link."
+      intro="Er ist abgelaufen, wurde schon verwendet oder durch einen neueren ersetzt. Ist Ihre Adresse noch nicht bestätigt, senden Sie sich nach der Anmeldung über den Hinweis oben in der Verwaltung einen neuen Link."
     >
       <Link href="/login" className={buttonLinkClass}>
         Zur Anmeldung

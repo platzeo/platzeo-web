@@ -40,7 +40,7 @@ function describeErrors(rows: Row[], errors: HoursErrors): string[] {
     const row = rows.find((r) => key.startsWith(`${r.key}.`));
     if (!row) continue;
     const position = rows.filter((r) => r.dayOfWeek === row.dayOfWeek).indexOf(row) + 1;
-    const name = row.name.trim() || `Schicht ${position}`;
+    const name = row.name.trim() || `Öffnungszeit ${position}`;
     out.push(`${DAY_NAMES[row.dayOfWeek]}, ${name}: ${message}`);
   }
   return out;
@@ -215,7 +215,7 @@ export function OpeningHoursEditor({ initialShifts, onSaved, restaurant, onResta
                   <span className="text-sm text-[var(--color-on-surface-variant)]">
                     Geschlossen
                     {entries.length > 0
-                      ? ` (${entries.length === 1 ? "1 Schicht" : `${entries.length} Schichten`} gespeichert, beim Öffnen wieder da)`
+                      ? ` (${entries.length === 1 ? "1 Öffnungszeit" : `${entries.length} Öffnungszeiten`} gespeichert, beim Öffnen wieder da)`
                       : ""}
                   </span>
                 )}

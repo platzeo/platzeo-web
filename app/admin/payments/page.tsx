@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { AdminHeader } from "@/components/admin/header";
+import { SettingsShell } from "@/components/admin/settings-nav";
 import { PaymentLedger } from "@/components/admin/payment-ledger";
 
 export const metadata: Metadata = { title: "Zahlungen" };
@@ -8,9 +8,8 @@ export const metadata: Metadata = { title: "Zahlungen" };
 // (payments.read) and, for the data, by GET /api/admin/payments.
 export default function PaymentsPage() {
   return (
-    <>
-      <AdminHeader title="Zahlungen" />
+    <SettingsShell active="payments">
       <PaymentLedger />
-    </>
+    </SettingsShell>
   );
 }

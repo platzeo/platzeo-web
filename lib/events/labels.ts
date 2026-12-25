@@ -26,7 +26,7 @@ export const FIELD_LABELS: Record<string, string> = {
   isCombinable: "Kombinierbar",
   sortOrder: "Reihenfolge",
   area: "Bereich",
-  tags: "Tags",
+  tags: "Merkmale",
   combinableWith: "Kombinierbar mit",
   combiSeatsLost: "Sitzplatzverlust bei Kombination",
   posX: "Position (waagerecht)",

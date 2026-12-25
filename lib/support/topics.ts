@@ -40,7 +40,7 @@ export const SUPPORT_TOPICS: readonly SupportTopic[] = [
   },
   {
     id: "staff-app",
-    label: "Staff App",
+    label: "Team-App",
     hint: "Installation, Geräte, Tischstatus",
     articles: ["staff-app-installieren", "staff-app-screens"],
   },

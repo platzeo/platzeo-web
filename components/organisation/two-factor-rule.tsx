@@ -57,7 +57,7 @@ export function TwoFactorRule() {
           <div id={`${id}-text`}>
             <Muted className="mt-1">
               Wer noch keine hat, richtet sie beim nächsten Seitenaufruf ein und kann erst danach weiterarbeiten. Geräte
-              der Staff App bleiben angemeldet.
+              der Team-App bleiben angemeldet.
             </Muted>
             {rule.without.length > 0 && <Muted className="mt-2">Noch ohne: {rule.without.join(", ")}</Muted>}
           </div>

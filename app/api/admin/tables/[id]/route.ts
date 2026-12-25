@@ -129,7 +129,7 @@ export async function PUT(
       return validationError({ areaId: "Bereich nicht gefunden" });
     }
     if (!(await belongsToRestaurant(tags, data.tags, ctx.restaurantId))) {
-      return validationError({ tags: "Tag nicht gefunden" });
+      return validationError({ tags: "Merkmal nicht gefunden" });
     }
     if (!(await belongsToRestaurant(tables, data.combinableWith, ctx.restaurantId))) {
       return validationError({ combinableWith: "Tisch nicht gefunden" });

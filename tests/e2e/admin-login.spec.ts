@@ -31,7 +31,7 @@ test("an owner logs in through the form and lands on the dashboard", async ({ pa
   const home = await createOwnedRestaurant();
   await loginThroughForm(page, home.owner.email, home.owner.password);
   await page.waitForURL("**/admin/dashboard");
-  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Übersicht" })).toBeVisible();
   await expectNoHorizontalOverflow(page);
   expect(issues.all()).toEqual([]);
 });

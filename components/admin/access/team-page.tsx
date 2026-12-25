@@ -667,7 +667,7 @@ function RemoveMember({
     <InlinePanel title={`${name} aus dem Team entfernen?`} className="mt-3">
       <div className="max-w-2xl space-y-2 text-sm leading-relaxed text-[var(--color-on-surface)]">
         <p>
-          {name} kann {restaurantName} danach nicht mehr öffnen, weder im Browser noch in der Staff App.
+          {name} kann {restaurantName} danach nicht mehr öffnen, weder im Browser noch in der Team-App.
         </p>
         <p>
           {member.deviceCount > 0

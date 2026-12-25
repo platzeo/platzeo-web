@@ -16,15 +16,15 @@ import { request } from "../helpers/http";
 const { getPublishedArticleBySlug } = await import("@/lib/docs");
 
 const LISTING = "https://play.google.com/store/apps/details?id=com.platzeo.staff";
-const LINK_TEXT = "Staff-App bei Google Play";
+const LINK_TEXT = "Team-App bei Google Play";
 const OLD_TEXT = "Die Datei erhalten Sie über den";
 const BODY = [
-  "# Staff-App installieren",
+  "# Team-App installieren",
   "",
   "## Installation",
   "",
   "[[mit-google-play]]",
-  "Die App installieren Sie aus Google Play: [Staff-App bei Google Play]({{google-play-url}}).",
+  "Die App installieren Sie aus Google Play: [Team-App bei Google Play]({{google-play-url}}).",
   "[[ohne-google-play]]",
   "Die App wird als Installationsdatei (APK) auf dem Gerät installiert. Die Datei erhalten Sie über den [Support](/support).",
   "[[/google-play]]",

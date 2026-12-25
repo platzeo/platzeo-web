@@ -154,8 +154,8 @@ function TableEditor() {
             {!canManage && !canEditPlan
               ? "Ihre Rolle darf Tische und Raumplan ansehen, aber nicht ändern."
               : !canManage
-                ? "Ihre Rolle darf den Raumplan bearbeiten. Tische, Bereiche und Tags anlegen oder ändern darf sie nicht."
-                : "Ihre Rolle darf Tische, Bereiche und Tags verwalten. Den Raumplan (Positionen, Wände) ändern darf sie nicht."}
+                ? "Ihre Rolle darf den Raumplan bearbeiten. Tische, Bereiche und Merkmale anlegen oder ändern darf sie nicht."
+                : "Ihre Rolle darf Tische, Bereiche und Merkmale verwalten. Den Raumplan (Positionen, Wände) ändern darf sie nicht."}
           </p>
         )}
       </div>
