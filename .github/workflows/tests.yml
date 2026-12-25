@@ -37,7 +37,7 @@ jobs:
     env:
       NEXT_TELEMETRY_DISABLED: "1"
       CI: "1"
-      FILES: ${{ matrix.suite == 'api' && inputs.api || inputs.browser }}
+      FILES: ${{ matrix.suite == 'browser' && inputs.browser || matrix.suite == 'api' && inputs.api || '' }}
     steps:
       - if: env.FILES != ''
         uses: actions/checkout@v4
