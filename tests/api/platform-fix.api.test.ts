@@ -51,7 +51,7 @@ const lock = (jar: CookieJar, id: string, body: Record<string, unknown>) =>
 /** A guest tries to book a table for two. */
 function guestBooks(slug: string, time = "18:00") {
   return request(`/api/booking/${slug}/reserve`, {
-    json: { date: DAY, time, partySize: 2, firstName: "Greta", lastName: "Gast", email: uniqueEmail("gast") },
+    json: { date: DAY, time, partySize: 2, firstName: "Greta", lastName: "Gast", email: uniqueEmail("gast"), phone: "+49 30 555000" },
   });
 }
 
