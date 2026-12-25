@@ -1,4 +1,10 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { is } from "drizzle-orm";
+import { PgTable, getTableConfig } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
+import { WEB_DIR } from "../../scripts/test-env.mjs";
+import * as schema from "@/lib/db/schema";
 import {
   attachmentHeader,
   csvCell,
@@ -117,6 +123,37 @@ function sample(overrides: Partial<GuestExport> = {}): GuestExport {
         createdAt: at("2026-09-01T09:00:00Z"),
       },
     ],
+    changeRequests: [],
+    waitlist: [
+      {
+        date: "2026-12-24",
+        timeFrom: "18:00:00",
+        timeTo: "20:00:00",
+        partySize: 2,
+        firstName: "Jürgen",
+        lastName: "Weißmüller",
+        email: "j.weissmueller@example.com",
+        phone: "",
+        status: "waiting",
+        createdAt: at("2026-10-05T09:00:00Z"),
+      },
+    ],
+    series: [],
+    payments: [
+      {
+        kind: "deposit",
+        subject: "reservation",
+        title: null,
+        visit: at("2026-10-07T17:00:00Z"),
+        status: "paid",
+        amount: 8000,
+        paid: 8000,
+        refunded: 2050,
+        termsAcceptedAt: at("2026-10-01T08:15:00Z"),
+        termsText: "20 € je Person",
+        createdAt: at("2026-10-01T08:15:00Z"),
+      },
+    ],
     ...overrides,
   };
 }
@@ -166,6 +203,8 @@ describe("guest export as CSV", () => {
     expect(csv).toContain(";Nicht erschienen;");
     expect(csv).toContain(";Telefon;");
     expect(csv).toContain("Kegelbahn 1;12.09.2026 19:00;12.09.2026 21:00;6;Abgeschlossen;24,50;");
+    expect(csv).toContain("24.12.2026;18:00;20:00;2;Jürgen;Weißmüller;j.weissmueller@example.com;;Wartet;");
+    expect(csv).toContain("Anzahlung;Reservierung;07.10.2026 19:00;Bezahlt;80,00;80,00;20,50;");
     expect(csv).toContain("GASH88-0001-6P6M;07.10.2026 21:30;Gutschrift;1;");
   });
 
@@ -215,6 +254,10 @@ describe("guest export as JSON", () => {
       "veranstaltungen",
       "aktivitaeten",
       "gutscheine",
+      "aenderungswuensche",
+      "warteliste",
+      "regelmaessigeReservierungen",
+      "zahlungen",
     ]);
     expect(parsed.gast).toMatchObject({ vorname: "Jürgen", nachname: "Weißmüller", newsletter: true, noShows: 1 });
     expect(parsed.reservierungen[0]).toMatchObject({
@@ -230,6 +273,54 @@ describe("guest export as JSON", () => {
     expect(parsed.treuekarten[0].buchungen).toHaveLength(1);
     expect(parsed.aktivitaeten[0].preisEuro).toBe(24.5);
     expect(parsed.exportiertAm).toBe("2026-10-08T03:05:00.000Z");
+  });
+});
+
+/** Their addresses are no guest's. */
+const STAFF = ["restaurants", "users", "teamInvitations"];
+
+/** Tables with guests in them that the export leaves out, and why. */
+const NOT_EXPORTED: Record<string, string> = {
+  guestAccounts: "the guest's own, in the file of the account (app/api/my/_lib)",
+  guestSessions: "secrets of the sign-in",
+  guestAuthTokens: "secrets of the sign-in",
+  reservationManageTokens: "secrets of the manage links",
+  resourceBookingManageTokens: "secrets of the manage links",
+  bookingVerifications: "secrets of the confirmation links",
+  apiIdempotencyKeys: "which call made a reservation",
+  reservationUsage: "what the restaurant pays for a reservation",
+  creditLedger: "what the restaurant pays for a reservation",
+  loyaltyAppleDeviceRegistrations: "push addresses of a card in Apple Wallet",
+  loyaltyIdempotencyKeys: "which call made a stamp",
+  newsletterContacts: "in the guest's part, as newsletterAsked",
+  paymentAttempts: "the sums are in the payment",
+  paymentRefunds: "the sums are in the payment",
+  paymentDisputes: "between the restaurant and the bank",
+  paymentFeeReturns: "between platzeo and the restaurant",
+};
+
+describe("what the export covers", () => {
+  it("is every table with a guest in it, but for those named here with a reason", () => {
+    const tables = Object.entries(schema).flatMap(([name, value]) =>
+      is(value, PgTable) ? [{ ...getTableConfig(value), name, table: value as PgTable }] : [],
+    );
+    // Whatever has an address of its own or names a guest, and all that hangs on it.
+    const personal = new Set(["guestAccounts"]);
+    for (const { name, columns } of tables) {
+      if (!STAFF.includes(name) && columns.some((c) => c.name === "email" || c.name === "guest_id")) personal.add(name);
+    }
+    const nameOf = new Map(tables.map((t) => [t.table, t.name]));
+    for (let before = 0; before !== personal.size; ) {
+      before = personal.size;
+      for (const { name, foreignKeys } of tables) {
+        if (foreignKeys.some((key) => personal.has(nameOf.get(key.reference().foreignTable) ?? ""))) personal.add(name);
+      }
+    }
+
+    const source = readFileSync(join(WEB_DIR, "app/api/admin/guests/_lib/export-data.ts"), "utf8");
+    const exported = new Set([...source.matchAll(/\.(?:from|innerJoin|leftJoin)\((\w+)/g)].map((m) => m[1]));
+    const missing = [...personal].filter((name) => !exported.has(name) && !(name in NOT_EXPORTED));
+    expect(missing, "put these into export-data.ts, or name them in NOT_EXPORTED with a reason").toEqual([]);
   });
 });
 

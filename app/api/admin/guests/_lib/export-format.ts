@@ -89,7 +89,61 @@ export type GuestExport = {
   }>;
   /** Bought by this guest. */
   vouchers: Array<{ value: number; soldAt: Date; validUntil: string; recipientName: string; message: string; deliverTo: string | null }>;
+  /** Changes the guest asked for on the manage page. `reservationDate` and `reservationTime`: of the reservation as it is now. */
+  changeRequests: Array<{
+    reservationDate: string;
+    reservationTime: string;
+    date: string;
+    time: string;
+    partySize: number;
+    status: string;
+    createdAt: Date;
+    answeredAt: Date | null;
+  }>;
+  waitlist: Array<{
+    date: string;
+    timeFrom: string;
+    timeTo: string;
+    partySize: number;
+    firstName: string;
+    lastName: string;
+    email: string;
+    phone: string;
+    status: string;
+    createdAt: Date;
+  }>;
+  series: Array<{
+    intervalWeeks: number;
+    startDate: string;
+    until: string | null;
+    time: string;
+    partySize: number;
+    tables: string[];
+    occasion: string | null;
+    notes: string | null;
+    phone: string | null;
+    createdAt: Date;
+  }>;
+  /** Cards on file, deposits and tickets, in cents. The card itself is at Stripe. */
+  payments: Array<{
+    kind: string;
+    subject: string;
+    /** The event or the activity; null for a table, or when it is deleted. */
+    title: string | null;
+    visit: Date | null;
+    status: string;
+    amount: number;
+    paid: number;
+    refunded: number;
+    /** What the guest agreed to, and when. */
+    termsAcceptedAt: Date | null;
+    termsText: string | null;
+    createdAt: Date;
+  }>;
 };
+
+/** What hangs on a person apart from their guest record, which not everybody has. */
+export type GuestRecords = Omit<GuestExport, "guest">;
 
 export type ExportFormat = "json" | "csv";
 
@@ -132,6 +186,42 @@ const SIGNUP_STATUS: Record<string, string> = {
   cancelled: "Storniert",
 };
 
+const CHANGE_STATUS: Record<string, string> = {
+  open: "Offen",
+  accepted: "Angenommen",
+  declined: "Abgelehnt",
+  withdrawn: "Zurückgenommen",
+  outdated: "Abgelaufen",
+};
+
+const WAITLIST_STATUS: Record<string, string> = {
+  waiting: "Wartet",
+  offered: "Tisch angeboten",
+  booked: "Reserviert",
+};
+
+const PAYMENT_KIND: Record<string, string> = {
+  card: "Hinterlegte Karte",
+  deposit: "Anzahlung",
+  ticket: "Ticket",
+};
+
+const PAYMENT_SUBJECT: Record<string, string> = {
+  reservation: "Reservierung",
+  signup: "Veranstaltung",
+  activity: "Aktivität",
+};
+
+const PAYMENT_STATUS: Record<string, string> = {
+  open: "Offen",
+  secured: "Karte hinterlegt",
+  paid: "Bezahlt",
+  expired: "Abgelaufen",
+  cancelled: "Abgebrochen",
+  released: "Karte gelöscht",
+  skipped: "Ohne Zahlung angenommen",
+};
+
 /** The number given with one booking, in every export under the same name. */
 export const BOOKING_PHONE = "Telefon der Reservierung";
 
@@ -168,9 +258,10 @@ const iso = (value: Date | null) => (value ? value.toISOString() : null);
 /** The export as a plain object with German keys; instants as ISO strings. */
 export function exportAsObject(data: GuestExport) {
   const g = data.guest;
+  const { exportiertAm, restaurant, ...records } = recordsAsObject(data);
   return {
-    exportiertAm: iso(data.exportedAt),
-    restaurant: data.restaurantName,
+    exportiertAm,
+    restaurant,
     gast: {
       vorname: g.firstName,
       nachname: g.lastName,
@@ -189,6 +280,15 @@ export function exportAsObject(data: GuestExport) {
       angelegtAm: iso(g.createdAt),
       geaendertAm: iso(g.updatedAt),
     },
+    ...records,
+  };
+}
+
+/** The same without the guest record. */
+export function recordsAsObject(data: GuestRecords) {
+  return {
+    exportiertAm: iso(data.exportedAt),
+    restaurant: data.restaurantName,
     reservierungen: data.reservations.map((r) => ({
       datum: r.date,
       uhrzeit: shortTime(r.time),
@@ -253,6 +353,52 @@ export function exportAsObject(data: GuestExport) {
       fuer: v.recipientName,
       widmung: v.message,
       gesendetAn: v.deliverTo ?? "",
+    })),
+    aenderungswuensche: data.changeRequests.map((c) => ({
+      reservierungAm: c.reservationDate,
+      reservierungUm: shortTime(c.reservationTime),
+      datum: c.date,
+      uhrzeit: shortTime(c.time),
+      personen: c.partySize,
+      status: word(CHANGE_STATUS, c.status),
+      gewuenschtAm: iso(c.createdAt),
+      beantwortetAm: iso(c.answeredAt),
+    })),
+    warteliste: data.waitlist.map((w) => ({
+      datum: w.date,
+      von: shortTime(w.timeFrom),
+      bis: shortTime(w.timeTo),
+      personen: w.partySize,
+      vorname: w.firstName,
+      nachname: w.lastName,
+      email: displayEmail(w.email),
+      telefon: w.phone,
+      status: word(WAITLIST_STATUS, w.status),
+      eingetragenAm: iso(w.createdAt),
+    })),
+    regelmaessigeReservierungen: data.series.map((s) => ({
+      alleWochen: s.intervalWeeks,
+      ab: s.startDate,
+      bis: s.until,
+      uhrzeit: shortTime(s.time),
+      personen: s.partySize,
+      tisch: s.tables.join(" + "),
+      anlass: s.occasion ?? "",
+      notizen: s.notes ?? "",
+      telefon: s.phone ?? "",
+      angelegtAm: iso(s.createdAt),
+    })),
+    zahlungen: data.payments.map((p) => ({
+      art: word(PAYMENT_KIND, p.kind),
+      wofuer: p.title ?? word(PAYMENT_SUBJECT, p.subject),
+      termin: iso(p.visit),
+      status: word(PAYMENT_STATUS, p.status),
+      betragEuro: p.amount / 100,
+      bezahltEuro: p.paid / 100,
+      erstattetEuro: p.refunded / 100,
+      zugestimmtAm: iso(p.termsAcceptedAt),
+      bedingungen: p.termsText ?? "",
+      angelegtAm: iso(p.createdAt),
     })),
   };
 }
@@ -401,6 +547,68 @@ export function exportAsCsv(data: GuestExport, tz: string = DEFAULT_TIMEZONE): s
       "Gutscheine",
       ["Wert (Euro)", "Gekauft am", "Gültig bis", "Für", "Widmung", "Gesendet an"],
       data.vouchers.map((v) => [euros(v.value), when(v.soldAt), germanDay(v.validUntil), v.recipientName, v.message, v.deliverTo ?? ""]),
+    ),
+    ...section(
+      "Gewünschte Änderungen",
+      ["Reservierung am", "Reservierung um", "Neues Datum", "Neue Uhrzeit", "Personen", "Status", "Gewünscht am", "Beantwortet am"],
+      data.changeRequests.map((c) => [
+        germanDay(c.reservationDate),
+        shortTime(c.reservationTime),
+        germanDay(c.date),
+        shortTime(c.time),
+        c.partySize,
+        word(CHANGE_STATUS, c.status),
+        when(c.createdAt),
+        when(c.answeredAt),
+      ]),
+    ),
+    ...section(
+      "Warteliste",
+      ["Datum", "Von", "Bis", "Personen", "Vorname", "Nachname", "E-Mail", "Telefon", "Status", "Eingetragen am"],
+      data.waitlist.map((w) => [
+        germanDay(w.date),
+        shortTime(w.timeFrom),
+        shortTime(w.timeTo),
+        w.partySize,
+        w.firstName,
+        w.lastName,
+        displayEmail(w.email),
+        w.phone,
+        word(WAITLIST_STATUS, w.status),
+        when(w.createdAt),
+      ]),
+    ),
+    ...section(
+      "Regelmäßige Reservierungen",
+      ["Alle Wochen", "Ab", "Bis", "Uhrzeit", "Personen", "Tisch", "Anlass", "Notizen", "Telefon", "Angelegt am"],
+      data.series.map((s) => [
+        s.intervalWeeks,
+        germanDay(s.startDate),
+        s.until ? germanDay(s.until) : "",
+        shortTime(s.time),
+        s.partySize,
+        s.tables.join(" + "),
+        s.occasion ?? "",
+        s.notes ?? "",
+        s.phone ?? "",
+        when(s.createdAt),
+      ]),
+    ),
+    ...section(
+      "Zahlungen",
+      ["Art", "Wofür", "Termin", "Status", "Betrag (Euro)", "Bezahlt (Euro)", "Erstattet (Euro)", "Zugestimmt am", "Bedingungen", "Angelegt am"],
+      data.payments.map((p) => [
+        word(PAYMENT_KIND, p.kind),
+        p.title ?? word(PAYMENT_SUBJECT, p.subject),
+        when(p.visit),
+        word(PAYMENT_STATUS, p.status),
+        euros(p.amount),
+        euros(p.paid),
+        euros(p.refunded),
+        when(p.termsAcceptedAt),
+        p.termsText ?? "",
+        when(p.createdAt),
+      ]),
     ),
   ];
   return `﻿${lines.join("\r\n")}`;
