@@ -6,7 +6,7 @@
  */
 import { createHash } from "node:crypto";
 import type { NewsletterService } from "./newsletter-service";
-import { ServiceError, refusing, rows, serviceRequest, unclear, type ServiceAnswer } from "./service-request";
+import { ServiceError, allPages, refusing, rows, serviceRequest, unclear, type ServiceAnswer } from "./service-request";
 
 const KEY = /^[0-9a-zA-Z_-]{16,100}-([a-z]{2,4}\d{1,3})$/;
 
@@ -77,5 +77,22 @@ export const mailchimp: NewsletterService = {
       ? await call(credentials, "POST", `${path}/actions/delete-permanent`)
       : await call(credentials, "PATCH", path, { status: "unsubscribed" });
     if (status >= 300 && status !== 404) throw new ServiceError("retry", "Mailchimp hat eine Abmeldung nicht angenommen.");
+  },
+  async unsubscribed(credentials, settings, lists, since) {
+    const found = [];
+    for (const listId of new Set([settings.list, ...lists])) {
+      const query = `status=unsubscribed&count=1000&fields=members.email_address,members.last_changed${since ? `&unsubscribed_since=${encodeURIComponent(since.toISOString())}` : ""}`;
+      const members = await allPages("Mailchimp", 1000, async (n) => {
+        const { status, body } = await call(credentials, "GET", `/lists/${encodeURIComponent(listId)}/members?${query}&offset=${n * 1000}`);
+        if (status === 404 && listId !== settings.list) return []; // An earlier list that is gone.
+        if (status === 404) throw new ServiceError("connection", "Mailchimp findet die Zielgruppe nicht. Bitte wählen Sie sie neu.");
+        return status === 200 ? (body as { members?: unknown } | null)?.members : null;
+      });
+      for (const m of members) {
+        const at = new Date(String(m.last_changed));
+        if (typeof m.email_address === "string" && !Number.isNaN(at.getTime())) found.push({ email: m.email_address.toLowerCase(), at, listId });
+      }
+    }
+    return found;
   },
 };

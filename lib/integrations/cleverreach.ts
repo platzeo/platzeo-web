@@ -9,7 +9,7 @@
  * is added inactive, and the flow sends the mail that activates it.
  */
 import type { NewsletterService } from "./newsletter-service";
-import { ServiceError, refusing, rows, serviceRequest, unclear, type ServiceAnswer } from "./service-request";
+import { ServiceError, allPages, refusing, rows, serviceRequest, unclear, type ServiceAnswer } from "./service-request";
 
 const base = () => process.env.CLEVERREACH_API_URL || "https://rest.cleverreach.com";
 const SUBSCRIBE = /^subscribe/;
@@ -97,5 +97,26 @@ export const cleverreach: NewsletterService = {
     const bearer = await token(credentials);
     const { status } = await call(bearer, "DELETE", receiver(listId ?? (await groupOf(bearer, settings.list)), email));
     if (status >= 300 && status !== 404) throw new ServiceError("retry", "CleverReach hat eine Abmeldung nicht angenommen.");
+  },
+  // Inactive receivers with the time they left, in seconds. One who never
+  // confirmed is inactive too and has none.
+  async unsubscribed(credentials, settings, lists, since) {
+    const bearer = await token(credentials);
+    const chosen = await groupOf(bearer, settings.list);
+    const found = [];
+    for (const listId of new Set([chosen, ...lists])) {
+      const receivers = await allPages("CleverReach", 1000, async (n) => {
+        const { status, body } = await call(bearer, "GET", `/v3/groups/${encodeURIComponent(listId)}/receivers?type=inactive&pagesize=1000&page=${n}`);
+        if (status === 404 && listId !== chosen) return []; // An earlier group that is gone.
+        return status === 200 ? body : null;
+      });
+      for (const r of receivers) {
+        const seconds = Number(r.deactivated);
+        if (!(seconds > 0) || typeof r.email !== "string") continue;
+        const at = new Date(seconds * 1000);
+        if (!since || at >= since) found.push({ email: r.email.toLowerCase(), at, listId });
+      }
+    }
+    return found;
   },
 };

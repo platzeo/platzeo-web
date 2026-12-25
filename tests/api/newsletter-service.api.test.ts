@@ -14,7 +14,8 @@ vi.hoisted(() => {
 
 import { addDaysStr, todayStr } from "@/lib/dates";
 import { drainNewsletter } from "@/lib/integrations/newsletter";
-import type { NewsletterKind } from "@/lib/integrations/services";
+import { SERVICE_LABELS, type NewsletterKind } from "@/lib/integrations/services";
+import { takeOverUnsubscribes } from "@/lib/integrations/unsubscribes";
 import { LOCAL_TWO_FACTOR_KEY } from "../../scripts/local-keys.mjs";
 import { login } from "../helpers/auth";
 import { db, resetDb, schema } from "../helpers/db";
@@ -267,5 +268,64 @@ describe("leaving", () => {
     expect(left).toBe(false);
     // And the address of a deleted guest does not stay with us either.
     expect((await contacts()).filter((c) => c.email === other)).toEqual([]);
+  });
+});
+
+describe("unsubscribing at the service", () => {
+  const SETTINGS: Record<NewsletterKind, Record<string, string>> = {
+    brevo: { list: "7", template: "3" },
+    mailchimp: { list: "a1b2c3" },
+    cleverreach: { list: "f1" },
+  };
+  const put = (kind: NewsletterKind, email: string, left: Date | null) => {
+    const states = { brevo: ["", "blocked"], mailchimp: ["subscribed", "unsubscribed"], cleverreach: ["active", "inactive"] }[kind];
+    fake.members[kind].set(kind === "mailchimp" ? md5(email) : email, {
+      state: states[left ? 1 : 0],
+      email,
+      lists: [7],
+      ...(left ? { leftAt: left } : {}),
+    });
+  };
+  const contactOf = async (email: string) => (await contacts()).find((c) => c.email === email);
+  async function subscribe(kind: NewsletterKind, email: string) {
+    expect((await book(email, true)).status).toBe(201);
+    await settled();
+    put(kind, email, null);
+    expect((await guestOf(email)).marketingConsent).toBe(true);
+  }
+
+  it.each(["brevo", "mailchimp", "cleverreach"] as const)("%s: ends the consent here the next night, for those who left only", async (kind) => {
+    expect((await connect(kind, SETTINGS[kind])).status).toBe(201);
+    const [leaves, stays] = [uniqueEmail("geht"), uniqueEmail("bleibt")];
+    await subscribe(kind, leaves);
+    await subscribe(kind, stays);
+    put(kind, leaves, later(MINUTE));
+    fake.writes = [];
+
+    // Not reached the first night: asked again the next one.
+    fake.down = true;
+    await takeOverUnsubscribes(later(2 * MINUTE));
+    expect((await guestOf(leaves)).marketingConsent).toBe(true);
+    fake.down = false;
+    await takeOverUnsubscribes(later(3 * MINUTE));
+
+    const gone = await guestOf(leaves);
+    expect(gone).toMatchObject({ marketingConsent: false, marketingConsentAt: null, marketingConsentText: null });
+    expect(await contactOf(leaves)).toMatchObject({ wanted: "off", status: "done" });
+    const log = await db.select().from(schema.auditLog).where(eq(schema.auditLog.entityId, gone.id));
+    expect(log.map((e) => e.summary)).toContainEqual(expect.stringContaining(`Newsletter bei ${SERVICE_LABELS[kind]} abbestellt`));
+    expect((await guestOf(stays)).marketingConsent).toBe(true);
+    expect(await contactOf(stays)).toMatchObject({ wanted: "on" });
+    // The service is asked, never told.
+    expect(fake.writes).toEqual([]);
+  });
+
+  it("does not hold an old unsubscribe against somebody who said yes since", async () => {
+    await connect("mailchimp", SETTINGS.mailchimp);
+    const email = uniqueEmail("wieder-dabei");
+    await subscribe("mailchimp", email);
+    put("mailchimp", email, later(-60 * MINUTE));
+    await takeOverUnsubscribes();
+    expect((await guestOf(email)).marketingConsent).toBe(true);
   });
 });

@@ -4,8 +4,8 @@
  * account that has the tag "optin"; Brevo creates the contact when the guest
  * has clicked the link in it.
  */
-import type { Choice, NewsletterService } from "./newsletter-service";
-import { ServiceError, refusing, rows, serviceRequest, unclear, type ServiceAnswer } from "./service-request";
+import type { Choice, NewsletterService, Unsubscribed } from "./newsletter-service";
+import { ServiceError, allPages, refusing, rows, serviceRequest, unclear, type ServiceAnswer } from "./service-request";
 
 const base = () => process.env.BREVO_API_URL || "https://api.brevo.com/v3";
 
@@ -112,5 +112,23 @@ export const brevo: NewsletterService = {
     }
     const deleted = await call(credentials, "DELETE", pathOf(email));
     if (deleted.status >= 300 && deleted.status !== 404) throw new ServiceError("retry", "Brevo hat eine Löschung nicht angenommen.");
+  },
+  // The unsubscribe link of a newsletter blocks the contact for all lists;
+  // spam reports and addresses that do not exist are blocked too, and get no
+  // newsletter either. Brevo has no date for it, only the last change.
+  async unsubscribed(credentials, settings, lists, since) {
+    const ours = new Set([settings.list, ...lists]);
+    const query = since ? `&modifiedSince=${encodeURIComponent(since.toISOString())}` : "";
+    const contacts = await allPages("Brevo", 1000, async (n) => {
+      const { status, body } = await call(credentials, "GET", `/contacts?limit=1000&offset=${n * 1000}&sort=asc${query}`);
+      return status === 200 ? (body as { contacts?: unknown } | null)?.contacts : null;
+    });
+    return contacts.flatMap((c): Unsubscribed[] => {
+      const [email, at] = [String(c.email ?? "").toLowerCase(), new Date(String(c.modifiedAt))];
+      if (!email || Number.isNaN(at.getTime())) return [];
+      if (c.emailBlacklisted === true) return [{ email, at, listId: null }];
+      const left = Array.isArray(c.listUnsubscribed) ? c.listUnsubscribed.map(String) : [];
+      return left.filter((id) => ours.has(id)).map((listId) => ({ email, at, listId }));
+    });
   },
 };

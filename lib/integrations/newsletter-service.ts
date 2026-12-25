@@ -12,6 +12,9 @@ export type Choices = { lists: Choice[]; templates?: Choice[]; problem?: string 
 
 export type NewsletterPerson = { email: string; firstName: string; lastName: string };
 
+/** Somebody who gets the newsletter no more. `email` in small letters; `listId` null: whatever list they were on. */
+export type Unsubscribed = { email: string; at: Date; listId: string | null };
+
 export interface NewsletterService {
   /** The fields of the key, all required. */
   fields: readonly string[];
@@ -34,6 +37,12 @@ export interface NewsletterService {
     contact: { email: string; listId: string | null },
     erased: boolean,
   ): Promise<void>;
+  /**
+   * Who unsubscribed after `since`, null: ever. Asks for the chosen list and
+   * for `lists`, the ones `send` returned earlier. Throws when the answer is
+   * not complete.
+   */
+  unsubscribed(credentials: Credentials, settings: Record<string, string>, lists: string[], since: Date | null): Promise<Unsubscribed[]>;
 }
 
 export const NEWSLETTER_SERVICES: Record<NewsletterKind, NewsletterService> = { brevo, mailchimp, cleverreach };
