@@ -14,7 +14,8 @@ import {
   impressumSchema,
   type ImpressumData,
 } from "@/lib/legal/impressum";
-import { guestLegalLinks, isGeneratedPrivacyUrl, privacyTemplateEnabled } from "@/lib/legal/links";
+import { isGeneratedPrivacyUrl } from "@/lib/legal/generated-privacy";
+import { guestLegalLinks, privacyTemplateEnabled } from "@/lib/legal/links";
 import { goLiveProblem, guideSteps, openSetupSteps, statusAfterUnlock } from "@/lib/organisation/setup";
 import { PrivacyNote } from "@/components/booking/privacy-note";
 import { restaurantUpdateSchema } from "@/lib/validations";

@@ -5,8 +5,9 @@ import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { api, ApiError } from "@/lib/api";
-import { bookingReservationSchema } from "@/lib/validations";
+import { bookingApi } from "@/lib/api-booking";
+import { ApiError } from "@/lib/api-request";
+import { isEmail } from "@/lib/guest-email";
 import {
   getBookingStrings,
   formatBookingDate,
@@ -614,7 +615,7 @@ export function BookingForm({
     if (field === "lastName") return v ? null : t.requiredLastName;
     if (field === "email") {
       if (!v) return t.requiredEmail;
-      return bookingReservationSchema.shape.email.safeParse(v).success ? null : t.invalidEmail;
+      return isEmail(v) ? null : t.invalidEmail;
     }
     return null;
   }
@@ -688,7 +689,7 @@ export function BookingForm({
       setAvailabilityLoading(true);
       setAvailabilityError(null);
       try {
-        const data = await api.booking.getAvailability(
+        const data = await bookingApi.getAvailability(
           slug,
           calMonth.year,
           calMonth.month + 1,
@@ -766,7 +767,7 @@ export function BookingForm({
       setSlots([]);
       setFullTime("");
       try {
-        const data = await api.booking.getSlots(slug, booking.date, fetchPartySize, { areaId });
+        const data = await bookingApi.getSlots(slug, booking.date, fetchPartySize, { areaId });
         if (!cancelled) {
           const list: Slot[] = data.slots || [];
           setSlots(list);
@@ -930,7 +931,7 @@ export function BookingForm({
       const customFieldAnswers = activeCustomFields
         .map((f) => ({ id: f.id, value: (customFieldValues[f.id] ?? "").trim() }))
         .filter((a) => a.value);
-      const result = await api.booking.reserve(slug, {
+      const result = await bookingApi.reserve(slug, {
         date: booking.date,
         time: booking.time,
         partySize: booking.partySize,

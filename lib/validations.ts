@@ -3,12 +3,14 @@ import {
   BOOKING_RULE_BOUNDS,
   MAX_VISIT_MINUTES,
   BOOKING_TEXT_LIMITS,
+} from "@/lib/booking-fields";
+import {
   boundedRule,
   boundedText,
   customFieldAnswersSchema,
   customFieldsConfigSchema,
   optionListSchema,
-} from "@/lib/booking-fields";
+} from "@/lib/booking-field-schemas";
 import { isDateStr } from "@/lib/dates";
 import { CUISINE_KEYS, DIRECTORY_LIMITS } from "@/lib/directory/cuisines";
 import { FEDERAL_STATE_CODES } from "@/lib/federal-state";
@@ -81,18 +83,6 @@ export const guestSchema = z.object({
 });
 
 // ── Booking reservation (public booking form) ───────────────────────
-
-export const bookingReservationSchema = z.object({
-  date: dateField,
-  time: timeField,
-  partySize: z.number().int().min(1, "Mindestens 1 Person"),
-  firstName: z.string().min(1, "Vorname ist erforderlich"),
-  lastName: z.string().min(1, "Nachname ist erforderlich"),
-  email: emailField,
-  phone: z.string().optional(),
-  occasion: z.string().optional(),
-  notes: z.string().optional(),
-});
 
 /** Which notice about the review mail the form showed; an unknown one counts as none. */
 const reviewNoticeField = z

@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { api, ApiError } from "@/lib/api";
+import { bookingApi } from "@/lib/api-booking";
+import { ApiError } from "@/lib/api-request";
 import type { BookingLang } from "@/lib/booking-errors";
 import { formatBookingDate, getBookingStrings, translateBookingError } from "@/lib/booking-i18n";
 import { formatCents } from "@/lib/payments/guarantee";
@@ -42,7 +43,7 @@ export function PayClient({ slug, token, lang }: { slug: string; token: string |
       return null;
     }
     try {
-      const next = await api.booking.getPayment(slug, token);
+      const next = await bookingApi.getPayment(slug, token);
       setView(next);
       setFailed(null);
       return next;

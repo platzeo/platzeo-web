@@ -5,7 +5,6 @@ import {
   USER_ROLE_VALUES,
   accountUpdateApiSchema,
   adminReservationApiSchema,
-  bookingReservationSchema,
   bookingReserveApiSchema,
   changePasswordApiSchema,
   eventCreateSchema,
@@ -225,21 +224,9 @@ describe("public booking request", () => {
   });
 });
 
-describe("booking and guest forms", () => {
-  it("the public form does not require a phone number, the guest form does", () => {
-    expect(ok(bookingReservationSchema, booking())).toBe(true);
+describe("guest form", () => {
+  it("asks for a phone number", () => {
     expect(rejected(guestSchema, { firstName: "A", lastName: "B", email: "a@example.com", phone: "" })).toEqual(["phone"]);
-  });
-
-  it("names German messages for the form", () => {
-    const res = bookingReservationSchema.safeParse(booking({ firstName: "", email: "x" }));
-    expect(res.success).toBe(false);
-    if (!res.success) {
-      expect(zodFieldErrors(res.error)).toEqual({
-        firstName: "Vorname ist erforderlich",
-        email: "E-Mail-Adresse ist ungültig",
-      });
-    }
   });
 });
 

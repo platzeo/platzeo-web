@@ -13,7 +13,7 @@ import {
   type BookingLang,
 } from "@/lib/booking-i18n";
 import { REVIEW_NOTICE } from "@/lib/reviews/rules";
-import { bookingReservationSchema } from "@/lib/validations";
+import { isEmail } from "@/lib/guest-email";
 import { guestTexts } from "./guest-texts";
 import { focusFirstProblem } from "./use-step-focus";
 
@@ -76,7 +76,7 @@ export function ContactForm<Answer>({
     if (!contact.firstName.trim()) found.firstName = t.requiredFirstName;
     if (!contact.lastName.trim()) found.lastName = t.requiredLastName;
     if (!email) found.email = t.requiredEmail;
-    else if (!bookingReservationSchema.shape.email.safeParse(email).success) found.email = t.invalidEmail;
+    else if (!isEmail(email)) found.email = t.invalidEmail;
     setErrors(found);
     setFailed(null);
     const own = extra();

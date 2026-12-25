@@ -6,7 +6,8 @@
  * after the last change, so tapping "+" three times asks once.
  */
 import { useEffect, useState } from "react";
-import { api, ApiError, type BookingDaysFilter } from "@/lib/api";
+import { bookingApi, type BookingDaysFilter } from "@/lib/api-booking";
+import { ApiError } from "@/lib/api-request";
 import { getBookingStrings, translateBookingError, type BookingLang } from "@/lib/booking-i18n";
 import { addDaysStr, isDateStr, todayStr } from "@/lib/dates";
 

@@ -7,7 +7,8 @@
  * the form waits until it is done.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ApiError, type OfferedGuarantee } from "@/lib/api";
+import { bookingApi, type OfferedGuarantee } from "@/lib/api-booking";
+import { ApiError } from "@/lib/api-request";
 import type { BookingLang } from "@/lib/booking-errors";
 import type { PaymentView } from "@/lib/payments/booking";
 import type { PaymentFieldsHandle } from "./payment-fields";
@@ -77,7 +78,7 @@ export function usePayment({
   const holds = payment?.state === "open" ? payment.token : null;
   useEffect(() => {
     if (booking || !holds) return;
-    void api.booking.leavePayment(slug, holds).catch(() => {});
+    void bookingApi.leavePayment(slug, holds).catch(() => {});
     // The hold ends with the step it belongs to.
     setPayment(null);
   }, [booking, holds, slug]);
@@ -94,10 +95,10 @@ export function usePayment({
     setPayment(held);
     if (place === "window") return { kind: "elsewhere" };
     let current = held;
-    if (!current.stripe) current = await api.booking.getPayment(slug, held.token);
+    if (!current.stripe) current = await bookingApi.getPayment(slug, held.token);
     if (!current.stripe) return outcomeOf(current, null);
     const problem = await (fields.current?.confirm(current.stripe.clientSecret, current.url) ?? t.loadFailed);
-    const outcome = outcomeOf(await api.booking.getPayment(slug, held.token), problem);
+    const outcome = outcomeOf(await bookingApi.getPayment(slug, held.token), problem);
     if (outcome.kind !== "again") setPayment(null);
     return outcome;
   }
@@ -108,7 +109,7 @@ export function usePayment({
   useEffect(() => {
     if (!waitingFor) return;
     const timer = setInterval(async () => {
-      const view = await api.booking.getPayment(slug, waitingFor, { stored: true }).catch((err: unknown) =>
+      const view = await bookingApi.getPayment(slug, waitingFor, { stored: true }).catch((err: unknown) =>
         err instanceof ApiError && err.status === 410 ? null : undefined,
       );
       if (view === undefined || view?.state === "open") return;
