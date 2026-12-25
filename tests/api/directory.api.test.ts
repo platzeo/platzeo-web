@@ -104,9 +104,11 @@ describe("who is in the directory", () => {
 });
 
 it("keeps what was filled in for the directory off the booking page of a restaurant that is not in it", async () => {
-  const only = { directoryText: "Nur für das Verzeichnis.", menuUrl: "https://example.com/karte" };
+  const only = { directoryText: "Nur für das Verzeichnis." };
+  // Entered once, shown in both places.
+  const menuUrl = "https://example.com/karte";
   const page = async () => (await tenantRequest(shown.slug, "/")).body;
-  await set(only);
+  await set({ ...only, menuUrl });
   try {
     const listed = await page();
     for (const text of Object.values(only)) expect(listed).toContain(text);
@@ -114,6 +116,7 @@ it("keeps what was filled in for the directory off the booking page of a restaur
     await set({ directoryListed: false });
     const off = await page();
     for (const text of Object.values(only)) expect(off).not.toContain(text);
+    expect(off).toContain(`href="${menuUrl}"`);
     expect(off).toContain("application/ld+json");
 
     await set({ directoryListed: true, bookingPageActive: false });

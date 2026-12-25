@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Suspense, useState, useEffect, useMemo } from "react";
+import { Suspense, useState, useEffect, useMemo, useRef } from "react";
 import { useSearchParams } from "next/navigation";
 import { Check, Loader2, Plus, X, Copy, ClipboardCheck, ExternalLink, Monitor, Smartphone, Eye, Printer } from "lucide-react";
 import { AdminHeader } from "@/components/admin/header";
@@ -53,7 +53,7 @@ const TABS = [
   {
     id: "content",
     label: "Inhalte & Texte",
-    keys: ["pageTitle", "welcomeText", "formHeading", "stepLabels", "confirmationMsg", "pendingMsg", "footerText", "impressumUrl", "privacyUrl", "impressum", "bookingLanguage"],
+    keys: ["pageTitle", "welcomeText", "menuUrl", "formHeading", "stepLabels", "confirmationMsg", "pendingMsg", "footerText", "impressumUrl", "privacyUrl", "impressum", "bookingLanguage"],
   },
   {
     id: "fields",
@@ -68,7 +68,7 @@ const TABS = [
   {
     id: "directory",
     label: "Verzeichnis",
-    keys: ["directoryListed", "cuisines", "directoryText", "directoryImages", "menuUrl"],
+    keys: ["directoryListed", "cuisines", "directoryText", "directoryImages"],
   },
   // Saves by itself: a name is checked the moment it is entered.
   { id: "domain", label: "Eigene Domain", keys: [] },
@@ -418,6 +418,27 @@ function BookingPageEditor() {
   const dirtyTabLabels = TABS.filter((t) => dirtyTabs.has(t.id)).map((t) => t.label);
   const deactivationDirty = "deactivationMessage" in edits;
   const savedAll = save.success === "all";
+
+  /** A menu that is a PDF: online at once, as the pictures are, and its address stands in the field. */
+  async function uploadMenu(file: File) {
+    try {
+      const { restaurant: updated } = await api.admin.uploadImage(file, "menu");
+      setRestaurant(updated);
+      // What was typed into the field before gives way to it.
+      setEdits((e) => {
+        const next = { ...e };
+        delete next.menuUrl;
+        return next;
+      });
+      setFieldErrors((e) => {
+        const next = { ...e };
+        delete next.menuUrl;
+        return next;
+      });
+    } catch (err) {
+      throw new Error(readableError(err, "Die Speisekarte konnte nicht hochgeladen werden."));
+    }
+  }
 
   const upload = (type: "logo" | "hero" | "og") => ({
     onUpload: async (file: File) => {
@@ -824,6 +845,13 @@ function BookingPageEditor() {
                   maxLength={BOOKING_TEXT_LIMITS.welcomeText}
                   placeholder="Willkommen bei unserem Restaurant..."
                   error={fieldErrors.welcomeText}
+                />
+
+                <MenuField
+                  value={r.menuUrl ?? ""}
+                  onChange={(v) => setField("menuUrl", v)}
+                  onUpload={uploadMenu}
+                  error={fieldErrors.menuUrl}
                 />
 
                 <TextArea
@@ -1335,6 +1363,71 @@ function BookingPageEditor() {
 function FieldError({ message }: { message?: string }) {
   if (!message) return null;
   return <p className="text-xs text-[var(--color-error)] mt-1" role="alert">{message}</p>;
+}
+
+/** One link for the booking page and the directory, or a PDF from the owner's computer. */
+function MenuField({
+  value,
+  onChange,
+  onUpload,
+  error,
+}: {
+  value: string;
+  onChange: (url: string) => void;
+  onUpload: (file: File) => Promise<void>;
+  error?: string;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  async function pick(file: File) {
+    setUploading(true);
+    setProblem(null);
+    try {
+      await onUpload(file);
+    } catch (err) {
+      setProblem(err instanceof Error ? err.message : null);
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
+      <div className="min-w-48 flex-1">
+        <Input
+          label="Link zur Speisekarte"
+          type="url"
+          inputMode="url"
+          value={value}
+          placeholder="https://www.beispiel.de/speisekarte"
+          onChange={(e) => {
+            setProblem(null);
+            onChange(e.target.value.trim());
+          }}
+          error={problem ?? error}
+        />
+      </div>
+      <input
+        ref={input}
+        type="file"
+        accept="application/pdf"
+        aria-label="Speisekarte als PDF"
+        className="sr-only"
+        tabIndex={-1}
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          if (file) void pick(file);
+        }}
+      />
+      <Button type="button" variant="secondary" disabled={uploading} onClick={() => input.current?.click()}>
+        {uploading && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
+        {uploading ? "Wird hochgeladen…" : "PDF hochladen"}
+      </Button>
+    </div>
+  );
 }
 
 function TextArea({

@@ -26,6 +26,16 @@ interface Props {
 
 const LABEL = { de: "Warteliste", en: "Waitlist" };
 
+/** How the reservation an entry became stands, for its guest. */
+const AS_BOOKED = {
+  pending: "asked",
+  confirmed: "booked",
+  seated: "booked",
+  completed: "booked",
+  cancelled: "cancelled",
+  no_show: null,
+} as const;
+
 export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const r = await getPublicRestaurant((await params).slug);
   if (!r) return {};
@@ -58,15 +68,20 @@ export default async function WaitlistPage({ params, searchParams }: Props) {
   const lang = storedGuestLang(query.lang) ?? guestLangOf(found?.entry, r.bookingLanguage);
 
   let view: WaitlistView = { state: "over" };
-  if (found && found.entry.date >= todayStr()) {
+  // What became a reservation is told as it stands now: staff or the guest
+  // may have moved or cancelled it since.
+  if (found && (found.reservation ?? found.entry).date >= todayStr()) {
     const { entry, reservation } = found;
-    const base = { date: entry.date, partySize: entry.partySize };
+    const { date, partySize } = reservation ?? entry;
+    const base = { date, partySize };
     const until = reservation?.offeredUntil ?? null;
     const payment = reservation?.waitingFor === "payment" ? await paymentOfReservation(reservation.id) : null;
     if (payment?.status === "open") {
       view = { ...base, state: "paying", time: reservation!.time.slice(0, 5), payToken: paymentToken(bookingLink(payment)) };
-    } else if (entry.status === "booked" && reservation) view = { ...base, state: "booked", time: reservation.time.slice(0, 5) };
-    else if (reservation && until && until > new Date()) {
+    } else if (entry.status === "booked") {
+      const state = reservation && AS_BOOKED[reservation.status];
+      if (reservation && state) view = { ...base, state, time: reservation.time.slice(0, 5) };
+    } else if (reservation && until && until > new Date()) {
       view = {
         ...base,
         state: "offered",

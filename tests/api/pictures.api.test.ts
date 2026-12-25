@@ -234,7 +234,7 @@ describe("an address on another server", () => {
 
 // S2LP-1 and S2LP-2: logo, hero and share image of the booking page.
 describe("logo, hero and share image", () => {
-  function imageForm(content: Buffer, type: string, kind: "logo" | "hero" | "og") {
+  function imageForm(content: Buffer, type: string, kind: "logo" | "hero" | "og" | "menu") {
     const boundary = "----platzeo-test-boundary";
     const body = Buffer.concat([
       Buffer.from(
@@ -255,7 +255,7 @@ describe("logo, hero and share image", () => {
     ]);
     return { body, headers: { "Content-Type": `multipart/form-data; boundary=${boundary}` } };
   }
-  const uploadImage = (jar: CookieJar, content: Buffer, type: string, kind: "logo" | "hero" | "og") =>
+  const uploadImage = (jar: CookieJar, content: Buffer, type: string, kind: "logo" | "hero" | "og" | "menu") =>
     request("/api/admin/upload", { method: "POST", jar, ...imageForm(content, type, kind) });
 
   afterAll(async () => {
@@ -280,6 +280,26 @@ describe("logo, hero and share image", () => {
     expect((await uploadImage(owner, gif, "image/png", "logo")).status).toBe(400);
     const ok = await uploadImage(owner, png, "image/jpeg", "hero");
     expect(ok.status, ok.body).toBe(200);
+  });
+
+  it("take a menu as a PDF, serve it as nothing else, and drop it with its link", async () => {
+    const page = Buffer.from("<!doctype html><script>alert(1)</script>");
+    expect((await uploadImage(owner, page, "application/pdf", "menu")).status).toBe(400);
+    const pdf = Buffer.from("%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n");
+    const stored = await uploadImage(owner, pdf, "application/pdf", "menu");
+    expect(stored.status, stored.body).toBe(200);
+    const { url } = stored.json<{ url: string }>();
+    const at = new URL(url).pathname;
+    expect(at).toBe(`/uploads/${world.a1.restaurant.id}/menu.pdf`);
+    const { slug } = world.a1.restaurant;
+    expect((await tenantRequest(slug, "/")).body).toContain(at);
+
+    const served = await request(at);
+    expect(served.headers).toMatchObject({ "content-type": "application/pdf", "x-content-type-options": "nosniff" });
+
+    const cleared = await request("/api/admin/restaurant", { method: "PUT", jar: owner, json: { menuUrl: "" } });
+    expect(cleared.status, cleared.body).toBe(200);
+    expect((await request(at)).status).toBe(404);
   });
 
   it("take an upload of this restaurant or a picture the app ships, not another restaurant's upload", async () => {

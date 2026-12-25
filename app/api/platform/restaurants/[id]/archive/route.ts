@@ -11,6 +11,7 @@ import {
   type CancelledAhead,
 } from "@/lib/organisation/archive-cancel";
 import { authorize } from "@/lib/permissions/authorize";
+import { announceClosed, closeWaitlists, type WaitlistEntry } from "@/lib/waitlist";
 import { ARCHIVED_STATUS } from "@/lib/billing/gate";
 import { db } from "@/lib/db";
 import { restaurants } from "@/lib/db/schema";
@@ -58,6 +59,9 @@ export async function GET(_request: NextRequest, { params }: Params) {
  * in the plan, takes no online booking and can only be looked at, except
  * that its team can still confirm, change and cancel the bookings it has.
  *
+ * The waitlists close: an offer nobody has accepted ends, and the guests are
+ * told.
+ *
  * What lies ahead (reservations, event sign-ups, activity bookings):
  *  - without `cancelAhead` it stays valid; the guests are reminded as usual
  *    and the team looks after the bookings;
@@ -94,7 +98,7 @@ export async function POST(request: NextRequest, { params }: Params) {
 
   const platformWide = ctx.orgId === null;
   // Filled inside the transaction, announced after it.
-  const ahead: { cancelled: CancelledAhead | null } = { cancelled: null };
+  const ahead: { cancelled: CancelledAhead | null; waited: WaitlistEntry[] } = { cancelled: null, waited: [] };
   const result = await archiveRestaurant(inScope.id, {
     cause: causeOf(ctx),
     // Only the platform may archive a restaurant it has locked itself.
@@ -115,6 +119,7 @@ export async function POST(request: NextRequest, { params }: Params) {
         },
         tx,
       );
+      ahead.waited = await closeWaitlists(tx, restaurant.id, ctx);
       if (cancelAhead) ahead.cancelled = await cancelBookingsAhead(tx, ctx, restaurant);
     },
   });
@@ -126,6 +131,7 @@ export async function POST(request: NextRequest, { params }: Params) {
   }
 
   // After the commit: nobody is told about a cancellation that did not happen.
+  announceClosed(ahead.waited);
   const cancelled: CancelAheadReport | null = ahead.cancelled
     ? announceCancelledAhead(result.restaurant, ahead.cancelled)
     : null;

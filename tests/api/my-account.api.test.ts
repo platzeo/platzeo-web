@@ -16,7 +16,7 @@ import { db, resetDb, schema } from "../helpers/db";
 import { uniqueEmail } from "../helpers/env";
 import { CookieJar, request } from "../helpers/http";
 import { buildRolesWorld, type RolesWorld } from "../helpers/roles";
-import { todayStr } from "@/lib/dates";
+import { addDaysStr, todayStr } from "@/lib/dates";
 
 const GUEST_COOKIE = "platzeo_guest_session";
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
@@ -135,6 +135,19 @@ describe("export of the guest's own data", () => {
     // Kind, value and time; the reason staff typed stays out (V2G-303).
     expect(Object.keys(a1.treuekarten[0].buchungen[0]).sort()).toEqual(["art", "wert", "zeitpunkt"]);
     expect(res.body).not.toContain('"Besuch"');
+  });
+
+  it("names a restaurant that knows the guest from its waitlist only", async () => {
+    const g = await guestWithData();
+    const { id: restaurantId, name } = world.a2.restaurant;
+    await db.update(schema.restaurants).set({ waitlistEnabled: true }).where(eq(schema.restaurants.id, restaurantId));
+    await db.insert(schema.waitlistEntries).values({
+      restaurantId, date: addDaysStr(todayStr(), 3), timeFrom: "18:00", timeTo: "20:00", partySize: 2, firstName: "Greta", lastName: "Gastkonto", email: g.email,
+    });
+    const data = (await request("/api/my/account/export", { jar: g.jar })).json<Json>();
+    const waits = data.restaurants.find((r: Json) => r.restaurant === name);
+    expect(waits).toMatchObject({ reservierungen: [], warteliste: [{ von: "18:00", bis: "20:00", personen: 2 }] });
+    expect(waits).not.toHaveProperty("gast");
   });
 
   it("has English keys and an English file name for an account whose language is English", async () => {

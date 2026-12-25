@@ -39,6 +39,7 @@ export interface BookingRestaurantData {
   description?: string | null;
   address?: string | null;
   phone?: string | null;
+  menuUrl?: string | null;
   /** The restaurant's contact address; shown only in the closed panel. */
   email?: string | null;
   logoUrl?: string | null;
@@ -302,6 +303,8 @@ export function BookingPageShell({
             title={title}
             welcome={welcome}
             address={r.address ?? ""}
+            menuUrl={isHttpUrl(r.menuUrl) ? r.menuUrl.trim() : null}
+            menuLabel={t.menuLink}
             logoUrl={logoUrl}
             heroImageUrl={heroImageUrl}
             logoAlt={r.name ?? title}
@@ -489,6 +492,8 @@ interface HeroProps {
   title: string;
   welcome: string;
   address: string;
+  menuUrl: string | null;
+  menuLabel: string;
   logoUrl: string | null;
   heroImageUrl: string | null;
   logoAlt: string;
@@ -497,17 +502,42 @@ interface HeroProps {
   lessLabel: string;
 }
 
-function HeroAddress({ address, className = "" }: { address: string; className?: string }) {
-  if (!address) return null;
+/** Address and menu: what a guest looks for before the form. */
+function HeroFacts({
+  address,
+  menuUrl,
+  menuLabel,
+  className = "justify-center",
+  addressClassName = "",
+}: Pick<HeroProps, "address" | "menuUrl" | "menuLabel"> & { className?: string; addressClassName?: string }) {
+  if (!address && !menuUrl) return null;
   return (
-    <p className={`truncate text-xs ${className}`} style={{ color: "var(--hero-text-faint)" }}>
-      {address}
-    </p>  );
+    <div className={`flex flex-wrap items-center gap-x-4 ${className}`}>
+      {address && (
+        <p className={`min-w-0 truncate text-xs ${addressClassName}`} style={{ color: "var(--hero-text-faint)" }}>
+          {address}
+        </p>
+      )}
+      {menuUrl && (
+        // A new tab: what is chosen in the form below stays.
+        <a
+          href={menuUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center py-1 text-sm font-medium underline underline-offset-4 pointer-coarse:min-h-11"
+          style={{ color: "var(--hero-text)" }}
+        >
+          {menuLabel}
+        </a>
+      )}
+    </div>
+  );
 }
 
-function Hero({ style, title, welcome, address, logoUrl, heroImageUrl, logoAlt, moreLabel, lessLabel }: HeroProps) {
+function Hero({ style, title, welcome, address, menuUrl, menuLabel, logoUrl, heroImageUrl, logoAlt, moreLabel, lessLabel }: HeroProps) {
   // A long welcome text is cut after three lines with a "mehr" button (G-32).
   const labels = { moreLabel, lessLabel };
+  const facts = { address, menuUrl, menuLabel };
   // Centered content shared by `gradient` and `sidebyside`.
   const centered = (
     <div className="relative max-w-xl mx-auto px-6 text-center">
@@ -530,7 +560,7 @@ function Hero({ style, title, welcome, address, logoUrl, heroImageUrl, logoAlt, 
           {...labels}
         />
       )}
-      <HeroAddress address={address} />
+      <HeroFacts {...facts} />
     </div>
   );
 
@@ -580,7 +610,7 @@ function Hero({ style, title, welcome, address, logoUrl, heroImageUrl, logoAlt, 
                 {...labels}
               />
             )}
-            <HeroAddress address={address} />
+            <HeroFacts {...facts} />
           </div>
         </div>
       </div>
@@ -612,7 +642,7 @@ function Hero({ style, title, welcome, address, logoUrl, heroImageUrl, logoAlt, 
               />
             )}
           </div>
-          <HeroAddress address={address} className="hidden @md:block flex-shrink-0 max-w-[40%] min-w-0" />
+          <HeroFacts {...facts} className="flex-shrink-0 max-w-[40%] justify-end" addressClassName="hidden @md:block" />
         </div>
       </div>
     );

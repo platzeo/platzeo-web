@@ -17,7 +17,7 @@ import type { Selection } from "./types";
 import { pickAreaColor, formatMeters } from "./types";
 import type { TableTimer } from "./table-timer";
 import { isOvertime, timerBadgeText, timerTitle } from "./table-timer";
-import { tokenTextLayout, subTextWidth } from "./token-layout";
+import { fitName, tokenTextLayout, subTextWidth, type NameText } from "./token-layout";
 
 // ── Grid (SVG <pattern>, scales with zoom, tiles infinitely) ──────────
 // The viewBox is updated imperatively by the canvas during pan/zoom (via
@@ -524,8 +524,7 @@ function TableToken({
     subLength: subText.length,
     timer: timer ? (overtime ? "overtime" : "running") : "none",
   });
-  const fontSize = text.nameSize;
-  const dotSize = Math.max(4, fontSize * 0.55);
+  const dotSize = Math.max(4, text.nameSize * 0.55);
 
   // ── Live timer ring (drains/fills over the slot) ──────────────────
   const timerAccent = timer
@@ -582,6 +581,14 @@ function TableToken({
     )
       ? "none"
       : text.sub;
+
+  // A long name shrinks or breaks to stay inside. The seats give way where
+  // it would become much smaller for them; the minutes of a party do not.
+  const box = { wPx: visW, hPx: visH, round: isRound };
+  const alone = fitName(table.name, box, text.nameSize);
+  const beside = subPlace === "inside" ? fitName(table.name, box, text.nameSize, text.gap + text.subSize) : alone;
+  const showSub = subPlace !== "none" && (!!timer || beside.size > alone.size * 0.8);
+  const nameText = showSub ? beside : alone;
 
   return (
     <div
@@ -683,12 +690,7 @@ function TableToken({
           }}
           data-token-text
         >
-        <p
-          className="font-display font-semibold text-[var(--color-on-surface)] leading-none text-center px-1"
-          style={{ fontSize }}
-        >
-          {table.name}
-        </p>
+        <TokenName text={nameText} />
         {timer && subPlace !== "none" && (
           <p
             className={cn(
@@ -713,7 +715,7 @@ function TableToken({
             {subText}
           </p>
         )}
-        {!timer && subPlace === "inside" && (
+        {!timer && showSub && (
           <p
             className="text-[var(--color-on-surface-variant)] text-center leading-none"
             style={{ fontSize: text.subSize, marginTop: text.gap }}
@@ -795,6 +797,23 @@ export const ActivityLayer = forwardRef<HTMLDivElement, ActivityLayerProps>(
   },
 );
 
+/** The lines of a name (fitName), cut where not even the smallest size fits. */
+function TokenName({ text }: { text: NameText }) {
+  return (
+    <p
+      className="max-w-full overflow-x-clip font-display font-semibold text-[var(--color-on-surface)] leading-none text-center whitespace-nowrap"
+      style={{ fontSize: text.size, maxWidth: text.cutTo }}
+      data-token-name
+    >
+      {text.lines.map((line, i) => (
+        <span key={i} className={cn("block", text.cutTo !== undefined && "truncate")}>
+          {line}{" "}
+        </span>
+      ))}
+    </p>
+  );
+}
+
 function ActivityToken({
   resource,
   zoom,
@@ -816,6 +835,11 @@ function ActivityToken({
   const fontSize = Math.max(9, Math.min(wPx, hPx) * 0.16);
   const dotSize = Math.max(4, fontSize * 0.55);
   const iconSize = Math.max(12, Math.min(wPx, hPx) * 0.26);
+  // As at a table. The icon goes where the name needs its room.
+  const box = { wPx, hPx, round: isRound };
+  const alone = fitName(resource.name, box, fontSize);
+  const beside = fitName(resource.name, box, fontSize, iconSize + 2);
+  const showIcon = beside.size > alone.size * 0.8;
 
   return (
     <div
@@ -846,13 +870,8 @@ function ActivityToken({
             : undefined,
         }}
       >
-        <Gamepad2 style={{ width: iconSize, height: iconSize, color: colors.border }} />
-        <p
-          className="font-display font-semibold text-[var(--color-on-surface)] leading-none text-center px-1"
-          style={{ fontSize }}
-        >
-          {resource.name}
-        </p>
+        {showIcon && <Gamepad2 className="flex-shrink-0" style={{ width: iconSize, height: iconSize, color: colors.border }} />}
+        <TokenName text={showIcon ? beside : alone} />
         <span
           className={cn("absolute top-1 right-1 rounded-full", colors.dot)}
           style={{ width: dotSize, height: dotSize }}

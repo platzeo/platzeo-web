@@ -4,7 +4,7 @@
  * at the fit zoom of a tablet (59 %), of a phone (43 %) and below.
  */
 import { describe, expect, it } from "vitest";
-import { tokenTextLayout } from "@/components/admin/floor-plan/token-layout";
+import { fitName, nameWidth, tokenTextLayout } from "@/components/admin/floor-plan/token-layout";
 
 // Tables of the demo plan in world units, and the zooms the plan opens at.
 const SM = { w: 7, h: 5 };
@@ -85,5 +85,32 @@ describe("a table without a timer", () => {
 
   it("has no ring", () => {
     expect(layout(MD, 8, "none", "2–4P").ring).toBe(false);
+  });
+});
+
+describe("a long name", () => {
+  it("shrinks on a round table instead of running over its edge", () => {
+    const t = fitName("Stammtisch", { wPx: 60, hPx: 60, round: true }, 11);
+    expect(t.lines).toEqual(["Stammtisch"]);
+    expect(t.size).toBeLessThan(11);
+    expect(nameWidth("Stammtisch") * t.size).toBeLessThan(54);
+  });
+
+  it("breaks between its words where that keeps it larger, and never loses one", () => {
+    expect(fitName("Runder Tisch am Fenster", { wPx: 90, hPx: 60, round: false }, 12).lines.length).toBeGreaterThan(1);
+    expect(fitName("Garten-Lounge", { wPx: 60, hPx: 50, round: false }, 11).lines).toEqual(["Garten-", "Lounge"]);
+    for (const lines of [fitName("Runder Tisch am Fenster", { wPx: 90, hPx: 60, round: false }, 12).lines]) {
+      expect(lines.join(" ")).toBe("Runder Tisch am Fenster");
+    }
+  });
+
+  it("is cut inside the circle where not even the smallest size fits", () => {
+    const { cutTo } = fitName("Stammtisch", { wPx: 28, hPx: 28, round: true }, 9);
+    expect(cutTo).toBeGreaterThan(15);
+    expect(cutTo).toBeLessThan(22);
+  });
+
+  it("leaves a short one as it was", () => {
+    expect(fitName("T3", { wPx: 47, hPx: 33, round: false }, 9)).toEqual({ lines: ["T3"], size: 9 });
   });
 });
