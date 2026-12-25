@@ -3,7 +3,7 @@
  * and each of them once however often the cron runs.
  */
 import { eq } from "drizzle-orm";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   billing,
   createMember,
@@ -95,6 +95,32 @@ describe("trial", () => {
     const four = (await mailsTo(org.billingEmail)).find((m) => m.subject.includes("in 4 Tagen"))!;
     expect(mailText(four)).toContain("22.10.2026 um 23:59 Uhr");
     expect(mailText(four)).toContain("Starter 8 €, Pro 28 €, Max 58 € pro Monat");
+  });
+
+  it("lets an ended trial run again and reminds of the new end once our plans can be bought", async () => {
+    const trialEnd = billing.time.trialEndFor(signup);
+    const org = await createTrialOrg(trialEnd, {
+      billingStatus: "paused",
+      pausedReason: "trial_expired",
+      pausedAt: trialEnd,
+    });
+    vi.stubEnv("PLATZEO_TEST_BUILD", "");
+    try {
+      const waiting = await runTwice(new Date("2026-11-20T08:00:00Z"));
+      expect(waiting).toMatchObject({ trialsResumed: 1, trialReminders: 0, trialsExpired: 0 });
+      expect(await orgRow(org.id)).toMatchObject({ billingStatus: "trialing", pausedAt: null, pausedReason: null });
+
+      vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_fake");
+      vi.stubEnv("BILLING_STARTS_ON", "2026-12-01");
+      expect(await runTwice(new Date("2026-12-11T08:00:00Z"))).toMatchObject({ trialReminders: 1, trialsExpired: 0 });
+      expect((await runTwice(new Date("2026-12-15T23:00:00Z"))).trialsExpired).toBe(1);
+      expect(await subjects(org.billingEmail)).toEqual([
+        "Ihre Testphase bei platzeo endet in 4 Tagen",
+        "Ihre Testphase ist beendet – Online-Reservierung pausiert",
+      ]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("leaves exempt and subscribed organisations alone", async () => {

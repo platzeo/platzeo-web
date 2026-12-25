@@ -253,6 +253,11 @@ function staffEntrySentence(o: BillingSummaryPayload): string {
   return "";
 }
 
+/** Nobody can pay yet, so the trial has no end (lib/billing/trial.ts). */
+export function trialRunsOn(o: BillingOverviewPayload): boolean {
+  return !o.exempt && !o.paymentsAvailable && o.status === "trialing" && !o.trialEndsAt;
+}
+
 /** The billing state as the page says it. */
 export function stateText(o: BillingOverviewPayload): StateText {
   if (o.exempt) {
@@ -266,6 +271,15 @@ export function stateText(o: BillingOverviewPayload): StateText {
   const sub = o.subscription;
   switch (o.status) {
     case "trialing":
+      if (!o.trialEndsAt) {
+        return {
+          headline: trialRunsOn(o) ? "Bezahlen können Sie bald." : "Testphase",
+          detail: trialRunsOn(o)
+            ? "Bis dahin läuft Ihr Test weiter."
+            : "Es gibt kein Reservierungslimit, und das Treueprogramm ist enthalten. Es wird nichts automatisch abgebucht.",
+          tone: "neutral",
+        };
+      }
       return {
         headline: `Testphase bis ${formatDate(o.trialEndsAt)}`,
         detail:

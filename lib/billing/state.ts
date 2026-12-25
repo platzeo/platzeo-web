@@ -18,6 +18,7 @@ import {
   type PlanId,
 } from "./plans";
 import { addDays } from "./time";
+import { effectiveTrialEnd, trialsEnd } from "./trial";
 
 export type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
 export type DbOrTx = Database | Tx;
@@ -60,6 +61,7 @@ export interface BillingState {
   /** A downgrade that has not taken effect yet. */
   pendingPlan: PlanId | null;
   pendingPlanFrom: Date | null;
+  /** The end that applies; null while the trial runs on (lib/billing/trial.ts). */
   trialEndsAt: Date | null;
   pastDueSince: Date | null;
   /** While past due: the moment online booking pauses. */
@@ -131,10 +133,16 @@ export function resolveBillingState(org: OrganisationRow, now: Date = new Date()
   let pausedReason = (org.pausedReason as PausedReason | null) ?? null;
   let pausesAt: Date | null = null;
 
-  if (status === "trialing" && org.trialEndsAt && org.trialEndsAt.getTime() <= t) {
-    status = "paused";
-    pausedAt = org.trialEndsAt;
-    pausedReason = "trial_expired";
+  let trialEndsAt = org.trialEndsAt ?? null;
+  if (status === "trialing" || (status === "paused" && pausedReason === "trial_expired")) {
+    trialEndsAt = effectiveTrialEnd(trialEndsAt);
+    if (!trialsEnd() || (trialEndsAt && trialEndsAt.getTime() > t)) {
+      status = "trialing";
+    } else if (status === "trialing" && trialEndsAt) {
+      status = "paused";
+      pausedAt = trialEndsAt;
+      pausedReason = "trial_expired";
+    }
   }
   if (status === "past_due") {
     const since = org.pastDueSince ?? now;
@@ -168,7 +176,7 @@ export function resolveBillingState(org: OrganisationRow, now: Date = new Date()
     storedPlan,
     pendingPlan,
     pendingPlanFrom,
-    trialEndsAt: org.trialEndsAt ?? null,
+    trialEndsAt,
     pastDueSince: org.pastDueSince ?? null,
     pausesAt,
     pausedAt,

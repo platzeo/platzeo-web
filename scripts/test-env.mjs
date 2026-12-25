@@ -220,7 +220,9 @@ const FIXED_ENV = {
   ALLOW_SEED_PROD: "",
   // Marks the test build: next.config.ts then leaves type errors to
   // `npm run typecheck`.
+  // lib/billing/trial.ts reads it too: trials end here without a Stripe key.
   PLATZEO_TEST_BUILD: "1",
+  BILLING_STARTS_ON: "2020-01-01",
   // The production box runs in UTC while restaurants are in Europe/Berlin.
   // Running the test server the same way exposes code that asks the process
   // for "today" instead of lib/dates.ts.
