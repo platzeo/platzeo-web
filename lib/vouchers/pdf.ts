@@ -241,7 +241,7 @@ export async function voucherPdf(sheet: VoucherSheet): Promise<Buffer> {
       y += 18;
     }
     if (sheet.recipientName) y = write(`${en ? "For" : "Für"} ${sheet.recipientName}`, left, y, { face: "head", size: 17, color: INK, bold: true }, { lines: 2 });
-    return sheet.message ? write(sheet.message, left, y + 6, { face: "text", size: 11.5, color: INK }, { lines: 9, leading: 1.5 }) : y;
+    return sheet.message ? write(sheet.message, left, y + (sheet.recipientName ? 12 : 0), { face: "text", size: 11.5, color: INK }, { lines: 9, leading: 1.5 }) : y;
   });
 
   centred((top) => {
