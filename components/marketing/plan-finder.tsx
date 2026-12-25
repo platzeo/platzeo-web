@@ -6,7 +6,7 @@ import { useEffect, useRef } from "react";
 import { ArrowLeft, ArrowRight, Check, X } from "lucide-react";
 import { PlatzeoLogo } from "@/components/platzeo-logo";
 import { LOYALTY_ADDON, RESERVATION_PACK, TRIAL_DAYS, VAT_INCLUDED } from "@/lib/billing/plans";
-import { euro } from "@/lib/billing/plan-texts";
+import { QUOTA_USED_UP, euro } from "@/lib/billing/plan-texts";
 import {
   QUESTIONS,
   explain,
@@ -350,7 +350,12 @@ function Result({
         </p>
       </div>
 
-      <div className="lg:col-span-3">{summary}</div>
+      <div className="flex flex-col gap-3 lg:col-span-3">
+        {plan.reservationQuota != null && (
+          <p className="text-sm leading-relaxed lg:text-[0.9375rem] [@media(max-height:700px)]:hidden">{QUOTA_USED_UP}</p>
+        )}
+        {summary}
+      </div>
     </div>
   );
 }

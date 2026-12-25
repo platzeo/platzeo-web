@@ -654,7 +654,7 @@ export async function POST(
   // One more booking for this restaurant in this minute (see slugLimitKey).
   await rateLimitDb(slugLimitKey, 60, 60_000);
 
-  // 80 % / 100 % / grace / stopped mails to the owners, each once a month.
+  // 80 % / 100 % / packs used up / closed mails to the owners, each once a month.
   sendQuotaMailsInBackground(usage.orgId, usage.period, usage.notifications);
 
   if (result.paymentLink && awaitsPayment) {

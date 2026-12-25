@@ -46,6 +46,7 @@ import {
   GRACE_BY_PLAN,
   LOYALTY_PRICE,
   PACK_PRICE,
+  QUOTA_USED_UP,
   UNLIMITED_PLAN,
   euro,
   quotaText,
@@ -792,7 +793,7 @@ Name, Adresse, Telefonnummer und Öffnungszeiten kommen aus Ihrem Profil, mit Fe
 
 ## Wann der Eintrag verschwindet
 
-Sofort, wenn Sie ihn ausschalten, die Online-Buchung ausschalten oder das Restaurant archivieren, und solange online keine Reservierung möglich ist, etwa bei pausiertem Abonnement oder aufgebrauchtem Kontingent.
+Sofort, wenn Sie ihn ausschalten, die Online-Buchung ausschalten oder das Restaurant archivieren, und solange online keine Reservierung möglich ist, etwa bei pausiertem Abonnement oder wenn das Kontingent im dritten Monat in Folge aufgebraucht ist.
 
 Einen Ort mit eigener Seite gibt es ab drei Restaurants. Vorher findet man Sie über die Suche.
 
@@ -2094,11 +2095,14 @@ Gezählt werden Reservierungen, die Gäste selbst online vornehmen: über die Bu
 
 ## Wenn das Kontingent aufgebraucht ist
 
-1. Zuerst werden Reservierungen aus Ihrem Paket-Guthaben verbraucht.
-2. Danach nimmt die Buchungsseite weitere Online-Reservierungen aus Kulanz kostenlos an (pro Monat: ${GRACE_BY_PLAN}).
-3. Ist auch die Kulanz verbraucht, sehen Gäste bis zum Monatsende statt des Buchungsformulars den Hinweis, dass online derzeit nicht gebucht werden kann, zusammen mit Ihrer Telefonnummer.
+${QUOTA_USED_UP}
 
-Ihr Team kann in jedem Fall weiter Reservierungen eintragen. platzeo informiert Sie per E-Mail, wenn ${Math.round(QUOTA_WARNING_SHARE * 100)} % des Kontingents erreicht sind, wenn es aufgebraucht ist und wenn die Online-Reservierung geschlossen wird. Mit einem Reservierungspaket oder einem höheren Tarif ist sie sofort wieder offen.
+- Reservierungen aus Ihrem Paket-Guthaben werden zuerst verbraucht. Erst was darüber hinausgeht, liegt über dem Limit.
+- Reservierungen über dem Limit kosten nichts extra. Unter **Abrechnung** sehen Sie, wie viele es sind, zum Beispiel „63 von 50“.
+- Im dritten Monat in Folge nimmt die Buchungsseite nach dem Limit noch einige Reservierungen an (${GRACE_BY_PLAN}). Danach sehen Gäste bis zum Monatsende statt des Buchungsformulars Ihre Telefonnummer.
+- Reicht das Kontingent in einem Monat wieder, beginnt die Zählung von vorn, ebenso nach dem Wechsel in einen höheren Tarif.
+
+Ihr Team kann in jedem Fall weiter Reservierungen eintragen. platzeo schreibt Ihnen eine E-Mail, wenn ${Math.round(QUOTA_WARNING_SHARE * 100)} % des Kontingents erreicht sind, wenn es aufgebraucht ist und wenn die Online-Buchung geschlossen wird. Mit einem Reservierungspaket oder einem höheren Tarif ist sie sofort wieder offen.
 
 ## Reservierungspakete
 

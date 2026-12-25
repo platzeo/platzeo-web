@@ -1,11 +1,17 @@
 /**
- * Monthly reservation quota: counting, pack credits, grace, release.
+ * Monthly reservation quota: counting, pack credits, what is above them, release.
  *
  * What counts (decisions B3 to B6): reservations guests make online. One unit
  * when the reservation is created, by creation time, in the Berlin calendar
- * month. Order of allowances: monthly quota, then pack credits, then a free
- * grace of 20 % (at least 10), then online booking stops. A reservation that
- * is cancelled before its start gives its unit back.
+ * month. Order of allowances: monthly quota, then pack credits. Above that
+ * guests can still book, free of charge and without an end, for the first and
+ * the second month in a row. From the third month in a row there is a grace of
+ * 20 % (at least 10), then online booking stops. A reservation that is
+ * cancelled before its start gives its unit back.
+ *
+ * A month is above the limit when more reservations were counted than its
+ * quota and the pack credits left at its end cover, whether or not booking
+ * closed. `billing_periods.quota` keeps the quota a month had.
  *
  * Concurrency: the `billing_periods` row of the organisation and month is the
  * lock. Every counted booking takes it `FOR UPDATE` inside its own
@@ -14,7 +20,7 @@
  * booking advisory lock -> billing_periods -> organisations. Webhook and cron
  * code lock `organisations` only, so there is no cycle.
  */
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   billingPeriods,
@@ -26,9 +32,9 @@ import {
 } from "@/lib/db/schema";
 import { BookingConflictError, slotInstant, timeToMinutes } from "@/lib/availability";
 import { payOffMissing } from "./credits";
-import { QUOTA_WARNING_SHARE } from "./plans";
+import { QUOTA_OPEN_MONTHS, QUOTA_WARNING_SHARE } from "./plans";
 import { resolveBillingState, type BillingState, type DbOrTx, type Tx } from "./state";
-import { billingPeriodFor } from "./time";
+import { billingPeriodFor, billingPeriodResetAt, previousBillingPeriod } from "./time";
 
 export type UsageBucket = (typeof reservationUsage.$inferSelect)["bucket"];
 
@@ -37,26 +43,50 @@ export interface UsageSnapshot {
   used: number;
   packUsed: number;
   overage: number;
+  /** The highest quota that applied while this month was counted; null: nothing counted yet. */
+  quota?: number | null;
+  /** The months right before this one, latest first, as far back as the rule looks. */
+  before?: readonly PastMonth[];
 }
 
-export type QuotaPhase = "unmetered" | "plan" | "pack" | "grace" | "stopped";
+/** A finished month, as far as it matters for the months after it. */
+export interface PastMonth {
+  /** Null: nothing was counted, or it is from before the months were compared. */
+  quota: number | null;
+  /** Counted against the quota, with those above it, without those from packs. */
+  counted: number;
+  /** Pack credits left when it ended. */
+  credits: number;
+}
+
+/**
+ * - `over`: quota and packs are used up, guests can still book without an end.
+ * - `grace`: the same in the third month in a row, a few more are let through.
+ * - `stopped`: those are used up too, online booking is closed.
+ */
+export type QuotaPhase = "unmetered" | "plan" | "pack" | "over" | "grace" | "stopped";
 
 export interface QuotaStatus {
   /** No counter applies: exempt, trial, unlimited plan, or not in service. */
   metered: boolean;
   phase: QuotaPhase;
   quota: number | null;
+  /** Counted this month, with those above the quota, without those from packs. */
   used: number;
   planLeft: number;
   packCredits: number;
+  /** How many of `used` are above the quota. Nothing is charged for them. */
+  over: number;
+  /** Months in a row above the limit right before this one, at most QUOTA_OPEN_MONTHS. */
+  monthsOver: number;
   grace: number;
-  graceUsed: number;
+  /** Left of the grace, should booking close this month. */
   graceLeft: number;
   /** used / quota, 0..1+ (0 when unmetered). */
   share: number;
 }
 
-export type QuotaMailKind = "quota_80" | "quota_100" | "grace_started" | "quota_stopped";
+export type QuotaMailKind = "quota_80" | "quota_100" | "quota_packs_empty" | "quota_stopped";
 
 /** Does the monthly quota apply to this organisation right now? */
 export function isMetered(state: BillingState): boolean {
@@ -67,11 +97,29 @@ export function isMetered(state: BillingState): boolean {
   );
 }
 
+/**
+ * Pure: how many months in a row right before this one were above the limit.
+ * A month with a lower quota than a later one ends the row: the plan has been
+ * raised since.
+ */
+export function monthsOverLimit(quota: number, before: readonly PastMonth[]): number {
+  let highest = quota;
+  let months = 0;
+  for (const month of before.slice(0, QUOTA_OPEN_MONTHS)) {
+    if (month.quota == null || month.quota < highest) break;
+    if (month.counted <= month.quota + month.credits) break;
+    highest = month.quota;
+    months += 1;
+  }
+  return months;
+}
+
 /** Pure: where the organisation stands in its allowances this month. */
 export function quotaStatus(state: BillingState, usage: UsageSnapshot | null): QuotaStatus {
   const quota = state.plan.reservationQuota;
-  const used = usage?.used ?? 0;
-  const graceUsed = usage?.overage ?? 0;
+  // One pool: a plan unit that a cancellation gave back is no free place while
+  // others are above the quota.
+  const used = (usage?.used ?? 0) + (usage?.overage ?? 0);
   if (!isMetered(state) || quota == null) {
     return {
       metered: false,
@@ -80,17 +128,28 @@ export function quotaStatus(state: BillingState, usage: UsageSnapshot | null): Q
       used,
       planLeft: 0,
       packCredits: state.packCredits,
+      over: 0,
+      monthsOver: 0,
       grace: 0,
-      graceUsed,
       graceLeft: 0,
       share: 0,
     };
   }
   const grace = state.plan.graceReservations;
   const planLeft = Math.max(0, quota - used);
-  const graceLeft = Math.max(0, grace - graceUsed);
+  const over = Math.max(0, used - quota);
+  const monthsOver = monthsOverLimit(Math.max(quota, usage?.quota ?? 0), usage?.before ?? []);
+  const graceLeft = Math.max(0, grace - over);
   const phase: QuotaPhase =
-    planLeft > 0 ? "plan" : state.packCredits > 0 ? "pack" : graceLeft > 0 ? "grace" : "stopped";
+    planLeft > 0
+      ? "plan"
+      : state.packCredits > 0
+        ? "pack"
+        : monthsOver < QUOTA_OPEN_MONTHS
+          ? "over"
+          : graceLeft > 0
+            ? "grace"
+            : "stopped";
   return {
     metered: true,
     phase,
@@ -98,29 +157,86 @@ export function quotaStatus(state: BillingState, usage: UsageSnapshot | null): Q
     used,
     planLeft,
     packCredits: state.packCredits,
+    over,
+    monthsOver,
     grace,
-    graceUsed,
     graceLeft,
     share: quota > 0 ? used / quota : 1,
   };
 }
 
-/** Counter row of a month (zeros when nothing was counted yet). Read-only. */
+/**
+ * Counters of a month with the months before it, per organisation. Read-only.
+ * Without `orgIds` for every organisation; one without counters is left out.
+ */
+export async function loadUsages(
+  orgIds: readonly string[] | null,
+  period: string = billingPeriodFor(),
+  conn: DbOrTx = db,
+): Promise<Map<string, UsageSnapshot>> {
+  if (orgIds && orgIds.length === 0) return new Map();
+  const past: string[] = [];
+  while (past.length < QUOTA_OPEN_MONTHS) past.push(previousBillingPeriod(past.at(-1) ?? period));
+
+  // The balance a past month ended with is in the ledger. It is only asked for
+  // where it can matter: in a month above its quota.
+  const creditsAtEnd = sql<number>`case ${sql.join(
+    past.map(
+      (month) => sql`when "billing_periods"."period" = ${month}::date
+        and "billing_periods"."used" + "billing_periods"."overage" > "billing_periods"."quota"
+        then coalesce((
+          select l.balance_after from credit_ledger l
+          where l.org_id = "billing_periods"."org_id" and l.unit = 'reservation'
+            and l.created_at < ${billingPeriodResetAt(month).toISOString()}::timestamptz
+          order by l.seq desc limit 1), 0)`,
+    ),
+    sql` `,
+  )} else 0 end`;
+
+  const rows = await conn
+    .select({
+      orgId: billingPeriods.orgId,
+      period: billingPeriods.period,
+      used: billingPeriods.used,
+      packUsed: billingPeriods.packUsed,
+      overage: billingPeriods.overage,
+      quota: billingPeriods.quota,
+      credits: creditsAtEnd,
+    })
+    .from(billingPeriods)
+    .where(
+      and(
+        inArray(billingPeriods.period, [period, ...past]),
+        orgIds ? inArray(billingPeriods.orgId, [...orgIds]) : undefined,
+      ),
+    );
+
+  const usages = new Map<string, UsageSnapshot>();
+  for (const orgId of new Set(rows.map((r) => r.orgId))) {
+    const own = new Map(rows.filter((r) => r.orgId === orgId).map((r) => [r.period, r]));
+    const now = own.get(period);
+    usages.set(orgId, {
+      period,
+      used: now?.used ?? 0,
+      packUsed: now?.packUsed ?? 0,
+      overage: now?.overage ?? 0,
+      quota: now?.quota ?? null,
+      before: past.map((month) => {
+        const row = own.get(month);
+        return { quota: row?.quota ?? null, counted: (row?.used ?? 0) + (row?.overage ?? 0), credits: row?.credits ?? 0 };
+      }),
+    });
+  }
+  return usages;
+}
+
+/** Counters of one organisation (zeros when nothing was counted yet). Read-only. */
 export async function loadUsage(
   orgId: string,
   period: string = billingPeriodFor(),
   conn: DbOrTx = db,
 ): Promise<UsageSnapshot> {
-  const [row] = await conn
-    .select({
-      used: billingPeriods.used,
-      packUsed: billingPeriods.packUsed,
-      overage: billingPeriods.overage,
-    })
-    .from(billingPeriods)
-    .where(and(eq(billingPeriods.orgId, orgId), eq(billingPeriods.period, period)))
-    .limit(1);
-  return { period, used: row?.used ?? 0, packUsed: row?.packUsed ?? 0, overage: row?.overage ?? 0 };
+  return (await loadUsages([orgId], period, conn)).get(orgId) ?? { period, used: 0, packUsed: 0, overage: 0 };
 }
 
 /** Reservations counted in a month, whatever the bucket (for "37 this month" on Max and in the trial). */
@@ -161,13 +277,14 @@ async function lockPeriodRow(tx: Tx, orgId: string, period: string) {
   return row;
 }
 
-async function takePackCredit(tx: Tx, orgId: string, reservationId: string): Promise<boolean> {
+/** The balance after the credit was taken, or null when there was none. */
+async function takePackCredit(tx: Tx, orgId: string, reservationId: string): Promise<number | null> {
   const [org] = await tx
     .update(organisations)
     .set({ packCredits: sql`${organisations.packCredits} - 1` })
     .where(and(eq(organisations.id, orgId), sql`${organisations.packCredits} > 0`))
     .returning({ balance: organisations.packCredits });
-  if (!org) return false;
+  if (!org) return null;
   await tx.insert(creditLedger).values({
     orgId,
     delta: -1,
@@ -176,7 +293,7 @@ async function takePackCredit(tx: Tx, orgId: string, reservationId: string): Pro
     balanceAfter: org.balance,
     createdAt: sql`clock_timestamp()`,
   });
-  return true;
+  return org.balance;
 }
 
 /**
@@ -237,42 +354,55 @@ export async function consumeReservationQuota(
 
   // From here on bookings of this organisation are serialised.
   const counter = await lockPeriodRow(tx, org.id, period);
-  const grace = state.plan.graceReservations;
+  const before = await loadUsage(org.id, period, tx);
+  // Another booking may have taken a credit while this one waited for the lock.
+  const [fresh] = await tx
+    .select({ packCredits: organisations.packCredits })
+    .from(organisations)
+    .where(eq(organisations.id, org.id));
+  let credits = fresh?.packCredits ?? 0;
   let { used, packUsed, overage } = counter;
   let bucket: UsageBucket;
 
-  if (used < quota) {
+  let status = quotaStatus({ ...state, packCredits: credits }, before);
+  if (status.phase === "pack") {
+    const left = await takePackCredit(tx, org.id, args.reservationId);
+    credits = left ?? 0;
+    // Refunded in this very moment: go on as if there had been none.
+    if (left == null) status = quotaStatus({ ...state, packCredits: 0 }, before);
+  }
+  if (status.phase === "stopped") throw closed();
+  if (status.phase === "plan") {
     bucket = "plan";
     used += 1;
-  } else if (await takePackCredit(tx, org.id, args.reservationId)) {
+  } else if (status.phase === "pack") {
     bucket = "pack";
     packUsed += 1;
-  } else if (overage < grace) {
+  } else {
     bucket = "overage";
     overage += 1;
-  } else {
-    throw closed();
   }
+  const after = quotaStatus({ ...state, packCredits: credits }, { ...before, used, packUsed, overage });
 
   // Which mails does this booking trigger? Decided here, under the lock, so
   // two parallel bookings cannot both cross the same threshold.
   const notifications: QuotaMailKind[] = [];
   const marks: Partial<typeof billingPeriods.$inferInsert> = {};
-  if (!counter.notified80At && used >= Math.ceil(quota * QUOTA_WARNING_SHARE) && used < quota) {
+  if (!counter.notified80At && after.used >= Math.ceil(quota * QUOTA_WARNING_SHARE) && after.used < quota) {
     marks.notified80At = now;
     notifications.push("quota_80");
   }
-  if (!counter.notified100At && used >= quota) {
+  if (!counter.notified100At && after.used >= quota) {
     marks.notified100At = now;
     // Reaching 100 % makes the 80 % mail pointless if it never went out.
     if (!counter.notified80At) marks.notified80At = now;
     notifications.push("quota_100");
   }
-  if (!counter.notifiedGraceAt && bucket === "overage") {
-    marks.notifiedGraceAt = now;
-    notifications.push("grace_started");
+  if (!counter.notifiedPacksEmptyAt && packUsed > 0 && after.used >= quota && credits === 0) {
+    marks.notifiedPacksEmptyAt = now;
+    notifications.push("quota_packs_empty");
   }
-  if (!counter.notifiedStoppedAt && bucket === "overage" && overage >= grace) {
+  if (!counter.notifiedStoppedAt && after.phase === "stopped") {
     // The last free reservation is gone; the pack balance was already zero.
     marks.notifiedStoppedAt = now;
     notifications.push("quota_stopped");
@@ -280,7 +410,7 @@ export async function consumeReservationQuota(
 
   await tx
     .update(billingPeriods)
-    .set({ used, packUsed, overage, ...marks })
+    .set({ used, packUsed, overage, quota: Math.max(counter.quota ?? 0, quota), ...marks })
     .where(and(eq(billingPeriods.orgId, org.id), eq(billingPeriods.period, period)));
   await record(bucket);
 
@@ -294,7 +424,7 @@ export async function consumeReservationQuota(
  * the restaurant declining or cancelling, an expired e-mail verification.
  * Does nothing when the reservation was never counted, was already released,
  * or has already started (no-shows and late cancellations count). A plan or
- * grace unit only goes back while its month is still running; a pack credit
+ * unit above the quota only goes back while its month is still running; a pack credit
  * always returns to the balance, unless its pack was refunded in the meantime.
  *
  * Returns true when a unit was given back.
@@ -382,7 +512,7 @@ export async function releaseReservationQuota(
 /**
  * Count a reservation again after staff un-cancelled it. Never refuses: a
  * host must always be able to restore a booking. It goes to the monthly
- * quota, else a pack credit, else grace (which may then exceed its limit).
+ * quota, else a pack credit, else above the limit (also where that is closed).
  * A reservation from an earlier month is only marked as counted again.
  *
  * Returns true when the reservation is counted again.
@@ -428,10 +558,10 @@ export async function restoreReservationQuota(
     eq(billingPeriods.period, usage.period),
   );
   let bucket: UsageBucket;
-  if (quota == null || counter.used < quota) {
+  if (quota == null || counter.used + counter.overage < quota) {
     bucket = "plan";
     await tx.update(billingPeriods).set({ used: counter.used + 1 }).where(where);
-  } else if (await takePackCredit(tx, usage.orgId, reservationId)) {
+  } else if ((await takePackCredit(tx, usage.orgId, reservationId)) != null) {
     bucket = "pack";
     await tx.update(billingPeriods).set({ packUsed: counter.packUsed + 1 }).where(where);
   } else {

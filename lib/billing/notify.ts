@@ -27,10 +27,10 @@ import {
   type BillingMailContext,
   type BillingMailKind,
 } from "@/lib/email/billing-templates";
-import { formatEur } from "./plans";
+import { formatEur, foundingPartnerPriceCents, nextPlanUp } from "./plans";
 import { isMetered, loadUsage, quotaStatus, type QuotaMailKind } from "./quota";
 import { resolveBillingState, type DbOrTx } from "./state";
-import { billingPeriodResetAt, formatBerlinDate, formatPeriod } from "./time";
+import { billingPeriodResetAt, formatBerlinDate, formatPeriod, nextBillingPeriod } from "./time";
 import { billingPageUrl } from "./urls";
 
 export type NotifyResult = "sent" | "duplicate" | "no_recipient" | "failed";
@@ -172,7 +172,7 @@ export async function sendPlatformAlert(
 }
 
 /**
- * The usage mails (80 %, 100 %, grace started, booking stopped) for a month.
+ * The usage mails (80 %, 100 %, packs used up, booking stopped) for a month.
  * Called after the booking transaction committed, and again by the cron as a
  * safety net; the dedupe key is the month, so each goes out once per month.
  */
@@ -191,6 +191,7 @@ export async function sendQuotaMails(
   const state = resolveBillingState(org);
   if (!isMetered(state)) return 0;
   const q = quotaStatus(state, await loadUsage(orgId, period));
+  const next = nextPlanUp(state.plan);
   const ctx: Partial<BillingMailContext> = {
     planName: state.plan.name,
     planPrice: formatEur(state.plan.priceCents),
@@ -198,9 +199,17 @@ export async function sendQuotaMails(
     date: formatBerlinDate(billingPeriodResetAt(period)),
     used: q.used,
     quota: q.quota ?? 0,
-    grace: q.grace,
+    monthsOver: q.monthsOver,
+    nextMonth: formatPeriod(nextBillingPeriod(period)),
     graceLeft: q.graceLeft,
     credits: q.packCredits,
+    ...(next && {
+      nextPlanName: next.name,
+      nextPlanPrice: formatEur(
+        state.foundingPartner ? foundingPartnerPriceCents(next.priceCents) : next.priceCents,
+      ),
+      nextPlanQuota: next.reservationQuota,
+    }),
   };
   let sentCount = 0;
   for (const kind of kinds) {

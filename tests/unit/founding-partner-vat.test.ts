@@ -186,7 +186,7 @@ describe("the billing page of a founding partner", () => {
     ({
       exempt: false,
       foundingPartner: true,
-      plan: { ...PLANS.pro, id: "pro", graceReservations: 40 },
+      plan: { ...PLANS.pro, id: "pro" },
       subscription: { exists: true },
       loyalty: { booked: false, endsAt: null, priceCents: 500 },
       ...over,

@@ -34,7 +34,7 @@ import {
   TRIAL_REMINDER_DAYS,
   isPlanId,
 } from "./plans";
-import { isMetered, quotaStatus, type QuotaMailKind } from "./quota";
+import { isMetered, loadUsages, quotaStatus, type QuotaMailKind } from "./quota";
 import { resolveBillingState } from "./state";
 import { effectiveTrialEnd } from "./trial";
 import { logStatusChange, organisationStatusChange } from "./status-log";
@@ -256,17 +256,19 @@ async function quotaMails(now: Date): Promise<number> {
     .from(billingPeriods)
     .innerJoin(organisations, eq(organisations.id, billingPeriods.orgId))
     .where(eq(billingPeriods.period, period));
+  const usages = await loadUsages(rows.map((r) => r.org.id), period);
   let count = 0;
   for (const { org, counter } of rows) {
     const state = resolveBillingState(org, now);
     if (!isMetered(state)) continue;
-    const q = quotaStatus(state, counter);
+    const q = quotaStatus(state, usages.get(org.id) ?? null);
     const quota = q.quota ?? 0;
     const kinds: QuotaMailKind[] = [];
-    if (q.used >= quota) kinds.push("quota_100");
-    else if (q.used >= Math.ceil(quota * QUOTA_WARNING_SHARE)) kinds.push("quota_80");
-    if (q.graceUsed > 0) kinds.push("grace_started");
     if (q.phase === "stopped") kinds.push("quota_stopped");
+    else if (q.used >= quota) {
+      kinds.push("quota_100");
+      if (q.packCredits === 0 && counter.packUsed > 0) kinds.push("quota_packs_empty");
+    } else if (q.used >= Math.ceil(quota * QUOTA_WARNING_SHARE)) kinds.push("quota_80");
     if (kinds.length === 0) continue;
     count += await sendQuotaMails(org.id, period, kinds);
   }

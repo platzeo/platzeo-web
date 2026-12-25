@@ -577,13 +577,13 @@ function usageText(u: OrganisationUsage, packCredits: number): { text: string; t
   }
   const parts = [`${u.used} von ${u.quota}`];
   if (u.packUsed > 0) parts.push(`${u.packUsed} aus Paketen`);
-  if (u.graceUsed > 0) parts.push(`${u.graceUsed} von ${u.grace} Kulanz`);
   if (u.phase === "pack") parts.push(`Paketguthaben ${packCredits}`);
-  if (u.phase === "grace" && u.graceUsed === 0) parts.push("Kontingent aufgebraucht, Kulanz beginnt");
+  if (u.phase === "over" && u.monthsOver === 1) parts.push("schon im Vormonat über dem Limit");
+  if (u.phase === "grace") parts.push(`noch ${u.graceLeft} aus Kulanz`);
   if (u.phase === "stopped") parts.push("Online-Buchung für diesen Monat geschlossen");
   return {
     text: parts.join(" · "),
-    tone: u.phase === "stopped" ? "stopped" : u.phase === "grace" ? "warning" : "normal",
+    tone: u.phase === "stopped" ? "stopped" : u.phase === "over" || u.phase === "grace" ? "warning" : "normal",
   };
 }
 

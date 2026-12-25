@@ -9,6 +9,7 @@
  * route is fulfilled in the browser and the test says so.
  */
 import { eq } from "drizzle-orm";
+import { billingPeriodFor, previousBillingPeriod } from "@/lib/billing/time";
 import { db, schema } from "../helpers/db";
 import { createUser } from "../helpers/fixtures";
 import { berlinDate, billingWorld, inDays, ledger, member, orgRow } from "./billing-world";
@@ -341,32 +342,33 @@ test("exempt: no charge, no limit, nothing to buy but text messages", async ({ p
   expect(unexpected(issues)).toEqual([]);
 });
 
-test("quota used up: grace with what guests see afterwards, then the stop", async ({ page, context, issues }) => {
-  const { owner, org } = await billingWorld({ plan: "starter" }, { usage: { used: 50, overage: 4 } });
+test("quota used up: guests go on booking, and in the third month in a row it closes", async ({ page, context, issues }) => {
+  const { owner, org } = await billingWorld({ plan: "starter" }, { usage: { used: 50, overage: 13 }, monthsOver: 1 });
   await loginAs(context, owner.email, owner.password);
   await openBilling(page);
 
   const usage = section(page, "usage");
-  await expect(usage).toContainText("50 von 50 Online-Reservierungen im");
-  await expect(usage).toContainText("Die nächsten 6 Online-Reservierungen sind kostenlos (Kulanz, 4 von 10 genutzt)");
-  await expect(usage).toContainText("Kulanz: 4 von 10 kostenlosen Reservierungen genutzt");
-  await expect(usage.getByRole("img", { name: "4 von 10 Kulanz-Reservierungen genutzt" })).toBeVisible();
+  await expect(usage).toContainText("63 von 50 Online-Reservierungen im");
+  await expect(usage).toContainText("Das Monatskontingent reicht den zweiten Monat in Folge nicht: Ihre Gäste können weiter online reservieren");
+  await expect(usage.getByRole("button", { name: "Höheren Tarif wählen" })).toBeVisible();
   // A pack can be bought: the selector offers 1 to 10 with their prices.
   const packs = section(page, "packs");
   await expect(packs.getByRole("combobox")).toContainText("3 Pakete: 150 Reservierungen, 30 €");
   await packs.getByRole("button", { name: "Weiter zur Zahlung" }).click();
   await expect(packs.getByRole("alert")).toContainText("Die Zahlungsabwicklung ist derzeit nicht verfügbar");
   await expectNoHorizontalOverflow(page);
-  await evidence(page, "grace");
+  await evidence(page, "over");
 
   await page.goto("/admin/settings");
-  await expect(page.locator("[data-billing-notice]")).toHaveAttribute("data-billing-notice", "quota_grace");
+  const notice = page.locator("[data-billing-notice]");
+  await expect(notice).toHaveAttribute("data-billing-notice", "quota_over");
+  await expect(notice.getByRole("link", { name: "Tarif wechseln" })).toHaveAttribute("href", "/admin/billing?plan=pro");
 
-  // The last grace reservation is gone: closed until the first of the month.
-  await db.update(schema.billingPeriods).set({ overage: 10 }).where(eq(schema.billingPeriods.orgId, org.id));
+  // The month before those was above the limit as well: closed until the first.
+  const twoMonthsAgo = previousBillingPeriod(previousBillingPeriod(billingPeriodFor()));
+  await db.insert(schema.billingPeriods).values({ orgId: org.id, period: twoMonthsAgo, used: 50, overage: 1, quota: 50 });
   await openBilling(page);
-  await expect(section(page, "usage")).toContainText("Kontingent und Kulanz sind aufgebraucht.");
-  await expect(section(page, "usage")).toContainText("sehen Gäste statt des Buchungsformulars Ihre Telefonnummer");
+  await expect(section(page, "usage")).toContainText("Die Online-Reservierung ist bis zum");
   await page.goto("/admin/settings");
   await expect(page.locator("[data-billing-notice]")).toHaveAttribute("data-billing-notice", "quota_stopped");
   expect(unexpected(issues, [503])).toEqual([]);

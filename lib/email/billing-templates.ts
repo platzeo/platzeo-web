@@ -10,6 +10,7 @@ import { escapeHtml } from "@/lib/security";
 import {
   LOYALTY_ADDON,
   PLAN_LIST,
+  QUOTA_OPEN_MONTHS,
   RESERVATION_PACK,
   VAT_INCLUDED,
   VAT_INCLUDED_SHORT,
@@ -93,8 +94,16 @@ export interface BillingMailContext {
   month?: string;
   used?: number;
   quota?: number;
-  grace?: number;
+  /** Months in a row above the limit right before this one, at most 2. */
+  monthsOver?: number;
+  /** "November 2026" */
+  nextMonth?: string;
+  /** In the third month in a row: what is still let through before booking closes. */
   graceLeft?: number;
+  /** The next higher plan; its quota is null when it has none. */
+  nextPlanName?: string;
+  nextPlanPrice?: string;
+  nextPlanQuota?: number | null;
   credits?: number;
   /** What the credits buy; reservations when left out. */
   creditUnit?: "reservation" | "sms";
@@ -125,6 +134,28 @@ const PAUSE_EXPLAINED =
 
 function restaurantsWord(n: number): string {
   return n === 1 ? "1 Restaurant" : `${n} Restaurants`;
+}
+
+/** What happens to guests once quota and packs are used up, by how many months in a row it is. */
+function beyondQuota(c: BillingMailContext): string {
+  if ((c.monthsOver ?? 0) >= QUOTA_OPEN_MONTHS) {
+    return `Das Kontingent hat schon in den beiden Monaten davor nicht gereicht. Wir nehmen deshalb noch ${c.graceLeft} Online-${c.graceLeft === 1 ? "Reservierung" : "Reservierungen"} an, danach ist die Online-Reservierung bis zum ${c.date} geschlossen.`;
+  }
+  const open = "Ihre Gäste können trotzdem weiter online reservieren. Das kostet Sie nichts extra.";
+  if (c.monthsOver) {
+    return `${open} Das Kontingent hat aber schon im Monat davor nicht gereicht: Gehen jetzt noch mehr Reservierungen ein, schließt die Online-Reservierung im ${c.nextMonth}, sobald das Limit erreicht ist.`;
+  }
+  return open;
+}
+
+/** What the next plan and a pack cost. */
+function moreReservations(c: BillingMailContext): string {
+  const plan = c.nextPlanName
+    ? `Der Tarif ${c.nextPlanName} mit ${
+        c.nextPlanQuota == null ? "unbegrenzt vielen" : c.nextPlanQuota
+      } Online-Reservierungen kostet ${c.nextPlanPrice} ${PER_MONTH} `
+    : "";
+  return `${plan}${RESERVATION_PACK.size} zusätzliche Reservierungen kosten einmalig ${formatEur(RESERVATION_PACK.priceCents)} ${VAT_INCLUDED_SHORT} Sie verfallen nicht.`;
 }
 
 export const BILLING_MAILS = {
@@ -253,7 +284,9 @@ export const BILLING_MAILS = {
       `im ${c.month} sind bei ${c.orgName} bisher ${c.used} von ${c.quota} Online-Reservierungen eingegangen.`,
       c.credits && c.credits > 0
         ? `Ist das Kontingent aufgebraucht, werden weitere Reservierungen von Ihrem Guthaben abgezogen (${c.credits} Reservierungen).`
-        : `Ist das Kontingent aufgebraucht, können Gäste noch eine kleine Kulanzreserve nutzen. Danach pausiert die Online-Reservierung bis zum Monatsende. Mit ${PACK_OFFER} oder einem höheren Tarif vermeiden Sie das.`,
+        : (c.monthsOver ?? 0) >= QUOTA_OPEN_MONTHS
+          ? `Das Kontingent hat schon in den beiden Monaten davor nicht gereicht. Ist es wieder aufgebraucht, nehmen wir noch ${c.graceLeft} Reservierungen an, danach ist die Online-Reservierung bis zum ${c.date} geschlossen. Mit ${PACK_OFFER} oder einem höheren Tarif vermeiden Sie das.`
+          : "Ist das Kontingent aufgebraucht, können Ihre Gäste trotzdem weiter online reservieren.",
       "Telefonische Reservierungen und Walk-ins, die Ihr Team einträgt, zählen nicht mit.",
     ],
     facts: [
@@ -269,27 +302,28 @@ export const BILLING_MAILS = {
       `im ${c.month} sind bei ${c.orgName} alle ${c.quota} Online-Reservierungen des Tarifs ${c.planName} verbraucht.`,
       c.credits && c.credits > 0
         ? `Ihre Gäste können weiter online reservieren: Jede weitere Reservierung wird von Ihrem Guthaben abgezogen. Aktuell sind es noch ${c.credits} Reservierungen.`
-        : `Ihre Gäste können vorerst weiter online reservieren: Wir halten eine kostenlose Kulanzreserve von ${c.grace} Reservierungen bereit. Ist auch sie verbraucht, pausiert die Online-Reservierung bis zum ${c.date}.`,
-      `Mit ${PACK_OFFER} oder einem höheren Tarif bleibt die Online-Reservierung durchgehend offen. Pakete verfallen nicht.`,
+        : beyondQuota(c),
+      moreReservations(c),
     ],
     button: { label: "Paket kaufen oder Tarif ändern", url: c.billingUrl },
   }),
-  grace_started: (c) => ({
-    subject: "Kontingent und Guthaben aufgebraucht – Kulanzreserve läuft",
-    title: "Ihre Kulanzreserve wird jetzt genutzt",
+  quota_packs_empty: (c) => ({
+    subject: "Ihr Guthaben an Reservierungen ist aufgebraucht",
+    title: "Kontingent und Guthaben sind aufgebraucht",
     paragraphs: [
-      `bei ${c.orgName} sind das Monatskontingent von ${c.quota} Online-Reservierungen und Ihr Guthaben aufgebraucht.`,
-      `Damit kein Gast abgewiesen wird, nehmen wir noch bis zu ${c.grace} weitere Online-Reservierungen kostenlos an. Danach pausiert die Online-Reservierung bis zum ${c.date}; Gäste sehen dann einen Hinweis mit Ihrer Telefonnummer.`,
-      `Mit ${PACK_OFFER} oder einem höheren Tarif vermeiden Sie die Pause.`,
+      `bei ${c.orgName} sind für ${c.month} das Monatskontingent von ${c.quota} Online-Reservierungen und Ihr Guthaben aufgebraucht.`,
+      beyondQuota(c),
+      moreReservations(c),
     ],
     button: { label: "Paket kaufen oder Tarif ändern", url: c.billingUrl },
   }),
   quota_stopped: (c) => ({
-    subject: `Online-Reservierung pausiert bis ${c.date}: Kontingent aufgebraucht`,
-    title: "Die Online-Reservierung ist pausiert",
+    subject: `Online-Reservierung geschlossen bis ${c.date}: Kontingent aufgebraucht`,
+    title: "Die Online-Reservierung ist geschlossen",
     paragraphs: [
-      `bei ${c.orgName} sind das Monatskontingent, Ihr Guthaben und die Kulanzreserve für ${c.month} verbraucht. Gäste sehen auf der Buchungsseite jetzt einen Hinweis mit Ihrer Telefonnummer.`,
-      `Am ${c.date} beginnt ein neuer Monat, dann ist die Online-Reservierung von selbst wieder offen. Sofort wieder offen ist sie mit ${PACK_OFFER} oder einem höheren Tarif.`,
+      `bei ${c.orgName} hat das Monatskontingent zwei Monate in Folge nicht gereicht, und auch für ${c.month} ist es aufgebraucht. Die Online-Reservierung ist deshalb jetzt geschlossen. Gäste sehen auf der Buchungsseite einen Hinweis mit Ihrer Telefonnummer.`,
+      `Mit einem höheren Tarif oder einem Paket ist sie sofort wieder offen, sonst am ${c.date}, wenn der neue Monat beginnt.`,
+      moreReservations(c),
       "Bestehende Reservierungen sind nicht betroffen. Ihr Team kann telefonische Reservierungen und Walk-ins weiter eintragen.",
     ],
     button: { label: "Paket kaufen oder Tarif ändern", url: c.billingUrl },

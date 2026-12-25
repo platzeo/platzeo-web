@@ -321,14 +321,18 @@ function quotaSentences(billing: OrganisationBilling, several: boolean): string[
       `Das Kontingent ist aufgebraucht. Weitere Buchungen gehen vom Zusatzguthaben ab: noch ${count(u.packCredits, "Reservierung", "Reservierungen")}${u.packUsed > 0 ? `, ${num(u.packUsed)} in diesem Monat verbraucht` : ""}.`,
     );
     lines.push(`Das Kontingent beginnt am ${reset} neu.`);
+  } else if (u.phase === "over") {
+    lines.push("Das Kontingent ist aufgebraucht, Ihre Gäste können trotzdem weiter online reservieren.");
+    if (u.monthsOver > 0 && u.used > (u.quota ?? 0)) {
+      lines.push("Es reicht den zweiten Monat in Folge nicht: Im nächsten Monat schließt die Online-Buchung am Limit.");
+    }
   } else if (u.phase === "grace") {
     lines.push(
-      `Das Kontingent ist aufgebraucht, Zusatzguthaben gibt es keines. Aus Kulanz bleiben die Buchungsseiten geöffnet: ${num(u.graceUsed)} von ${num(u.grace)} Kulanz-Reservierungen sind genutzt.`,
+      `Das Kontingent reicht seit mehr als zwei Monaten nicht: Noch ${count(u.graceLeft, "Online-Reservierung", "Online-Reservierungen")}, dann ist die Online-Buchung${several ? " für alle Standorte" : ""} bis zum ${reset} geschlossen.`,
     );
-    lines.push(`Danach schließt die Online-Buchung bis zum ${reset}.`);
   } else {
     lines.push(
-      `Kontingent und Kulanz (${num(u.grace)}) sind aufgebraucht. Die Online-Buchung ist${several ? " für alle Standorte" : ""} bis zum ${reset} geschlossen.`,
+      `Das Kontingent reicht seit mehr als zwei Monaten nicht: Die Online-Buchung ist${several ? " für alle Standorte" : ""} bis zum ${reset} geschlossen.`,
     );
     lines.push("Mit einem Reservierungspaket oder einem höheren Tarif öffnet sie sofort wieder.");
   }

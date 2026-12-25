@@ -62,7 +62,11 @@ export const MAX_RESTAURANTS = Math.max(...PLAN_LIST.map((p) => p.restaurantLimi
 export const METERED_PLANS = PLAN_LIST.filter((p) => p.reservationQuota != null);
 export const UNLIMITED_PLAN = PLAN_LIST.find((p) => p.reservationQuota == null);
 
-/** "Starter 10, Pro 40": the free allowance after the quota, per plan. */
+/** What a used-up quota means, on the pricing page, in the plan finder and in the help. */
+export const QUOTA_USED_UP =
+  "Ist das Kontingent verbraucht, können Ihre Gäste weiter reservieren. Erst wenn es zwei Monate in Folge nicht reicht, schließt die Online-Buchung im dritten Monat am Limit.";
+
+/** "Starter 10, Pro 40": what is still let through after the quota before booking closes, per plan. */
 export const GRACE_BY_PLAN = METERED_PLANS.map((p) => `${p.name} ${p.graceReservations}`).join(", ");
 
 /** "10 €" for one pack and "5 €" for the loyalty add-on. */

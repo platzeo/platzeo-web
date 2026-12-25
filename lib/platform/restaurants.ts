@@ -10,7 +10,6 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
-  billingPeriods,
   organisations,
   reservationUsage,
   reservations,
@@ -20,6 +19,7 @@ import {
 } from "@/lib/db/schema";
 import type { GateClosedReason } from "@/lib/billing/gate";
 import { planName } from "@/lib/billing/plans";
+import { loadUsages } from "@/lib/billing/quota";
 import { orphanBillingState, resolveBillingState, type PausedReason } from "@/lib/billing/state";
 import { billingPeriodFor, formatPeriod } from "@/lib/billing/time";
 import { matchesSearch } from "@/lib/search";
@@ -171,31 +171,17 @@ export async function loadPlatformRestaurants(
     .orderBy(asc(restaurants.createdAt), asc(restaurants.id));
 
   const orgIds = [...new Set(base.map((r) => r.orgId).filter((id): id is string => !!id))];
-  const [orgRows, periodRows] = orgIds.length
-    ? await Promise.all([
-        db.select().from(organisations).where(inArray(organisations.id, orgIds)),
-        db
-          .select({
-            orgId: billingPeriods.orgId,
-            used: billingPeriods.used,
-            packUsed: billingPeriods.packUsed,
-            overage: billingPeriods.overage,
-          })
-          .from(billingPeriods)
-          .where(and(eq(billingPeriods.period, period), inArray(billingPeriods.orgId, orgIds))),
-      ])
-    : [[], []];
+  const [orgRows, usageByOrg] = await Promise.all([
+    orgIds.length ? db.select().from(organisations).where(inArray(organisations.id, orgIds)) : [],
+    loadUsages(orgIds, period),
+  ]);
   const orgById = new Map(orgRows.map((o) => [o.id, o]));
   const stateByOrg = new Map(orgRows.map((o) => [o.id, resolveBillingState(o, now)]));
-  const usageByOrg = new Map(periodRows.map((u) => [u.orgId, u]));
 
   const rows = base.map((r): PlatformRestaurantRow => {
     const org = r.orgId ? orgById.get(r.orgId) : undefined;
     const state = (r.orgId ? stateByOrg.get(r.orgId) : null) ?? orphanBillingState();
-    const counter = r.orgId ? usageByOrg.get(r.orgId) : undefined;
-    const usageNow = counter
-      ? { period, used: counter.used, packUsed: counter.packUsed, overage: counter.overage }
-      : null;
+    const usageNow = (r.orgId && usageByOrg.get(r.orgId)) || null;
     return {
       id: r.id,
       slug: r.slug,

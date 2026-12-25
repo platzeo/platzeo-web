@@ -5,7 +5,8 @@
  * the API tests).
  */
 import { eq } from "drizzle-orm";
-import { billingPeriodFor } from "@/lib/billing/time";
+import { planOf } from "@/lib/billing/plans";
+import { billingPeriodFor, previousBillingPeriod } from "@/lib/billing/time";
 import { db, schema } from "../helpers/db";
 import { uniqueEmail } from "../helpers/env";
 import {
@@ -37,6 +38,8 @@ export async function billingWorld(
   options: {
     restaurants?: number;
     usage?: { used?: number; packUsed?: number; overage?: number };
+    /** So many months right before this one were above the limit. */
+    monthsOver?: number;
   } = {},
 ): Promise<BillingWorld> {
   const status = overrides.billingStatus ?? "active";
@@ -78,6 +81,11 @@ export async function billingWorld(
 
   if (options.usage) {
     await db.insert(schema.billingPeriods).values({ orgId: org.id, period: billingPeriodFor(), ...options.usage });
+  }
+  const quota = planOf(org.plan).reservationQuota ?? 0;
+  for (let i = 0, period = billingPeriodFor(); i < (options.monthsOver ?? 0); i++) {
+    period = previousBillingPeriod(period);
+    await db.insert(schema.billingPeriods).values({ orgId: org.id, period, used: quota, overage: 10, quota });
   }
   return { org, restaurants, owner };
 }

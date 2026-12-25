@@ -91,8 +91,8 @@ test("overview: every section shows the organisations behind its number", async 
   const goneName = await rename(gone.org.id, `Gekündigt ${id}`);
   const exempt = await billingWorld({ billingExempt: true });
   const exemptName = await rename(exempt.org.id, `Freigestellt ${id}`);
-  const metered = await billingWorld({}, { usage: { used: 50, overage: 4 } });
-  const meteredName = await rename(metered.org.id, `Kulanz ${id}`);
+  const metered = await billingWorld({}, { usage: { used: 50, overage: 4 }, monthsOver: 1 });
+  const meteredName = await rename(metered.org.id, `Überzogen ${id}`);
 
   await asPlatform(context, "platform_admin");
   await page.goto("/platform/overview");
@@ -122,7 +122,7 @@ test("overview: every section shows the organisations behind its number", async 
   await expect(section(page, "abgaenge")).toContainText("Abonnement beendet");
 
   const usage = section(page, "nutzung").getByRole("row").filter({ hasText: meteredName });
-  await expect(usage).toContainText("50 von 50 · 4 von 10 Kulanz");
+  await expect(usage).toContainText("54 von 50 · schon im Vormonat über dem Limit");
   await expect(usage.getByRole("img")).toBeVisible();
   await expect(section(page, "nutzung").getByRole("row").filter({ hasText: exemptName })).toContainText("nicht gezählt (freigestellt");
 

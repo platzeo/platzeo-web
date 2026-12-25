@@ -12,6 +12,7 @@ import {
   createTrialOrg,
   notificationsOf,
   orgRow,
+  setMonthsOver,
   setUsage,
   mailText,
 } from "../helpers/billing";
@@ -192,9 +193,10 @@ describe("usage mails (safety net for the booking request)", () => {
     await setUsage(eighty.id, { used: 44 });
     const full = await createOrg({ plan: "starter" });
     await setUsage(full.id, { used: 50 });
-    const grace = await createOrg({ plan: "starter" });
-    await setUsage(grace.id, { used: 50, overage: 3 });
+    const packsEmpty = await createOrg({ plan: "starter" });
+    await setUsage(packsEmpty.id, { used: 50, packUsed: 50, overage: 3 });
     const stopped = await createOrg({ plan: "pro" });
+    await setMonthsOver(stopped.id, 2, 200);
     await setUsage(stopped.id, { used: 200, overage: 40 });
     const fine = await createOrg({ plan: "starter" });
     await setUsage(fine.id, { used: 39 });
@@ -204,21 +206,21 @@ describe("usage mails (safety net for the booking request)", () => {
     await setUsage(withCredits.id, { used: 50, overage: 10 });
 
     const report = await runTwice(now);
-    expect(report.quotaMails).toBe(1 + 1 + 2 + 3 + 0 + 0 + 2);
+    expect(report.quotaMails).toBe(1 + 1 + 2 + 1 + 0 + 0 + 1);
 
     expect((await subjects(eighty.billingEmail)).map((s) => s.slice(0, 4))).toEqual(["80 %"]);
     expect((await subjects(full.billingEmail)).map((s) => s.slice(0, 20))).toEqual(["Ihr Monatskontingent"]);
-    expect((await subjects(grace.billingEmail)).length).toBe(2);
+    expect(await subjects(packsEmpty.billingEmail)).toContain("Ihr Guthaben an Reservierungen ist aufgebraucht");
     const stoppedSubjects = await subjects(stopped.billingEmail);
-    expect(stoppedSubjects.some((s) => s.startsWith("Online-Reservierung pausiert bis"))).toBe(true);
-    expect(stoppedSubjects).toHaveLength(3);
+    expect(stoppedSubjects).toHaveLength(1);
+    expect(stoppedSubjects[0]).toMatch(/^Online-Reservierung geschlossen bis/);
     expect(await mailsTo(fine.billingEmail)).toEqual([]);
     expect(await mailsTo(max.billingEmail)).toEqual([]);
     // Credits left: booking is not stopped, so no "stopped" mail.
-    expect((await subjects(withCredits.billingEmail)).some((s) => s.startsWith("Online-Reservierung pausiert"))).toBe(false);
+    expect((await subjects(withCredits.billingEmail)).some((s) => s.startsWith("Online-Reservierung geschlossen"))).toBe(false);
 
-    const stopMail = (await mailsTo(stopped.billingEmail)).find((m) => m.subject.startsWith("Online-Reservierung pausiert"))!;
-    expect(mailText(stopMail)).toContain("50 zusätzlichen Reservierungen für 10 €");
+    const stopMail = (await mailsTo(stopped.billingEmail)).find((m) => m.subject.startsWith("Online-Reservierung geschlossen"))!;
+    expect(mailText(stopMail)).toContain("50 zusätzliche Reservierungen kosten einmalig 10 €");
   });
 });
 

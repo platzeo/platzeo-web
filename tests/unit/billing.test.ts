@@ -28,7 +28,7 @@ import {
 } from "@/lib/billing/time";
 import { resolveBillingState, type OrganisationRow } from "@/lib/billing/state";
 import { bookingGate, hasAddon, loyaltyAccess, staffMayCreate, tenantAccess, tenantLockout } from "@/lib/billing/gate";
-import { isMetered, quotaStatus } from "@/lib/billing/quota";
+import { isMetered, quotaStatus, type PastMonth } from "@/lib/billing/quota";
 import { classifyPrice } from "@/lib/billing/stripe-prices";
 import { snapshotOf } from "@/lib/billing/subscription";
 import { subscription } from "../fixtures/stripe/events";
@@ -234,7 +234,7 @@ describe("billing state: transitions happen by the clock, not by a cron", () => 
   });
 });
 
-describe("quota phases: plan, pack credits, grace, stopped", () => {
+describe("quota phases: plan, pack credits, above the limit, closed", () => {
   const starter = (extra: Partial<OrganisationRow> = {}) => resolveBillingState(org(extra), NOW);
   const usage = (used: number, overage = 0) => ({ period: "2026-10-01", used, packUsed: 0, overage });
 
@@ -247,10 +247,49 @@ describe("quota phases: plan, pack credits, grace, stopped", () => {
     expect(quotaStatus(starter({ packCredits: 3 }), usage(50))).toMatchObject({ phase: "pack", packCredits: 3 });
   });
 
-  it("falls back to the free grace allowance, then stops", () => {
-    expect(quotaStatus(starter(), usage(50))).toMatchObject({ phase: "grace", grace: 10, graceLeft: 10 });
-    expect(quotaStatus(starter(), usage(50, 9))).toMatchObject({ phase: "grace", graceLeft: 1 });
-    expect(quotaStatus(starter(), usage(50, 10))).toMatchObject({ phase: "stopped", graceLeft: 0 });
+  /** A finished month, 13 above the quota unless said otherwise. */
+  const month = (values: Partial<PastMonth> = {}): PastMonth => ({ quota: 50, counted: 63, credits: 0, ...values });
+  const phaseAfter = (before: PastMonth[], state = starter(), now = usage(50, 500)) => quotaStatus(state, { ...now, before }).phase;
+
+  it("lets guests book without an end in the first and second month above the limit, and closes in the third", () => {
+    expect(quotaStatus(starter(), usage(50, 13))).toMatchObject({ phase: "over", used: 63, over: 13, monthsOver: 0 });
+    expect(phaseAfter([])).toBe("over");
+    expect(phaseAfter([month()])).toBe("over");
+    expect(phaseAfter([month(), month()])).toBe("stopped");
+    // Before it closes, the grace: ten on Starter.
+    const third = (overage: number) => quotaStatus(starter(), { ...usage(50, overage), before: [month(), month()] });
+    expect(third(0)).toMatchObject({ phase: "grace", graceLeft: 10 });
+    expect(third(9)).toMatchObject({ phase: "grace", graceLeft: 1 });
+    expect(third(10)).toMatchObject({ phase: "stopped", graceLeft: 0 });
+    // One above is enough for a month to count, whether or not the grace was used up.
+    expect(phaseAfter([month({ counted: 51 }), month({ counted: 51 })])).toBe("stopped");
+  });
+
+  it("starts anew after a month at or below the limit, and after a month nobody counted", () => {
+    expect(phaseAfter([month({ counted: 50 }), month()])).toBe("over");
+    expect(phaseAfter([month(), month({ counted: 49 })])).toBe("over");
+    expect(phaseAfter([month({ quota: null, counted: 0 }), month()])).toBe("over");
+  });
+
+  it("counts a month as covered by the pack credits it had left, and reopens with a new pack", () => {
+    expect(phaseAfter([month({ credits: 13 }), month()])).toBe("over");
+    expect(phaseAfter([month({ credits: 12 }), month()])).toBe("stopped");
+    expect(phaseAfter([month(), month()], starter({ packCredits: 50 }))).toBe("pack");
+  });
+
+  it("starts anew on a higher plan, not on a lower one", () => {
+    const pro = starter({ plan: "pro" });
+    expect(phaseAfter([month(), month()], pro, usage(200, 500))).toBe("over");
+    expect(phaseAfter([month({ quota: 200, counted: 210 }), month()], pro, usage(200, 500))).toBe("over");
+    const onPro = month({ quota: 200, counted: 210 });
+    expect(phaseAfter([onPro, onPro])).toBe("stopped");
+    // Raised in between and lowered again: the month before the raise is out.
+    expect(phaseAfter([onPro, month()])).toBe("over");
+  });
+
+  it("has no free place while others are above the quota", () => {
+    // Five of the plan were cancelled, 13 above it still count.
+    expect(quotaStatus(starter(), usage(45, 13))).toMatchObject({ phase: "over", used: 58, planLeft: 0 });
   });
 
   it("does not meter the trial, Max or exempt organisations", () => {
@@ -265,7 +304,8 @@ describe("quota phases: plan, pack credits, grace, stopped", () => {
 
 describe("booking gate", () => {
   const active = resolveBillingState(org(), NOW);
-  const full = { period: "2026-10-01", used: 50, packUsed: 0, overage: 10 };
+  const above = { quota: 50, counted: 51, credits: 0 };
+  const full = { period: "2026-10-01", used: 50, packUsed: 0, overage: 10, before: [above, above] };
 
   it("is open for a restaurant in service with quota left", () => {
     expect(bookingGate(openRestaurant, active, { period: "2026-10-01", used: 49, packUsed: 0, overage: 0 })).toEqual({ open: true });

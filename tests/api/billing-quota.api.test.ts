@@ -1,6 +1,6 @@
 /**
  * The reservation quota and the booking gate, through the real HTTP routes
- * of the test server: counting at the limit, pack credits, grace, the stop,
+ * of the test server: counting at and above the limit, pack credits, the stop,
  * release on cancel, parallel bookings, and what a guest sees while booking
  * is closed.
  */
@@ -17,6 +17,7 @@ import {
   grantCredits,
   ledgerOf,
   orgRow,
+  setMonthsOver,
   setUsage,
   usageRow,
   type Organisation,
@@ -95,14 +96,46 @@ describe("counting online reservations", () => {
     expect(ledger.at(-1)).toMatchObject({ delta: -1, reason: "consume", balanceAfter: 1, reservationId: r51.json<{ id: string }>().id });
   });
 
-  it("grants 10 free reservations after quota and credits, then closes online booking", async () => {
+  it("takes every reservation above the limit in the second month in a row, also 20 at the same moment", async () => {
     const org = await createOrg({ plan: "starter" });
     const { restaurant } = await createOrgRestaurant(org.id);
+    await setMonthsOver(org.id, 1);
+    await setUsage(org.id, { used: 49 });
+
+    const results = await Promise.all(
+      Array.from({ length: 20 }, (_, i) => reserve(restaurant.slug, booking({ date: dateIn(3 + i), time: "18:00" }))),
+    );
+    expect(results.map((r) => r.status)).toEqual(Array(20).fill(201));
+    expect(await usageRow(org.id)).toMatchObject({ used: 50, packUsed: 0, overage: 19, quota: 50 });
+    expect(await reservationCount(restaurant.id)).toBe(20);
+
+    const mail = await waitForMail({ to: org.billingEmail, subject: "Ihr Monatskontingent für" });
+    expect(mailText(mail)).toContain("Ihre Gäste können trotzdem weiter online reservieren");
+    expect(mailText(mail)).toContain("schließt die Online-Reservierung im");
+    expect(mailText(mail)).toContain("Der Tarif Pro mit 200 Online-Reservierungen kostet 28 €");
+    expect((await subjects(org.billingEmail)).filter((s) => s.startsWith("Ihr Monatskontingent"))).toHaveLength(1);
+  });
+
+  it("remembers the quota of a finished month and the pack credits it ended with", async () => {
+    const org = await createOrg({ plan: "starter" });
+    await setUsage(org.id, { used: 50, overage: 5, quota: 50 });
+    const [y, m] = billing.time.billingPeriodFor().split("-").map(Number);
+    const next = billing.time.billingPeriodFor(new Date(Date.UTC(y, m, 15)));
+    const thisMonth = async () => (await billing.quota.loadUsage(org.id, next)).before?.[0];
+    expect(await thisMonth()).toEqual({ quota: 50, counted: 55, credits: 0 });
+    await grantCredits(org.id, 50);
+    expect(await thisMonth()).toEqual({ quota: 50, counted: 55, credits: 50 });
+  });
+
+  it("lets 10 more through in the third month in a row, then closes online booking", async () => {
+    const org = await createOrg({ plan: "starter" });
+    const { restaurant } = await createOrgRestaurant(org.id);
+    await setMonthsOver(org.id, 2);
     await setUsage(org.id, { used: 50 });
 
     for (let i = 0; i < 10; i++) {
       const res = await reserve(restaurant.slug);
-      expect(res.status, `grace reservation ${i + 1}`).toBe(201);
+      expect(res.status, `reservation ${i + 1} above the quota`).toBe(201);
       expect((await usageOf(res.json<{ id: string }>().id))?.bucket).toBe("overage");
     }
     expect(await usageRow(org.id)).toMatchObject({ used: 50, overage: 10 });
@@ -119,10 +152,10 @@ describe("counting online reservations", () => {
     expect(await usageRow(org.id)).toMatchObject({ used: 50, overage: 10 });
 
     // The owners were told at each step, once.
-    await waitForMail({ to: org.billingEmail, subject: "Online-Reservierung pausiert bis" });
+    await waitForMail({ to: org.billingEmail, subject: "Online-Reservierung geschlossen bis" });
     const got = await subjects(org.billingEmail);
-    expect(got.filter((s) => s.startsWith("Kontingent und Guthaben aufgebraucht"))).toHaveLength(1);
-    expect(got.filter((s) => s.startsWith("Online-Reservierung pausiert bis"))).toHaveLength(1);
+    expect(got.filter((s) => s.startsWith("Ihr Monatskontingent"))).toHaveLength(1);
+    expect(got.filter((s) => s.startsWith("Online-Reservierung geschlossen bis"))).toHaveLength(1);
 
     // A pack opens booking again at once.
     await grantCredits(org.id, 50);
@@ -132,6 +165,7 @@ describe("counting online reservations", () => {
   it("lets exactly the remaining allowance through when 20 guests book at the same moment", async () => {
     const org = await createOrg({ plan: "starter" });
     const { restaurant } = await createOrgRestaurant(org.id);
+    await setMonthsOver(org.id, 2);
     await setUsage(org.id, { used: 49 });
 
     // Different dates: the per-date booking lock does not serialise these.
@@ -159,6 +193,7 @@ describe("counting online reservations", () => {
   it("never spends the same pack credit twice under parallel bookings", async () => {
     const org = await createOrg({ plan: "starter" });
     const { restaurant } = await createOrgRestaurant(org.id);
+    await setMonthsOver(org.id, 2);
     await setUsage(org.id, { used: 50, overage: 10 });
     await grantCredits(org.id, 3);
 
@@ -294,9 +329,10 @@ describe("giving the unit back", () => {
     expect(ledger.at(-1)?.reservationId).toBe(id);
   });
 
-  it("gives a grace unit back as well, which reopens booking", async () => {
+  it("gives a unit above the quota back as well, which reopens booking", async () => {
     const org = await createOrg({ plan: "starter" });
     const { restaurant } = await createOrgRestaurant(org.id);
+    await setMonthsOver(org.id, 2);
     await setUsage(org.id, { used: 50, overage: 9 });
     const { token } = await bookAndGetManageToken(restaurant.slug);
     expect((await reserve(restaurant.slug)).status).toBe(403);
@@ -353,6 +389,7 @@ describe("what a guest sees while online booking is closed", () => {
     const cancelled = await createOrg({ billingStatus: "cancelled", pausedAt: new Date(), pausedReason: "subscription_ended" });
     const overdue = await createOrg({ billingStatus: "past_due", pastDueSince: new Date(Date.now() - 15 * DAY_MS) });
     const quota = await createOrg({ plan: "starter" });
+    await setMonthsOver(quota.id, 2);
     await setUsage(quota.id, { used: 50, overage: 10 });
     const limited = await createOrg({ plan: "starter" });
     const locked = await createOrg({ plan: "pro" });
@@ -360,7 +397,7 @@ describe("what a guest sees while online booking is closed", () => {
       ["trial ended an hour ago", (await createOrgRestaurant(trialExpired.id)).restaurant.slug, { extrasClosed: true }],
       ["subscription ended", (await createOrgRestaurant(cancelled.id)).restaurant.slug, { extrasClosed: true }],
       ["payment 15 days overdue", (await createOrgRestaurant(overdue.id)).restaurant.slug, { extrasClosed: true }],
-      ["quota, credits and grace used up", (await createOrgRestaurant(quota.id)).restaurant.slug, { extrasClosed: false }],
+      ["quota used up in the third month in a row", (await createOrgRestaurant(quota.id)).restaurant.slug, { extrasClosed: false }],
       ["over the plan's restaurant limit", (await createOrgRestaurant(limited.id, { overPlanLimit: true })).restaurant.slug, { extrasClosed: true }],
       ["locked by the platform", (await createOrgRestaurant(locked.id, { status: "suspended" })).restaurant.slug, { extrasClosed: true }],
       ["archived by its organisation", (await createOrgRestaurant(locked.id, { status: "archived" })).restaurant.slug, { extrasClosed: true }],
@@ -556,7 +593,7 @@ describe("billing routes", () => {
       status: "active",
       canManage: true,
       plan: { id: "starter", name: "Starter", priceCents: 800, reservationQuota: 50, restaurantLimit: 1 },
-      usage: { metered: true, phase: "plan", used: 37, quota: 50, planLeft: 13, packCredits: 50, grace: 10 },
+      usage: { metered: true, phase: "plan", used: 37, quota: 50, planLeft: 13, packCredits: 50, monthsOver: 0 },
       credits: { balance: 50 },
       subscription: { exists: true, cancelAtPeriodEnd: false },
       restaurants: [{ id: restaurant.id, overPlanLimit: false }],
@@ -716,6 +753,7 @@ describe("staff entries while paused", () => {
     const recent = await createOrg({ billingStatus: "paused", pausedReason: "trial_expired", pausedAt: new Date(Date.now() - 6 * DAY_MS) });
     const old = await createOrg({ billingStatus: "paused", pausedReason: "trial_expired", pausedAt: new Date(Date.now() - 8 * DAY_MS) });
     const full = await createOrg({ plan: "starter" });
+    await setMonthsOver(full.id, 2);
     await setUsage(full.id, { used: 50, overage: 10 });
 
     const check = billing.gate.staffCreateBlockedResponse;
