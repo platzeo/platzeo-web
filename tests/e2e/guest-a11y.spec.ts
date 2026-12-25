@@ -20,6 +20,8 @@ async function problems(page: Page, where: string): Promise<string[]> {
 }
 
 const freeDay = (page: Page) => page.locator("[data-date]:not([disabled])").first();
+/** The booking page on tomorrow: in the evening 18:00 today is over, or too close to change it online. */
+const tomorrow = (slug: string) => tenantUrl(slug, `/?date=${addDaysStr(todayStr(), 1)}`);
 const next = (page: Page) => page.getByRole("button", { name: "Weiter", exact: true });
 
 test("axe finds nothing on the way from the booking to the changed visit, whatever the brand colour", async ({ page, context }) => {
@@ -30,7 +32,7 @@ test("axe finds nothing on the way from the booking to the changed visit, whatev
   for (const [primaryColor, themeMode, buttonStyle] of [["#ffd400", "light", "filled"], ["#0a0a14", "dark", "soft"], ["#e63946", "light", "outlined"]]) {
     const { restaurant } = await createBookableRestaurant({ name: "Gasthaus Hören", primaryColor, themeMode, buttonStyle, address: "Marktplatz 4", phone: "+49 5121 5550100", maxPartySize: 4, groupRequestsEnabled: true });
     const email = uniqueEmail("axe");
-    await page.goto(tenantUrl(restaurant.slug));
+    await page.goto(tomorrow(restaurant.slug));
     await page.getByRole("button", { name: "18:00", exact: true }).click();
     await look(`${primaryColor} start`);
     await next(page).click();
@@ -144,7 +146,7 @@ test("axe finds nothing in the directory: the search, a town, a restaurant", asy
 
 test("a guest books with the keyboard alone", async ({ page }) => {
   const { restaurant } = await createBookableRestaurant({ name: "Gasthaus Tasten" });
-  await page.goto(tenantUrl(restaurant.slug));
+  await page.goto(tomorrow(restaurant.slug));
   await expect(page.getByRole("button", { name: "18:00", exact: true })).toBeVisible();
   // The month is one stop of the Tab key, the arrows go through its days.
   await expect(page.locator("[data-date][tabindex='0']")).toHaveCount(1);
