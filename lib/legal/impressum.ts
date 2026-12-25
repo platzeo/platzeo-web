@@ -212,14 +212,15 @@ export function compactImpressum(data: ImpressumData | null | undefined): Impres
 
 type Profile = { address?: string | null; city?: string | null; phone?: string | null; email?: string | null };
 
-/** What the profile says about the Impressum's fields. Its address is free text, often with postcode and town. */
+/** What the profile says about the Impressum's fields. The postcode stands with the address or with the town. */
 export function impressumFromProfile(profile: Profile): ImpressumData {
   const address = (profile.address ?? "").trim();
-  const [, street, postalCode, town] = /^(.+?)[,\s]+(\d{5})(?:\s+(.+))?$/.exec(address) ?? [];
+  const [, street, codeInAddress, townInAddress] = /^(.+?)[,\s]+(\d{5})(?:\s+(.+))?$/.exec(address) ?? [];
+  const [, codeInCity, city = ""] = /^(?:(\d{5})\s+)?(.*)$/.exec((profile.city ?? "").trim()) ?? [];
   return {
     street: (street ?? address).replace(/,\s*$/, ""),
-    postalCode: postalCode ?? "",
-    city: (town ?? profile.city ?? "").trim(),
+    postalCode: codeInAddress ?? codeInCity ?? "",
+    city: townInAddress ?? city,
     phone: (profile.phone ?? "").trim(),
     email: (profile.email ?? "").trim(),
   };

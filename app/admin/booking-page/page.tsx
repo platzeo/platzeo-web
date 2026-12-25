@@ -558,7 +558,7 @@ function BookingPageEditor() {
         {/* Tab navigation. A column beside the editor only from `xl` up:
             below that the width goes to preview and settings, and status
             and tabs form a row above them. */}
-        <aside className="flex flex-wrap items-center gap-x-3 xl:block xl:w-56 px-4 md:px-5 xl:py-6 flex-shrink-0 md:border-b xl:border-b-0 xl:border-r border-[var(--color-surface-container)]">
+        <aside className="flex flex-wrap items-center gap-x-3 xl:block xl:w-[16.5rem] px-4 md:px-5 xl:py-6 flex-shrink-0 md:border-b xl:border-b-0 xl:border-r border-[var(--color-surface-container)]">
           <div className="w-full md:w-auto md:px-3 py-3 xl:pt-0 xl:pb-5">
             <label className="flex items-center justify-between gap-3 cursor-pointer">
               <span className="text-sm text-[var(--color-on-surface)]">

@@ -31,6 +31,7 @@ type Draft = {
   impressumUrl?: string | null;
   privacyUrl?: string | null;
   impressum?: unknown;
+  bookingPageActive?: boolean | null;
   address?: string | null;
   city?: string | null;
   phone?: string | null;
@@ -218,8 +219,8 @@ function LegalStatus({ draft, saved }: { draft: Draft; saved: Draft | null }) {
         <>
           {missing.includes("legalForm")
             ? "Ihre Buchungsseite braucht ein Impressum. Tragen Sie den Link zu Ihrem eigenen ein, oder wählen Sie Ihre Rechtsform."
-            : `Für das Impressum fehlen noch: ${missingSentence(missing)}.`}{" "}
-          Ohne Impressum lässt sich die Buchungsseite nicht einschalten.
+            : `Für das Impressum fehlen noch: ${missingSentence(missing)}.`}
+          {draft.bookingPageActive === false && " Ohne Impressum lässt sich die Buchungsseite nicht einschalten."}
         </>
       ) : stored && draft.slug ? (
         <a href={generatedImpressumUrl(draft.slug)} target="_blank" rel="noopener noreferrer" className={LINK}>
