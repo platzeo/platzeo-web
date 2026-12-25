@@ -122,6 +122,8 @@ type Payload = {
   previous?: string;
   previousPartySize?: number;
   byGuest?: boolean;
+  /** The restaurant said yes to a change. */
+  change?: boolean;
   /** An offer to the waitlist the restaurant took back. */
   withdrawn?: boolean;
   ending?: "declined" | "guest" | "expired";
@@ -513,7 +515,11 @@ async function buildReservation(row: GuestMailRow, now: Date): Promise<BuiltGues
     case "reservation.invited":
     case "reservation.unpaid":
     case "reservation.refund": {
-      const common = { ...paymentCommon(restaurant, guest, lang), visit: zonedDateTime(reservation.date, reservation.time.slice(0, 5)) };
+      const common = {
+        ...paymentCommon(restaurant, guest, lang),
+        visit: zonedDateTime(reservation.date, reservation.time.slice(0, 5)),
+        changedTo: payload.change ? reservation.partySize : null,
+      };
       const mail = await moneyMail(kind, { type: "reservation", id: reservation.id }, common, moneyContext(restaurant, payload, now));
       return mail ? built(mail) : { skip: "outdated" };
     }
