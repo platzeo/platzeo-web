@@ -23,6 +23,7 @@ import { shortCode, showCode } from "./code";
 import { CLOSED, balanceOf, entityOf, isFrozen, type Voucher } from "./ledger";
 import { noticeAsText, noticeLinkText, withdrawalFunction, withdrawalNotice } from "./legal";
 import type { VoucherSheet } from "./pdf";
+import { withdrawnByBuyer } from "./withdrawal";
 import { formatValidUntil, voucherTitle } from "./rules";
 
 /** Everything on the printed sheet, as the restaurant is now. */
@@ -78,6 +79,8 @@ export type VoucherMailPayload = {
   /** It goes to another address from now on; the one so far is in `snapshot`. */
   moved?: boolean;
   snapshot?: { email?: string };
+  /** Who withdrew from the purchase, shortened. */
+  by?: string;
 };
 
 export async function voucherMail(kind: GuestMailKind, voucherId: string, payload: VoucherMailPayload): Promise<BuiltVoucherMail> {
@@ -186,6 +189,49 @@ export async function voucherMail(kind: GuestMailKind, voucherId: string, payloa
   );
   const name = guestTyped(voucher.recipientName);
   const words = guestTyped(voucher.message);
+  if (kind === "voucher.withdrawn") {
+    const by = h(payload.by ?? "");
+    const amount = formatCents(voucher.value, lang);
+    return {
+      to,
+      label,
+      message: () =>
+        send(
+          en ? `Withdrawal for your voucher from ${restaurant.name}` : `Widerruf zu Ihrem Gutschein von ${restaurant.name}`,
+          [
+            headline(en ? "Somebody withdrew from the purchase of your voucher" : "Der Kauf Ihres Gutscheins wurde widerrufen"),
+            paragraph(
+              en
+                ? `This is about your voucher for ${amount}. The withdrawal came with the address ${by}, which is not yours.`
+                : `Es geht um Ihren Gutschein über ${amount}. Der Widerruf kam mit der Adresse ${by}, das ist nicht Ihre.`,
+            ),
+            paragraph(en ? "If that was not you, please tell the restaurant. The voucher still counts until then." : "Waren Sie das nicht, sagen Sie bitte dem Restaurant Bescheid. Der Gutschein gilt bis dahin weiter."),
+          ],
+          false,
+        ),
+    };
+  }
+  if (kind === "voucher.unaddressed") {
+    if (left === 0) return { skip: "outdated" };
+    return {
+      to,
+      label,
+      message: () =>
+        send(
+          en ? `Your voucher from ${restaurant.name} needs you` : `Bitte geben Sie Ihren Gutschein von ${restaurant.name} selbst weiter`,
+          [
+            headline(en ? "Please pass on your voucher yourself" : "Bitte geben Sie Ihren Gutschein selbst weiter"),
+            paragraph(
+              en
+                ? "We were to send it on the day you chose. The address for that was deleted, so it does not go out by itself any more. The voucher is valid and attached."
+                : "Wir sollten ihn an dem Tag verschicken, den Sie gewählt haben. Die Adresse dafür wurde gelöscht, deshalb geht er nicht mehr von selbst hinaus. Der Gutschein gilt und hängt an.",
+            ),
+            facts,
+          ],
+          "sheet",
+        ),
+    };
+  }
   if (kind === "voucher.waiting" || kind === "voucher.undelivered") {
     if (left === 0 || !voucher.deliverTo || (kind === "voucher.waiting" && voucher.deliveredAt)) return { skip: "outdated" };
     const whom = h(voucher.deliverTo);
@@ -317,7 +363,11 @@ const SOMEWHERE_OPEN = sql`EXISTS (
     AND r."status"::text NOT IN (${sql.join(CLOSED.map((s) => sql`${s}`), sql`, `)})
 )`;
 
-/** The cron: in the morning of the day, or as soon as possible after it. While no restaurant is open it waits, and the buyer hears of that once. */
+/**
+ * The cron: in the morning of the day, or as soon as possible after it. While
+ * no restaurant is open it waits, and the buyer hears of that once. It also
+ * waits while the buyer wants the money back.
+ */
 export async function deliverDue(now: Date = new Date()): Promise<number> {
   const today = dateStrInTz(now);
   const day = minuteOfDayInTz(now) >= FROM_MINUTE ? lte(vouchers.deliverOn, today) : lt(vouchers.deliverOn, today);
@@ -330,7 +380,7 @@ export async function deliverDue(now: Date = new Date()): Promise<number> {
       .returning();
     for (const voucher of waiting) if (voucher.buyerEmail) await queueVoucherMail(tx, "voucher.waiting", voucher, { now });
   });
-  const due = and(onTheDay, SOMEWHERE_OPEN);
+  const due = and(onTheDay, SOMEWHERE_OPEN, not(withdrawnByBuyer()));
   const rows = await db.select({ id: vouchers.id }).from(vouchers).where(due).limit(200);
   let sent = 0;
   for (const { id } of rows) {

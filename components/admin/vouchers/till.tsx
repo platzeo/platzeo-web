@@ -132,7 +132,7 @@ export function Till({ code: given, onChanged }: { code: string | null; onChange
                 War bis {formatValidUntil(voucher.validUntil, "de")} gültig. Sie können ihn trotzdem annehmen.
               </p>
             )}
-            {voucher.withdrawn && <p className="text-sm font-medium text-[var(--color-error)] pt-1">Der Käufer hat den Kauf widerrufen. Bitte klären Sie das, bevor Sie einlösen.</p>}
+            {voucher.withdrawn && <p className="text-sm font-medium text-[var(--color-error)] pt-1">Zu diesem Gutschein liegt ein Widerruf vor. Bitte klären Sie das, bevor Sie einlösen.</p>}
             {voucher.frozen && <p className="text-sm font-medium text-[var(--color-error)] pt-1">Der Kauf wird gerade bei der Bank geprüft, bis dahin geht nichts.</p>}
           </div>
           {voucher.balance > 0 && !voucher.frozen && (

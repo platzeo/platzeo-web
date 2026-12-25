@@ -19,6 +19,9 @@ import { MAX_MESSAGE, MAX_NAME, mayBuy, type VoucherSettings } from "@/lib/vouch
 
 const euro = (cents: number) => formatCents(cents, "de");
 
+/** Without an answer nobody may think that it failed. */
+const UNCLEAR = "Ob der Gutschein verkauft wurde, ist nicht sicher. Bitte tippen Sie noch einmal, es wird nur einer verkauft. Bevor Sie das Fenster schließen, sehen Sie in der Liste nach.";
+
 export function SellVoucherModal({ settings, onClose, onSold }: { settings: VoucherSettings; onClose: () => void; onSold: () => void }) {
   const [amount, setAmount] = useState("");
   const [paidWith, setPaidWith] = useState<"cash" | "card">("cash");
@@ -42,15 +45,17 @@ export function SellVoucherModal({ settings, onClose, onSold }: { settings: Vouc
       setSold(await api.admin.sellVoucher({ value: cents, paidWith, recipientName: name.trim(), message: message.trim(), buyerEmail: email.trim(), actionId: action.current }));
       onSold();
     } catch (err) {
-      setError(adminErrorMessage(err));
-      if (err instanceof ApiError && err.status === 409) {
+      setError(decided(err) ? adminErrorMessage(err) : UNCLEAR);
+      // If it came through, it is in the list behind this window.
+      if (!decided(err)) onSold();
+      else if (err instanceof ApiError && err.status === 409) {
         // The first press may have come through. Only when that can be seen in the list is the next one a new sale.
         const seen = await api.admin.getVouchers("").then(() => true, () => false);
         if (seen) {
           action.current = null;
           onSold();
         }
-      } else if (decided(err)) action.current = null;
+      } else action.current = null;
     } finally {
       setBusy(false);
     }

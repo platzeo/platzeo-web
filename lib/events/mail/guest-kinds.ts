@@ -81,6 +81,10 @@ export const GUEST_MAIL_KINDS = {
   "voucher.waiting": "Gutschein wartet",
   /** To the buyer: it did not reach the person it is for. */
   "voucher.undelivered": "Gutschein kam nicht an",
+  /** To the buyer: the address it should go to by itself was deleted. */
+  "voucher.unaddressed": "Gutschein ohne Empfänger",
+  /** To the buyer: somebody withdrew from the purchase with another address. */
+  "voucher.withdrawn": "Widerruf mit einer anderen Adresse",
   /** To whoever declared it: that and when it came in. */
   "voucher.withdrawal": "Eingang des Widerrufs",
 

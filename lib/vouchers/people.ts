@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { voucherEntries, vouchers, voucherWithdrawals } from "@/lib/db/schema";
 import { addDaysStr, todayStr } from "@/lib/dates";
 import type { Tx } from "@/lib/events";
+import { queueVoucherMail } from "@/lib/events/mail/guest-queue";
 import { isPlaceholderEmail } from "@/lib/guest-placeholder";
 
 const NOBODY = { recipientName: "", message: "", buyerEmail: null, deliverTo: null };
@@ -23,11 +24,13 @@ export async function vouchersOfGuest(restaurantId: string, email: string) {
 /** What this address declared on "Vertrag widerrufen", for the same export. */
 export async function withdrawalsOfGuest(restaurantId: string, email: string) {
   if (isPlaceholderEmail(email)) return [];
-  return db
+  const rows = await db
     .select()
     .from(voucherWithdrawals)
     .where(and(eq(voucherWithdrawals.restaurantId, restaurantId), eq(sql`lower(${voucherWithdrawals.email})`, email.trim().toLowerCase())))
     .orderBy(voucherWithdrawals.receivedAt);
+  // One statement about several vouchers is one.
+  return rows.filter((r, i) => !r.declarationId || rows.findIndex((o) => o.declarationId === r.declarationId) === i);
 }
 
 /**
@@ -55,7 +58,11 @@ export async function forgetGuest(tx: Tx, restaurantId: string, email: string): 
   await tx.update(vouchers).set({ recipientName: "", message: "", deliverTo: null }).where(and(bought, or(isNull(vouchers.deliverTo), isNotNull(vouchers.giftSentAt), isNotNull(vouchers.giftFailedAt))));
   await tx.update(vouchers).set({ buyerEmail: null }).where(bought);
   await tx.update(voucherWithdrawals).set(NOBODY_WITHDREW).where(and(eq(voucherWithdrawals.restaurantId, restaurantId), eq(sql`lower(${voucherWithdrawals.email})`, address)));
-  await tx.update(vouchers).set({ recipientName: "", message: "", deliverTo: null }).where(and(here, eq(sql`lower(${vouchers.deliverTo})`, address)));
+  const given = and(here, eq(sql`lower(${vouchers.deliverTo})`, address));
+  // One that has not gone out yet was paid for: the buyer passes it on.
+  const planned = await tx.select().from(vouchers).where(and(given, eq(vouchers.status, "active"), isNull(vouchers.deliveredAt), isNotNull(vouchers.buyerEmail)));
+  await tx.update(vouchers).set({ recipientName: "", message: "", deliverTo: null }).where(given);
+  for (const voucher of planned) await queueVoucherMail(tx, "voucher.unaddressed", voucher);
 }
 
 /** "Daten entfernen" on one voucher, for a buyer who is no guest here. It counts as before for whoever has the code. */

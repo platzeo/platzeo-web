@@ -24,6 +24,7 @@ const { giveUp } = await import("@/lib/events/mail/guest-drain");
 const { loadRestaurantExport } = await import("@/lib/export/restaurant-export");
 const { forgetGuest } = await import("@/lib/vouchers/people");
 const { voucherUse } = await import("@/lib/vouchers/settings");
+const { pastRetention, retentionCutoff } = await import("@/lib/guests/retention");
 
 const { auditLog, guestMailOutbox, restaurantMailOutbox, vouchers, voucherSettings, voucherWithdrawals } = schema;
 const A = "/api/admin/vouchers";
@@ -188,6 +189,30 @@ describe("names and words", () => {
     expect(await row(planned.id)).toMatchObject({ buyerEmail: null, recipientName: "Oma Erna", message: "Alles Gute" });
   });
 
+  it("of the person a gift is for go, and the buyer is told to pass it on", async () => {
+    const to = uniqueEmail("erna");
+    const { id } = await sold(owner, 5000, { buyerEmail: uniqueEmail("schenkt") });
+    await db.update(vouchers).set({ deliverTo: to, deliverOn: addDaysStr(todayStr(), 5) }).where(eq(vouchers.id, id));
+    await db.transaction((tx) => forgetGuest(tx, home.restaurant.id, to));
+    expect((await row(id)).deliverTo).toBeNull();
+    expect(await mails(id, "voucher.unaddressed")).toHaveLength(1);
+  });
+
+  it("of a guest nobody has seen for years stay while a gift of theirs has to go out", async () => {
+    const buyerEmail = uniqueEmail("lange-her");
+    const [guest] = await db
+      .insert(schema.guests)
+      .values({ restaurantId: home.restaurant.id, firstName: "Lange", lastName: "Her", email: buyerEmail, createdAt: new Date("2020-01-01T12:00:00Z") })
+      .returning();
+    const due = async () => (await db.select({ id: schema.guests.id }).from(schema.guests).where(and(eq(schema.guests.id, guest.id), pastRetention(retentionCutoff())))).length;
+    const { id } = await sold(owner, 5000, { buyerEmail });
+    const longAgo = new Date("2020-02-01T12:00:00Z");
+    await db.update(vouchers).set({ createdAt: longAgo, issuedAt: longAgo, deliverTo: uniqueEmail("erna"), deliverOn: addDaysStr(todayStr(), 5) }).where(eq(vouchers.id, id));
+    expect(await due()).toBe(0);
+    await db.update(vouchers).set({ deliveredAt: longAgo }).where(eq(vouchers.id, id));
+    expect(await due()).toBe(1);
+  });
+
   it("are refused before paying when they cannot be printed", async () => {
     const order = (json: Json) => request(`/api/booking/${home.restaurant.slug}/vouchers`, { json: { value: 5000, email: uniqueEmail("druckt"), ...json } });
     expect((await order({ recipientName: "Олена та Ελένη", message: "Chúc mừng" })).status).toBe(201);
@@ -221,10 +246,11 @@ describe("withdrawing from the purchase", () => {
     expect(kept).toMatchObject({ voucherId: id, contract: `Gutschein …${code.slice(-4)} von gestern` });
     expect(kept.receivedAt.toISOString()).toBe(res.json<Json>().receivedAt);
     await waitForMail({ to: from, subject: "Eingang Ihres Widerrufs" });
-    expect(await db.select().from(restaurantMailOutbox).where(and(eq(restaurantMailOutbox.kind, "payment.withdrawal"), eq(restaurantMailOutbox.entityId, kept.id)))).toHaveLength(1);
+    expect(await db.select().from(restaurantMailOutbox).where(and(eq(restaurantMailOutbox.kind, "payment.withdrawal"), eq(restaurantMailOutbox.entityId, kept.declarationId!)))).toHaveLength(1);
 
-    const { returnable, withdrawnAt, payment } = await detail(id);
-    expect([returnable, !!withdrawnAt]).toEqual([true, true]);
+    const { returnable, withdrawal, payment } = await detail(id);
+    expect(returnable).toBe(true);
+    expect(withdrawal).toMatchObject({ name: "Anna Käufer", email: from, own: false });
     expect((await request(`/api/admin/payments/${payment.id}/refund`, { jar: owner, json: { amount: 5000, refunded: 0, reason: "Widerruf" } })).status).toBe(200);
     expect(await detail(id)).toMatchObject({ returnable: false, balance: 0 });
     await waitForMail({ to: email, subject: "Erstattung" });
@@ -233,9 +259,57 @@ describe("withdrawing from the purchase", () => {
   it("says nothing about whether there is such a voucher, and one that was used does not go back in one step", async () => {
     const { id, code } = await bought();
     const unknown = await declare({ name: "Anna", contract: "2222-2222-2222", email: uniqueEmail("raet") });
-    expect([unknown.status, Object.keys(unknown.json<Json>())]).toEqual([201, ["receivedAt"]]);
+    expect([unknown.status, Object.keys(unknown.json<Json>())]).toEqual([201, ["receivedAt", "mailed"]]);
     expect((await detail(id)).returnable).toBe(true);
     await redeem(host, code, 1000);
     expect((await detail(id)).returnable).toBe(false);
+  });
+
+  it("with another address the buyer hears of it, and staff clear it once they have dealt with it", async () => {
+    const { id, code, email } = await bought();
+    await declare({ name: "Fremd", contract: code, email: uniqueEmail("fremd") });
+    await waitForMail({ to: email, subject: "Widerruf zu Ihrem Gutschein" });
+    const till = async () => (await request(`${A}/lookup`, { jar: host, json: { code } })).json<Json>().withdrawn;
+    expect(await till()).toBe(true);
+    expect((await request(`${A}/${id}/withdrawal-done`, { method: "POST", jar: host })).status).toBe(403);
+    expect((await request(`${A}/${id}/withdrawal-done`, { method: "POST", jar: owner })).status).toBe(200);
+    expect([await till(), (await detail(id)).withdrawal]).toEqual([false, null]);
+  });
+
+  it("every code in it is shortened and marks its voucher, and other words stay as they were written", async () => {
+    const [first, second] = [await bought(), await bought()];
+    const from = uniqueEmail("zwei");
+    const said = (a: string, b: string) => `fuer Anna Berg ${a} und ${b}, 50 Euro`;
+    expect((await declare({ name: "Anna", contract: said(first.code, second.code.toLowerCase()), email: from })).status).toBe(201);
+    const kept = await db.select().from(voucherWithdrawals).where(eq(voucherWithdrawals.email, from));
+    expect(kept.map((w) => w.voucherId).sort()).toEqual([first.id, second.id].sort());
+    for (const w of kept) expect(w.contract).toBe(said(`…${first.code.slice(-4)}`, `…${second.code.slice(-4)}`));
+    // Words that only look like a code: the address finds the voucher.
+    await declare({ name: "Anna", contract: "Gutschein fuer Anna Berg", email: first.email });
+    const [byAddress] = await db.select().from(voucherWithdrawals).where(eq(voucherWithdrawals.email, first.email));
+    expect(byAddress).toMatchObject({ voucherId: first.id, contract: "Gutschein fuer Anna Berg" });
+  });
+
+  it("is kept and told to the owner however many came before, only the mail stays away", async () => {
+    const from = uniqueEmail("viele");
+    const answers = [];
+    for (let i = 0; i < 6; i++) answers.push((await declare({ name: "Anna", contract: `Kauf ${i}`, email: from })).json<Json>().mailed);
+    expect(answers).toEqual([true, true, true, true, true, false]);
+    const kept = await db.select().from(voucherWithdrawals).where(eq(voucherWithdrawals.email, from));
+    expect(kept.filter((w) => w.mailHeld).map((w) => w.contract)).toEqual(["Kauf 5"]);
+    const [held] = kept.filter((w) => w.mailHeld);
+    expect(await db.select().from(restaurantMailOutbox).where(eq(restaurantMailOutbox.entityId, held.declarationId!))).toHaveLength(1);
+    expect(await mails(held.declarationId!, "voucher.withdrawal")).toHaveLength(0);
+  });
+
+  it("the gift waits while the buyer wants the money back", async () => {
+    const { id, code, email } = await bought({ deliver: { to: uniqueEmail("erna"), on: addDaysStr(todayStr(), 3) } });
+    await declare({ name: "Anna", contract: code, email });
+    await db.update(vouchers).set({ deliverOn: addDaysStr(todayStr(), -1) }).where(eq(vouchers.id, id));
+    await deliverDue();
+    expect(await mails(id, "voucher.gift")).toHaveLength(0);
+    await request(`${A}/${id}/withdrawal-done`, { method: "POST", jar: owner });
+    await deliverDue();
+    expect(await mails(id, "voucher.gift")).toHaveLength(1);
   });
 });

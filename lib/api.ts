@@ -170,6 +170,7 @@ export const api = {
     payOutVoucher: (id: string, data: { amount: number; balance: number; reason?: string }) =>
       request<{ balance: number }>(`/api/admin/vouchers/${id}/pay-out`, { method: "POST", body: JSON.stringify(data) }),
     forgetVoucher: (id: string) => request<Done>(`/api/admin/vouchers/${id}/forget`, { method: "POST" }),
+    settleWithdrawal: (id: string) => request<Done>(`/api/admin/vouchers/${id}/withdrawal-done`, { method: "POST" }),
     getOpenVouchers: (date: string) => request<{ date: string; count: number; open: number }>(`/api/admin/vouchers/books?date=${date}`),
     getVoucherSettings: () => request<VoucherSettings>("/api/admin/settings/vouchers"),
     saveVoucherSettings: (data: VoucherSettings) => request<VoucherSettings>("/api/admin/settings/vouchers", { method: "PUT", body: JSON.stringify(data) }),
