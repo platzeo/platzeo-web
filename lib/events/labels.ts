@@ -94,7 +94,6 @@ export const FIELD_LABELS: Record<string, string> = {
   voucherAmounts: "Beträge der Gutscheine",
   voucherMin: "Kleinster freier Betrag",
   voucherMax: "Größter freier Betrag",
-  capacityUnit: "Kapazität zählt in",
   tableWarningMinutes: "Tischwarnung (Minuten)",
 
   // E-mail notifications to the restaurant
