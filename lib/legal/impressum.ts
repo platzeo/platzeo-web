@@ -1,7 +1,7 @@
 /**
  * The Impressum Platzeo generates for a restaurant that has no page of its
  * own (M-015, owner's decision of 2026-10-12). The restaurant enters the
- * facts in the admin (Buchungsseite, Inhalte & Texte); they are stored as
+ * facts in the admin (Buchungsseite, Impressum & Datenschutz); they are stored as
  * one JSON value on the restaurant (`restaurants.impressum`, migration
  * 0072) and shown at <slug>.platzeo.de/impressum.
  *

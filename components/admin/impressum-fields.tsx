@@ -1,8 +1,8 @@
 "use client";
 
-// The restaurant's Impressum in the booking-page editor (M-015): its own
-// link and privacy link stay where they were; below them the facts from
-// which Platzeo generates an Impressum page when there is no own link.
+// "Impressum & Datenschutz" in the booking-page editor (M-015): what is
+// missing, the restaurant's own two links, and the facts from which Platzeo
+// generates an Impressum page when there is no own link.
 // The facts are saved with the page's one "Speichern" as the setting
 // `impressum` (lib/legal/impressum.ts).
 
@@ -60,6 +60,23 @@ export function impressumFieldId(field: ImpressumField): string {
   return `impressum-${field.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`;
 }
 
+/** The facts with what the profile knows; a field emptied by hand stays empty. */
+function withProfile(draft: Draft): ImpressumData {
+  return {
+    ...impressumFromProfile(draft),
+    ...(draft.impressum && typeof draft.impressum === "object" ? (draft.impressum as ImpressumData) : {}),
+  };
+}
+
+/** Where to go on: the id of the first field that is still empty. */
+export function firstEmptyLegalField(draft: Draft): string {
+  if (usableLegalUrl(draft.impressumUrl)) return "datenschutz-url";
+  const missing = impressumMissing(withProfile(draft));
+  // Without a legal form the other fields are not there yet.
+  if (missing.includes("legalForm")) return impressumFieldId("legalForm");
+  return missing.length > 0 ? impressumFieldId(missing[0]) : "datenschutz-url";
+}
+
 /** Per field, the first format problem of what is typed now. */
 function formatErrors(value: ImpressumData): Partial<Record<ImpressumField, string>> {
   const parsed = impressumSchema.safeParse(value);
@@ -72,32 +89,22 @@ function formatErrors(value: ImpressumData): Partial<Record<ImpressumField, stri
   return out;
 }
 
-export function ImpressumFields({
+function ImpressumFields({
   draft,
-  saved,
   onChange,
   error,
 }: {
   /** The restaurant with the unsaved edits on top. */
   draft: Draft;
-  /** The restaurant as the server last sent it. */
-  saved: Draft | null;
   onChange: (value: ImpressumData) => void;
   /** The server's or the page check's message for the setting, if any. */
   error?: string;
 }) {
-  // The profile fills what was never typed here; a field emptied by hand stays empty.
-  const value: ImpressumData = {
-    ...impressumFromProfile(draft),
-    ...(draft.impressum && typeof draft.impressum === "object" ? (draft.impressum as ImpressumData) : {}),
-  };
+  const value = withProfile(draft);
   const [touched, setTouched] = useState<Set<ImpressumField>>(new Set());
   const problems = formatErrors(value);
-  const ownLink = usableLegalUrl(draft.impressumUrl);
-  const missing = impressumMissing(value);
   const form = value.legalForm ? LEGAL_FORMS[value.legalForm as LegalForm] : undefined;
   const slug = draft.slug ?? "";
-  const savedComplete = !!saved && impressumMissing(readImpressum(saved.impressum)).length === 0;
 
   function set(field: ImpressumField, v: string) {
     onChange({ ...value, [field]: v });
@@ -140,17 +147,10 @@ export function ImpressumFields({
   return (
     <div className="space-y-4" data-testid="impressum-fields">
       <div>
-        <h4 className="text-sm font-medium text-[var(--color-on-surface)]">Impressum von Platzeo</h4>
+        <h4 className="font-display text-sm font-semibold text-[var(--color-on-surface)]">Impressum von Platzeo</h4>
         <p className="mt-1 text-xs text-[var(--color-on-surface-variant)]">
-          {ownLink
-            ? "Ihr eigener Impressum-Link geht vor. Die Angaben hier werden erst gezeigt, wenn Sie den Link entfernen."
-            : (
-              <>
-                Ohne eigenen Link erstellt Platzeo aus diesen Angaben Ihr Impressum unter{" "}
-                <span className="text-[var(--color-on-surface)] [overflow-wrap:anywhere]">{slug}.platzeo.de/impressum</span>{" "}
-                und verlinkt es auf der Buchungsseite und im Embed. Für die Angaben sind Sie als Betreiber verantwortlich.
-              </>
-            )}
+          Ohne eigenen Link steht Ihr Impressum unter{" "}
+          <span className="text-[var(--color-on-surface)] [overflow-wrap:anywhere]">{slug}.platzeo.de/impressum</span>. Für die Angaben sind Sie verantwortlich.
         </p>
       </div>
 
@@ -202,59 +202,100 @@ export function ImpressumFields({
       {error && !Object.keys(problems).length && (
         <p role="alert" className="text-xs text-[var(--color-error)]">{error}</p>
       )}
-
-      <p className="text-sm text-[var(--color-on-surface)]" data-testid="impressum-status">
-        {!form ? null : missing.length > 0 ? (
-          <>Für ein vollständiges Impressum fehlen noch: {missingSentence(missing)}.</>
-        ) : savedComplete ? (
-          <>
-            Die Angaben sind vollständig.{" "}
-            {!ownLink && slug && (
-              <a href={generatedImpressumUrl(slug)} target="_blank" rel="noopener noreferrer" className={LINK}>
-                Impressum ansehen
-              </a>
-            )}
-          </>
-        ) : (
-          "Die Angaben sind vollständig. Bitte speichern Sie sie."
-        )}
-      </p>
     </div>
   );
 }
 
-/**
- * The sentence under the two links while something is missing: who is
- * responsible, and what the forms show in the meantime. True for every
- * combination of own links, generated Impressum and privacy template.
- */
-export function LegalLinksNote({ draft }: { draft: Draft }) {
-  const imprint = hasImprint(draft);
-  const ownPrivacy = !!usableLegalUrl(draft.privacyUrl);
-  const generatedPrivacy = !ownPrivacy && privacyTemplateEnabled() && hasImprint({ impressum: draft.impressum });
-  if (imprint && ownPrivacy) return null;
-  const slug = draft.slug ?? "";
+/** What is still missing, in one or two sentences. */
+function LegalStatus({ draft, saved }: { draft: Draft; saved: Draft | null }) {
+  if (usableLegalUrl(draft.impressumUrl)) return null;
+  const value = withProfile(draft);
+  const missing = impressumMissing(value);
+  const stored = !!saved && !usableLegalUrl(saved.impressumUrl) && impressumMissing(readImpressum(saved.impressum)).length === 0;
   return (
-    <p className="text-sm text-[var(--color-on-surface)]" data-testid="legal-links-note">
-      {!imprint && !ownPrivacy
-        ? "Ein Impressum und eine Datenschutzerklärung fehlen noch."
-        : !imprint
-          ? "Ein Impressum fehlt noch."
-          : "Die Datenschutzerklärung ist noch nicht verlinkt."}{" "}
-      Die Buchungsseite ist Ihr Angebot: Für beides sind Sie als Betreiber verantwortlich.
-      {!imprint && " Ohne Impressum lässt sich die Buchungsseite nicht einschalten."}
-      {!ownPrivacy &&
-        (generatedPrivacy ? (
-          <>
-            {" "}Solange der Datenschutz-Link fehlt, verweisen die Formulare auf die Datenschutzhinweise, die Platzeo für Ihr Restaurant erstellt:{" "}
-            <a href={`${restaurantOrigin(slug)}/datenschutz`} target="_blank" rel="noopener noreferrer" className={LINK}>
-              ansehen
-            </a>
-            .
-          </>
-        ) : (
-          " Solange der Datenschutz-Link fehlt, nennen die Formulare Ihr Restaurant als Empfänger der Angaben und verweisen auf die Datenschutzhinweise von Platzeo."
-        ))}
+    <p className="text-sm text-[var(--color-on-surface)]" data-testid="legal-status">
+      {missing.length > 0 ? (
+        <>
+          {missing.includes("legalForm")
+            ? "Ihre Buchungsseite braucht ein Impressum. Tragen Sie den Link zu Ihrem eigenen ein, oder wählen Sie Ihre Rechtsform."
+            : `Für das Impressum fehlen noch: ${missingSentence(missing)}.`}{" "}
+          Ohne Impressum lässt sich die Buchungsseite nicht einschalten.
+        </>
+      ) : stored && draft.slug ? (
+        <a href={generatedImpressumUrl(draft.slug)} target="_blank" rel="noopener noreferrer" className={LINK}>
+          Impressum ansehen
+        </a>
+      ) : (
+        "Die Angaben für das Impressum sind vollständig. Bitte speichern Sie sie."
+      )}
     </p>
+  );
+}
+
+/** What the forms say while there is no own privacy page. */
+function PrivacyHint({ draft }: { draft: Draft }) {
+  if (usableLegalUrl(draft.privacyUrl)) return null;
+  if (!privacyTemplateEnabled() || !hasImprint({ impressum: draft.impressum })) {
+    return <>Ohne Link nennen die Formulare Ihr Restaurant als Empfänger der Angaben und verweisen auf die Datenschutzhinweise von Platzeo.</>;
+  }
+  return (
+    <>
+      Ohne Link verweisen die Formulare auf die{" "}
+      <a href={`${restaurantOrigin(draft.slug ?? "")}/datenschutz`} target="_blank" rel="noopener noreferrer" className={LINK}>
+        Datenschutzhinweise
+      </a>
+      , die Platzeo für Ihr Restaurant erstellt.
+    </>
+  );
+}
+
+/** The section "Impressum & Datenschutz". Nobody goes online without an Impressum, so what is missing comes first. */
+export function LegalSettings({
+  draft,
+  saved,
+  setField,
+  errors,
+}: {
+  /** The restaurant with the unsaved edits on top. */
+  draft: Draft;
+  /** The restaurant as the server last sent it. */
+  saved: Draft | null;
+  setField: (key: "impressumUrl" | "privacyUrl" | "impressum", value: unknown) => void;
+  errors: Record<string, string>;
+}) {
+  return (
+    <section className="max-w-lg space-y-6">
+      <h3 className="font-display text-base font-semibold text-[var(--color-on-surface)] max-md:sr-only mb-4">Impressum & Datenschutz</h3>
+      <LegalStatus draft={draft} saved={saved} />
+      <div className="space-y-5">
+        <Input
+          label="Impressum-URL"
+          type="url"
+          inputMode="url"
+          value={draft.impressumUrl ?? ""}
+          placeholder="https://www.beispiel.de/impressum"
+          onChange={(e) => setField("impressumUrl", e.target.value.trim())}
+          error={errors.impressumUrl}
+        />
+        <div>
+          <Input
+            label="Datenschutz-URL"
+            type="url"
+            inputMode="url"
+            value={draft.privacyUrl ?? ""}
+            placeholder="https://www.beispiel.de/datenschutz"
+            onChange={(e) => setField("privacyUrl", e.target.value.trim())}
+            error={errors.privacyUrl}
+          />
+          <p className="mt-1 text-xs text-[var(--color-on-surface-variant)]">
+            <PrivacyHint draft={draft} />
+          </p>
+        </div>
+      </div>
+      {/* The own page counts, so there is nothing to fill in. */}
+      {!usableLegalUrl(draft.impressumUrl) && (
+        <ImpressumFields draft={draft} onChange={(value) => setField("impressum", value)} error={errors.impressum} />
+      )}
+    </section>
   );
 }

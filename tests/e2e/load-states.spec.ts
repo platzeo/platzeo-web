@@ -209,9 +209,21 @@ test("the first-steps guide asks for an Impressum before the switch and for Date
   await expect(guide.locator('[data-step="imprint"]')).toHaveAttribute("data-done", "false");
   await expect(guide.getByRole("link", { name: "Impressum eintragen" })).toHaveAttribute(
     "href",
-    "/admin/booking-page?tab=content&field=impressum-legal-form",
+    "/admin/booking-page?tab=legal&field=empty",
   );
   await expect(guide.getByRole("button", { name: "Buchungsseite einschalten" })).toHaveCount(0);
+
+  // It leads to the first field that is empty: the legal form, then the name.
+  await guide.getByRole("link", { name: "Impressum eintragen" }).click();
+  await expect(page.getByLabel("Rechtsform")).toBeFocused();
+  await expect(page.getByTestId("legal-status")).toContainText("braucht ein Impressum");
+  await db
+    .update(schema.restaurants)
+    .set({ impressum: { legalForm: "einzelunternehmen" } })
+    .where(eq(schema.restaurants.id, home.restaurant.id));
+  await page.goto("/admin/booking-page?tab=legal&field=empty");
+  await expect(page.getByLabel("Vor- und Nachname")).toBeFocused();
+  await page.goto("/admin/dashboard");
 
   // The Impressum link entered: the step is done, the sentence names the other link.
   await db
