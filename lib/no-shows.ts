@@ -9,7 +9,8 @@
  * after its time, where the restaurant switched that on. Part of the job that
  * runs every minute.
  */
-import { and, eq, gte, isNotNull, ne, notExists, sql } from "drizzle-orm";
+import { and, eq, gte, isNotNull, notExists, notInArray, sql } from "drizzle-orm";
+import { ARCHIVED_STATUS } from "@/lib/billing/gate";
 import { db } from "@/lib/db";
 import { guests, reservationChangeRequests, reservations, restaurants } from "@/lib/db/schema";
 import { addDaysStr, dateStrInTz, zonedDateTime } from "@/lib/dates";
@@ -71,8 +72,8 @@ export async function markNoShows(now: Date = new Date()): Promise<{ marked: num
     .where(
       and(
         isNotNull(restaurants.autoNoShowMinutes),
-        // Nobody of a locked restaurant can seat a guest.
-        ne(restaurants.status, "suspended"),
+        // Nobody of a locked or an archived restaurant seats a guest any more.
+        notInArray(restaurants.status, ["suspended", ARCHIVED_STATUS]),
         eq(reservations.status, "confirmed"),
         eq(reservations.autoNoShowOff, false),
         // The guest asked for another time and nobody has answered.

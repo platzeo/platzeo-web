@@ -71,6 +71,8 @@ type ActionDef = {
 };
 
 const MAIL_NOTE = "Der Gast erhält eine E-Mail.";
+const WAITS_FOR_PAYMENT =
+  "Zugesagt. Der Gast hat per E-Mail einen Link bekommen, um Karte oder Anzahlung zu hinterlegen. Bis dahin ist der Tisch gehalten.";
 
 function actionsFor(reservation: Reservation, hasMail: boolean): ActionDef[] {
   const mail = hasMail && reservation.source !== "walkin" ? ` ${MAIL_NOTE}` : "";
@@ -356,6 +358,7 @@ function DetailRows({ rows, className }: { rows: { label: string; value: string 
 export function ReservationDetail() {
   const {
     modal,
+    restaurant,
     closeModal,
     reservations,
     tables,
@@ -559,7 +562,7 @@ export function ReservationDetail() {
         action.money ? { [action.money.field]: moneyYes } : undefined,
       );
       if (action.target === "confirmed" && result.waitingFor === "payment") {
-        showNotice({ text: "Zugesagt. Der Gast hat per E-Mail einen Link bekommen, um Karte oder Anzahlung zu hinterlegen. Bis dahin ist der Tisch gehalten." });
+        showNotice({ text: WAITS_FOR_PAYMENT });
         setConfirming(null);
         closeModal();
         return;
@@ -598,15 +601,24 @@ export function ReservationDetail() {
     }
   }
 
+  // As the server decides it with the yes (lib/payments/after-yes.ts).
+  const wish = reservation?.changeRequest;
+  const asksPayment =
+    !!wish &&
+    restaurant?.guestPayments === "ready" &&
+    restaurant.guaranteeMode !== "off" &&
+    wish.partySize >= restaurant.guaranteeFromPartySize &&
+    (!reservation?.payment || ["missing", "released"].includes(reservation.payment.state));
+
   /** Yes or no to the change the guest asked for (lib/guest-change). */
   async function answerChange(answer: "accept" | "decline") {
     if (!reservation || busy) return;
     setBusy(true);
     setError(null);
     try {
-      await api.admin.answerChangeRequest(reservation.id, answer);
+      const { waitingFor } = await api.admin.answerChangeRequest(reservation.id, answer);
       showNotice({
-        text: `${answer === "accept" ? "Reservierung geändert." : "Änderung abgelehnt. Die Reservierung bleibt."} Der Gast wurde per E-Mail informiert.`,
+        text: waitingFor === "payment" ? WAITS_FOR_PAYMENT : `${answer === "accept" ? "Reservierung geändert." : "Änderung abgelehnt. Die Reservierung bleibt."} Der Gast wurde per E-Mail informiert.`,
       });
       closeModal();
     } catch (err) {
@@ -894,7 +906,7 @@ export function ReservationDetail() {
                       {germanDate(reservation.changeRequest.date)}, {reservation.changeRequest.time} Uhr,{" "}
                       {personsLabel(reservation.changeRequest.partySize)}
                     </strong>
-                    .
+                    .{asksPayment && " Mit Ihrer Zusage bekommt er den Link für Karte oder Anzahlung."}
                   </p>
                   {canEdit && (
                     <div className="flex gap-2">

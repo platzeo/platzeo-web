@@ -27,6 +27,8 @@ export type PaymentMailCommon = {
   visit: Date;
   /** The event or the activity; a reservation has none. */
   title?: string | null;
+  /** The yes was to a change of the reservation: to so many guests. */
+  changedTo?: number | null;
 };
 
 type Terms = { kind: PaymentKind; amount: number; text: string; button: string };
@@ -123,7 +125,11 @@ function copyOf(data: PaymentLinkMail) {
   const button = title ? checkoutTexts(lang).toPayment(formatCents(terms.amount, lang)) : terms.button;
   if (data.kind === "invited") {
     const amount = formatCents(terms.amount, lang);
-    const what = title
+    const what = data.changedTo
+      ? en
+        ? `${name} has agreed to your change: ${visit}, ${data.changedTo === 1 ? "1 guest" : `${data.changedTo} guests`}. ${terms.kind === "card" ? "We still need a card for it" : `We still need a deposit of ${amount} for it`} by ${until}, otherwise your reservation lapses.`
+        : `${name} hat Ihrer Änderung zugestimmt: ${visit}, ${data.changedTo === 1 ? "1 Person" : `${data.changedTo} Personen`}. Dafür fehlt noch ${terms.kind === "card" ? "eine Karte" : `eine Anzahlung von ${amount}`}, bis ${until}. Sonst verfällt Ihre Reservierung.`
+      : title
       ? en
         ? `${name} has accepted your request for ${title} on ${visit}. Please pay ${amount} by ${until}, after that the slot is free again.`
         : `${name} hat Ihre Anfrage für ${title} am ${visit} angenommen. Bitte bezahlen Sie ${amount} bis ${until}, danach wird die Zeit wieder frei.`
