@@ -19,7 +19,11 @@ export interface PlanDefinition {
   priceCents: number;
   /** Online reservations per calendar month; `null` = unlimited. */
   reservationQuota: number | null;
-  /** Free allowance after quota and pack credits are used up (decision B2). */
+  /**
+   * Free allowance after quota and pack credits, before online booking closes
+   * (decision B2). It counts from the third month in a row above the limit,
+   * see QUOTA_OPEN_MONTHS.
+   */
   graceReservations: number;
   /** Restaurants that may be online at the same time. */
   restaurantLimit: number;
@@ -91,6 +95,11 @@ export function planName(id: string | null | undefined): string {
   return planOf(id).name;
 }
 
+/** The next higher plan, or null for the highest one. */
+export function nextPlanUp(plan: { rank: number }): PlanDefinition | null {
+  return PLAN_LIST.find((p) => p.rank === plan.rank + 1) ?? null;
+}
+
 /** > 0 when `to` is a higher plan than `from`, < 0 when lower. */
 export function comparePlans(from: PlanId, to: PlanId): number {
   return PLANS[to].rank - PLANS[from].rank;
@@ -110,6 +119,12 @@ export const PAST_DUE_REMINDER_DAYS = [0, 3, 7, 12] as const;
 export const STAFF_ENTRY_GRACE_DAYS = 7;
 /** Earned loyalty rewards stay redeemable this long after the add-on ends (B13). */
 export const LOYALTY_REDEEM_GRACE_DAYS = 90;
+/**
+ * So many months in a row guests can book without an end although quota and
+ * packs are used up. In the month after them booking closes at the limit
+ * (owner's decision, 2026-12-25).
+ */
+export const QUOTA_OPEN_MONTHS = 2;
 /** Quota share at which the first usage mail goes out. */
 export const QUOTA_WARNING_SHARE = 0.8;
 

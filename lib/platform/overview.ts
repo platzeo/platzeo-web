@@ -17,7 +17,6 @@
 import { and, asc, desc, eq, gte, lt, max, min, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
-  billingPeriods,
   billingStatusLog,
   creditLedger,
   organisations,
@@ -42,7 +41,7 @@ import {
   planName,
   type PlanId,
 } from "@/lib/billing/plans";
-import { isMetered, quotaStatus, type QuotaPhase } from "@/lib/billing/quota";
+import { isMetered, loadUsages, quotaStatus, type QuotaPhase, type UsageSnapshot } from "@/lib/billing/quota";
 import {
   orphanBillingState,
   resolveBillingState,
@@ -179,10 +178,12 @@ export interface OrganisationUsage {
   unmeteredReason: UnmeteredReason | null;
   phase: QuotaPhase;
   quota: number | null;
+  /** With those above the quota, without those from packs. */
   used: number;
   packUsed: number;
-  grace: number;
-  graceUsed: number;
+  /** Months in a row above the limit right before this one, at most 2. */
+  monthsOver: number;
+  graceLeft: number;
   /** used / quota, 0 when unmetered. */
   share: number;
   /** Online reservations counted this month, whatever paid for them. */
@@ -265,7 +266,7 @@ interface Loaded {
   states: Map<string, BillingState>;
   organisations: PlatformOrganisation[];
   restaurantRows: RestaurantRow[];
-  usageByOrg: Map<string, { used: number; packUsed: number; overage: number }>;
+  usageByOrg: Map<string, UsageSnapshot>;
 }
 
 type RestaurantRow = {
@@ -281,7 +282,7 @@ type RestaurantRow = {
 
 async function loadOrganisations(now: Date): Promise<Loaded> {
   const period = billingPeriodFor(now);
-  const [orgRows, restaurantRows, periodRows, countedRows] = await Promise.all([
+  const [orgRows, restaurantRows, usageByOrg, countedRows] = await Promise.all([
     db.select().from(organisations).orderBy(asc(organisations.name), asc(organisations.id)),
     db
       .select({
@@ -296,15 +297,7 @@ async function loadOrganisations(now: Date): Promise<Loaded> {
       })
       .from(restaurants)
       .orderBy(asc(restaurants.createdAt), asc(restaurants.id)),
-    db
-      .select({
-        orgId: billingPeriods.orgId,
-        used: billingPeriods.used,
-        packUsed: billingPeriods.packUsed,
-        overage: billingPeriods.overage,
-      })
-      .from(billingPeriods)
-      .where(eq(billingPeriods.period, period)),
+    loadUsages(null, period),
     db
       .select({
         restaurantId: reservationUsage.restaurantId,
@@ -315,7 +308,6 @@ async function loadOrganisations(now: Date): Promise<Loaded> {
       .groupBy(reservationUsage.restaurantId),
   ]);
 
-  const usageByOrg = new Map(periodRows.map((r) => [r.orgId, r]));
   const countedByRestaurant = new Map(countedRows.map((r) => [r.restaurantId, r.n]));
   const restaurantsByOrg = new Map<string, RestaurantRow[]>();
   for (const r of restaurantRows) {
@@ -330,10 +322,7 @@ async function loadOrganisations(now: Date): Promise<Loaded> {
     const state = resolveBillingState(org, now);
     states.set(org.id, state);
     const counter = usageByOrg.get(org.id);
-    const quota = quotaStatus(
-      state,
-      counter ? { period, used: counter.used, packUsed: counter.packUsed, overage: counter.overage } : null,
-    );
+    const quota = quotaStatus(state, counter ?? null);
     const own = (restaurantsByOrg.get(org.id) ?? []).map((r) => ({
       id: r.id,
       name: r.name,
@@ -386,8 +375,8 @@ async function loadOrganisations(now: Date): Promise<Loaded> {
         quota: quota.quota,
         used: quota.used,
         packUsed: counter?.packUsed ?? 0,
-        grace: quota.grace,
-        graceUsed: quota.graceUsed,
+        monthsOver: quota.monthsOver,
+        graceLeft: quota.graceLeft,
         share: quota.share,
         counted: own.reduce((sum, r) => sum + r.counted, 0),
       },
@@ -992,10 +981,7 @@ export async function loadPlatformOverview(now: Date = new Date()): Promise<Plat
   const health = restaurantRows
     .map((r): RestaurantHealth => {
       const state = (r.orgId ? states.get(r.orgId) : null) ?? orphanBillingState();
-      const counter = r.orgId ? usageByOrg.get(r.orgId) : undefined;
-      const usageNow = counter
-        ? { period, used: counter.used, packUsed: counter.packUsed, overage: counter.overage }
-        : null;
+      const usageNow = (r.orgId && usageByOrg.get(r.orgId)) || null;
       return {
         id: r.id,
         name: r.name,

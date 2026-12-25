@@ -140,7 +140,7 @@ export async function orgRow(orgId: string): Promise<Organisation> {
 /** Set the usage counter of the current month (or `period`). */
 export async function setUsage(
   orgId: string,
-  values: { used?: number; packUsed?: number; overage?: number },
+  values: { used?: number; packUsed?: number; overage?: number; quota?: number },
   period: string = billing.time.billingPeriodFor(),
 ): Promise<void> {
   await db
@@ -150,6 +150,15 @@ export async function setUsage(
       target: [schema.billingPeriods.orgId, schema.billingPeriods.period],
       set: values,
     });
+}
+
+/** The months right before this one were above the limit, so many in a row. */
+export async function setMonthsOver(orgId: string, months: number, quota = 50): Promise<void> {
+  let period = billing.time.billingPeriodFor();
+  for (let i = 0; i < months; i++) {
+    period = billing.time.previousBillingPeriod(period);
+    await setUsage(orgId, { used: quota, overage: 1, quota }, period);
+  }
 }
 
 export async function usageRow(orgId: string, period: string = billing.time.billingPeriodFor()) {

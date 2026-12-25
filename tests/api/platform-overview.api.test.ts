@@ -7,7 +7,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { forgetLogins, login } from "../helpers/auth";
-import { createOrg, createOrgRestaurant, createTrialOrg, grantCredits, setUsage } from "../helpers/billing";
+import { createOrg, createOrgRestaurant, createTrialOrg, grantCredits, setMonthsOver, setUsage } from "../helpers/billing";
 import { db, resetDb, schema, sql } from "../helpers/db";
 import { uniqueEmail } from "../helpers/env";
 import { createRestaurant, createUser } from "../helpers/fixtures";
@@ -156,7 +156,8 @@ describe("a platform with every billing state", () => {
     restaurants.exempt = (await createOrgRestaurant(ids.exempt, { name: "Haus Frei" })).restaurant.id;
     restaurants.orphan = (await createRestaurant({ name: "Haus Ohne Organisation" })).id;
 
-    // Org starter: quota and grace used up, two counted reservations on record.
+    // Org starter: closed in the third month above the limit, two counted reservations on record.
+    await setMonthsOver(ids.starter, 2);
     await setUsage(ids.starter, { used: 50, overage: 10 });
     const [guest] = await db
       .insert(schema.guests)
@@ -372,9 +373,9 @@ describe("a platform with every billing state", () => {
         metered: true,
         phase: "stopped",
         quota: 50,
-        used: 50,
-        grace: 10,
-        graceUsed: 10,
+        used: 60,
+        monthsOver: 2,
+        graceLeft: 0,
         counted: 2,
       });
       expect(usage("starter").restaurants).toEqual([{ id: restaurants.starter, name: "Haus Starter", counted: 2 }]);
@@ -543,8 +544,7 @@ describe("the seed world", () => {
       GROUP BY org_id`;
     for (const row of o.usage) {
       const counter = counters.find((c) => c.org_id === row.orgId);
-      expect(row.usage.used, row.name).toBe(counter?.used ?? 0);
-      expect(row.usage.graceUsed, row.name).toBe(counter?.overage ?? 0);
+      expect(row.usage.used, row.name).toBe((counter?.used ?? 0) + (counter?.overage ?? 0));
       expect(row.usage.counted, row.name).toBe(counted.find((c) => c.org_id === row.orgId)?.n ?? 0);
     }
   });

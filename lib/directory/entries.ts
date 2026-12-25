@@ -13,9 +13,9 @@
 import { cache } from "react";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { billingPeriods, organisations, restaurants } from "@/lib/db/schema";
+import { organisations, restaurants } from "@/lib/db/schema";
 import { bookingGate } from "@/lib/billing/gate";
-import { isMetered } from "@/lib/billing/quota";
+import { isMetered, loadUsages } from "@/lib/billing/quota";
 import { orphanBillingState, resolveBillingState } from "@/lib/billing/state";
 import { billingPeriodFor } from "@/lib/billing/time";
 import { cuisineNames, missingForDirectory } from "@/lib/directory/cuisines";
@@ -64,17 +64,7 @@ export async function listedRestaurants(slugs?: readonly string[], now: Date = n
 
   const states = new Map(rows.flatMap(({ org }) => (org ? [[org.id, resolveBillingState(org, now)] as const] : [])));
   const metered = [...states].filter(([, state]) => isMetered(state)).map(([id]) => id);
-  const period = billingPeriodFor(now);
-  const usage = new Map(
-    metered.length === 0
-      ? []
-      : (
-          await db
-            .select()
-            .from(billingPeriods)
-            .where(and(inArray(billingPeriods.orgId, metered), eq(billingPeriods.period, period)))
-        ).map((row) => [row.orgId, row]),
-  );
+  const usage = await loadUsages(metered, billingPeriodFor(now));
 
   return rows.flatMap(({ restaurant, org }) => {
     if (missingForDirectory(restaurant).length > 0) return [];

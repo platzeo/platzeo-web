@@ -52,10 +52,12 @@ export async function billingSummary(orgId: string, now: Date = new Date()) {
       },
       usage: {
         metered: quota.metered,
-        /** unmetered | plan | pack | grace | stopped */
+        /** unmetered | plan | pack | over | grace | stopped */
         phase: quota.phase,
         used: quota.used,
         quota: quota.quota,
+        /** Months in a row above the limit right before this one, at most 2. */
+        monthsOver: quota.monthsOver,
         resetAt: iso(billingPeriodResetAt(period)),
       },
       loyalty: { access: loyaltyAccess(state, now) },
@@ -102,7 +104,6 @@ export async function billingOverview(orgId: string, now: Date = new Date()) {
       name: state.plan.name,
       priceCents: state.plan.priceCents,
       reservationQuota: state.plan.reservationQuota,
-      graceReservations: state.plan.graceReservations,
       restaurantLimit: state.plan.restaurantLimit,
     },
     /** A downgrade that has not taken effect yet. */
@@ -124,8 +125,6 @@ export async function billingOverview(orgId: string, now: Date = new Date()) {
       packCredits: quota.packCredits,
       /** Pack credits used this month. */
       packUsed: usage.packUsed,
-      grace: quota.grace,
-      graceUsed: quota.graceUsed,
       graceLeft: quota.graceLeft,
       /** Online reservations counted this month, whatever paid for them. */
       countedThisMonth: await countReservationsInPeriod(orgId, period),

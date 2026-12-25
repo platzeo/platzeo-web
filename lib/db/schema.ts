@@ -1529,10 +1529,15 @@ export const billingPeriods = pgTable(
     period: date("period").notNull(),
     used: integer("used").notNull().default(0),
     packUsed: integer("pack_used").notNull().default(0),
+    /** Above quota and packs. Free of charge. */
     overage: integer("overage").notNull().default(0),
+    /** The highest quota that applied while the month was counted (0101). Null: the
+     *  month is from before that and counts for no row of months above the limit. */
+    quota: integer("quota"),
     notified80At: timestamp("notified_80_at", { withTimezone: true }),
     notified100At: timestamp("notified_100_at", { withTimezone: true }),
-    notifiedGraceAt: timestamp("notified_grace_at", { withTimezone: true }),
+    /** The packs are used up as well. */
+    notifiedPacksEmptyAt: timestamp("notified_grace_at", { withTimezone: true }),
     notifiedStoppedAt: timestamp("notified_stopped_at", { withTimezone: true }),
   },
   (t) => [primaryKey({ columns: [t.orgId, t.period] })],

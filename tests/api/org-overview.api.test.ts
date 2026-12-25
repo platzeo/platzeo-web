@@ -20,7 +20,7 @@ import {
   type TestUser,
 } from "../helpers/fixtures";
 import { request, type CookieJar, type TestResponse } from "../helpers/http";
-import { billingPeriodFor, billingPeriodResetAt } from "@/lib/billing/time";
+import { billingPeriodFor, billingPeriodResetAt, previousBillingPeriod } from "@/lib/billing/time";
 import { addDaysStr, todayStr } from "@/lib/dates";
 import type { OrganisationOverviewData } from "@/lib/organisation/overview";
 
@@ -98,10 +98,14 @@ async function reserve(
   return row;
 }
 
-async function setUsage(orgId: string, values: { used?: number; packUsed?: number; overage?: number }) {
+async function setUsage(
+  orgId: string,
+  values: { used?: number; packUsed?: number; overage?: number; quota?: number },
+  period = billingPeriodFor(),
+) {
   await db
     .insert(schema.billingPeriods)
-    .values({ orgId, period: billingPeriodFor(), ...values })
+    .values({ orgId, period, ...values })
     .onConflictDoUpdate({
       target: [schema.billingPeriods.orgId, schema.billingPeriods.period],
       set: values,
@@ -380,8 +384,7 @@ describe("a world of two organisations", () => {
         planLeft: 50,
         packCredits: 0,
         packUsed: 0,
-        grace: 40,
-        graceUsed: 0,
+        monthsOver: 0,
         graceLeft: 40,
         // One counted, one given back by its cancellation.
         countedThisMonth: 1,
@@ -474,7 +477,9 @@ describe("a world of two organisations", () => {
       }
     });
 
-    it("quota: pack credits keep it open, grace keeps it open, then it closes for every location", async () => {
+    it("quota: open with pack credits and above the limit, closed for every location in the third month in a row", async () => {
+      const lastMonth = previousBillingPeriod(billingPeriodFor());
+      const before = [lastMonth, previousBillingPeriod(lastMonth)];
       try {
         await setUsage(orgA.id, { used: 200, packUsed: 3 });
         await patchOrg(orgA.id, { packCredits: 47 });
@@ -485,7 +490,12 @@ describe("a world of two organisations", () => {
         await patchOrg(orgA.id, { packCredits: 0 });
         await setUsage(orgA.id, { used: 200, packUsed: 0, overage: 4 });
         s = await stateOf();
-        expect(s.o.billing.usage).toMatchObject({ phase: "grace", grace: 40, graceUsed: 4, graceLeft: 36 });
+        expect(s.o.billing.usage).toMatchObject({ phase: "over", used: 204, monthsOver: 0 });
+        expect([s.a1.booking, s.a2.booking]).toEqual([{ open: true }, { open: true }]);
+
+        for (const month of before) await setUsage(orgA.id, { used: 200, overage: 1, quota: 200 }, month);
+        s = await stateOf();
+        expect(s.o.billing.usage).toMatchObject({ phase: "grace", graceLeft: 36, monthsOver: 2 });
         expect([s.a1.booking, s.a2.booking]).toEqual([{ open: true }, { open: true }]);
 
         await setUsage(orgA.id, { used: 200, overage: 40 });
@@ -496,6 +506,7 @@ describe("a world of two organisations", () => {
       } finally {
         await patchOrg(orgA.id, { packCredits: 0 });
         await setUsage(orgA.id, { used: 150, packUsed: 0, overage: 0 });
+        for (const month of before) await setUsage(orgA.id, { used: 0, overage: 0 }, month);
       }
     });
 
@@ -574,7 +585,7 @@ describe("a world of two organisations", () => {
         booking: { open: true },
       });
       expect(o.billing.plan).toMatchObject({ id: "starter", reservationQuota: 50, restaurantLimit: 1 });
-      expect(o.billing.usage).toMatchObject({ metered: true, used: 7, planLeft: 43, grace: 10 });
+      expect(o.billing.usage).toMatchObject({ metered: true, used: 7, planLeft: 43 });
       expect(o.billing.restaurants).toEqual({ count: 1, limit: 1, overLimit: 0 });
       expect(o.staff!.map((m) => m.lastName)).toEqual(["Fremd", "Grenzgang", "Nurfremd"]);
     });

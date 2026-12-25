@@ -85,7 +85,7 @@ export type OrganisationBilling = {
   usage: {
     /** False: no monthly limit applies (trial, Max, exempt, paused). */
     metered: boolean;
-    /** unmetered | plan | pack | grace | stopped */
+    /** unmetered | plan | pack | over | grace | stopped */
     phase: string;
     /** First day of the month the numbers are for (YYYY-MM-01). */
     period: string;
@@ -93,7 +93,7 @@ export type OrganisationBilling = {
     periodLabel: string;
     /** When the counter starts again: midnight Berlin time on the 1st. */
     resetAt: string;
-    /** Counted against the plan's quota this month. */
+    /** Counted this month, with those above the quota, without those from packs. */
     used: number;
     quota: number | null;
     planLeft: number;
@@ -101,8 +101,8 @@ export type OrganisationBilling = {
     packCredits: number;
     /** Paid with pack credits this month. */
     packUsed: number;
-    grace: number;
-    graceUsed: number;
+    /** Months in a row above the limit right before this one, at most 2. */
+    monthsOver: number;
     graceLeft: number;
     /** Online reservations counted this month, whatever paid for them. */
     countedThisMonth: number;
@@ -505,8 +505,7 @@ export async function loadOrganisationOverview(
         planLeft: quota.planLeft,
         packCredits: quota.packCredits,
         packUsed: usage.packUsed,
-        grace: quota.grace,
-        graceUsed: quota.graceUsed,
+        monthsOver: quota.monthsOver,
         graceLeft: quota.graceLeft,
         countedThisMonth,
       },

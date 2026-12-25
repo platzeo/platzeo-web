@@ -21,6 +21,12 @@ export function nextBillingPeriod(period: string): string {
   return next.toISOString().slice(0, 10);
 }
 
+/** First day of the month before `period` (YYYY-MM-01). */
+export function previousBillingPeriod(period: string): string {
+  const [y, m] = period.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 10);
+}
+
 /** The instant the quota of `period` resets: midnight Berlin time on the 1st of the next month. */
 export function billingPeriodResetAt(period: string): Date {
   return zonedDateTime(nextBillingPeriod(period), "00:00", BILLING_TIMEZONE);

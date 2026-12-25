@@ -18,10 +18,10 @@ import { PLANS, RESERVATION_PACK, type PlanId } from "../../billing/plans";
  *   on the organisation since migration 0042).
  * - Seven more organisations cover the states the base world has no
  *   restaurant for: past due, cancelled to the period end, cancelled,
- *   exempt, in grace, over the restaurant limit, downgrade pending.
+ *   exempt, above the quota, over the restaurant limit, downgrade pending.
  * - Usage is derived from the reservations: every online reservation created
  *   in the current Berlin month gets a `reservation_usage` row in creation
- *   order (plan, then pack credits, then grace), and the counters and the
+ *   order (plan, then pack credits, then above the limit), and the counters and the
  *   ledger are the sums of those rows.
  */
 
@@ -76,8 +76,8 @@ const NEW_ORGS: NewOrg[] = [
     name: "Brauhaus am Markt",
     plan: "starter",
     ageDays: 280,
-    owner: { key: "brauhausOwner", email: "inhaber@brauhaus-am-markt.test", firstName: "Konrad", lastName: "Hopfner", note: "Owner of the starter restaurant that is in grace: 54 online reservations this month, no pack." },
-    restaurants: [{ key: "brauhaus-am-markt", name: "Brauhaus am Markt", phone: "+49 911 5550114", special: "Starter plan in grace: 50 of 50 used plus 4 of the 10 free grace reservations, no pack credits. Six more online bookings, then the page closes for the month.", onlineThisMonth: 54 }],
+    owner: { key: "brauhausOwner", email: "inhaber@brauhaus-am-markt.test", firstName: "Konrad", lastName: "Hopfner", note: "Owner of the starter restaurant above its quota: 54 online reservations this month, no pack." },
+    restaurants: [{ key: "brauhaus-am-markt", name: "Brauhaus am Markt", phone: "+49 911 5550114", special: "Starter plan above its quota: 54 of 50 reservations, no pack credits, the first month in a row. Guests can go on booking.", onlineThisMonth: 54 }],
   },
   {
     key: "limit",
@@ -429,11 +429,6 @@ export function seedBilling(ctx: Ctx) {
         createdAt: res.createdAt!,
       });
     }
-    if (metered && overage > plan.graceReservations) {
-      throw new Error(
-        `seedBilling: ${key} has ${used + packUsed + overage} online reservations this month, more than quota plus grace of ${plan.name}. Give it a pack or fewer reservations.`,
-      );
-    }
     o.packCredits = credits;
     if (metered && list.length > 0) {
       const warnAt = Math.ceil(quota! * 0.8);
@@ -443,16 +438,17 @@ export function seedBilling(ctx: Ctx) {
         used,
         packUsed,
         overage,
+        quota,
         notified80At: used >= warnAt ? clock.minutesAgo(600) : null,
         notified100At: used >= quota! ? clock.minutesAgo(300) : null,
-        notifiedGraceAt: overage > 0 ? clock.minutesAgo(120) : null,
+        notifiedPacksEmptyAt: overage > 0 && packUsed > 0 ? clock.minutesAgo(120) : null,
         notifiedStoppedAt: null,
       });
       // The mails that belong to those marks went out already.
       const sentKinds = [
         used >= warnAt && "quota_80",
         used >= quota! && "quota_100",
-        overage > 0 && "grace_started",
+        overage > 0 && packUsed > 0 && "quota_packs_empty",
       ].filter((k): k is string => !!k);
       for (const kind of sentKinds) {
         rows.billingNotifications.push({ orgId: o.id!, kind, dedupeKey: period, sentAt: clock.minutesAgo(120) });
@@ -505,7 +501,7 @@ export function seedBilling(ctx: Ctx) {
   };
   fix("inhaber@pizzeria-vesuvio.test", "Owner whose trial ended three days ago: organisation paused, booking page shows the panel, admin and billing stay reachable, staff entries allowed for four more days.");
   fix("inhaber@bistro-morgenstund.test", "Owner whose trial ends tomorrow at 23:59 Berlin.");
-  fix("inhaberin@cafe-morgenrot.test", "Owner of the starter restaurant at exactly 100 % of its quota (50 of 50, no pack): the next online booking uses the grace allowance.");
+  fix("inhaberin@cafe-morgenrot.test", "Owner of the starter restaurant at exactly 100 % of its quota (50 of 50, no pack): the next online booking is the first one above it.");
   fix("inhaber@eiscafe-venezia.test", "Owner of the starter restaurant with a reservation pack: quota used up, 12 pack credits consumed, 38 left, ledger filled.");
   const special = (slug: string, text: string) => {
     const r = manifest.restaurants.find((m) => m.slug === slug);
@@ -513,7 +509,7 @@ export function seedBilling(ctx: Ctx) {
   };
   special("bistro-morgenstund", "Organisation on its trial, which ends tomorrow at 23:59 Berlin; the cron sends the \"ends tomorrow\" mail on its next run. Side-by-side hero selected but no hero image uploaded.");
   special("pizzeria-vesuvio", "Trial ended three days ago without a subscription: organisation paused. Booking page shows the panel with the phone number; admin, billing and existing reservations stay usable; staff may still enter reservations for four more days.");
-  special("cafe-morgenrot", "Starter plan exactly at its monthly quota: 50 of 50 counted, no pack. The next online booking is the first of 10 free grace reservations.");
+  special("cafe-morgenrot", "Starter plan exactly at its monthly quota: 50 of 50 counted, no pack. The next online booking is the first one above it.");
   special("eiscafe-venezia", "Starter plan over its quota with a pack: 50 counted against the plan, 12 against one reservation pack, 38 pack credits left, ledger with purchase and consumption rows.");
 
   const describe = (key: string): string => {
@@ -536,7 +532,7 @@ export function seedBilling(ctx: Ctx) {
     const usage =
       plan.reservationQuota == null || o.billingExempt || o.billingStatus === "trialing" || o.billingStatus === "paused"
         ? `${s.counted} online reservations this month, not metered`
-        : `${s.used} of ${plan.reservationQuota} used, ${s.packUsed} from packs, ${s.overage} of ${plan.graceReservations} grace`;
+        : `${s.used} of ${plan.reservationQuota} used, ${s.packUsed} from packs, ${s.overage} above the limit`;
     const extras = [
       o.pendingPlan ? `downgrade to ${PLANS[o.pendingPlan as PlanId].name} on ${berlinDate(o.pendingPlanFrom!)}` : "",
       o.addonLoyalty ? (o.addonLoyaltyEndedAt ? `loyalty add-on until ${berlinDate(o.addonLoyaltyEndedAt)}` : "loyalty add-on") : o.addonLoyaltyEndedAt ? `loyalty add-on ended ${berlinDate(o.addonLoyaltyEndedAt)}` : "",

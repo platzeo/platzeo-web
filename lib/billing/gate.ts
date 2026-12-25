@@ -40,7 +40,7 @@ export type GateClosedReason =
   | "paused"
   /** The plan allows fewer restaurants and this one is not among those kept online. */
   | "over_plan_limit"
-  /** Monthly quota, pack credits and grace are used up. */
+  /** Third month in a row above the limit, and quota, pack credits and grace are used up. */
   | "quota";
 
 export type BookingGate = { open: true } | { open: false; reason: GateClosedReason };
