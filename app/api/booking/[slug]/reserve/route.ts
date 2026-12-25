@@ -516,7 +516,7 @@ export async function POST(
           occasion: parsed.data.occasion || null,
           notes: parsed.data.notes || null,
           customFields: customFieldAnswers.length > 0 ? customFieldAnswers : null,
-          source: api ? "api" : "online",
+          source: api ? "api" : (parsed.data.from ?? "online"),
           lang: formLang,
           // Only our own form shows it.
           reviewNotice: api ? null : parsed.data.reviewNotice,

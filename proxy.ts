@@ -9,6 +9,7 @@ import { REQUESTED_PATH_HEADER } from "@/lib/two-factor/requirement";
 import { SECOND_STEP_COOKIE } from "@/lib/two-factor/challenge";
 import { servedNames } from "@/lib/custom-domain/active";
 import { foreignSite, guestApiPath, walletLinkSlug } from "@/lib/custom-domain/hosts";
+import { listedRestaurants, restaurantExists } from "@/lib/directory/entries";
 import { currentSlugFor } from "@/lib/slug-redirects";
 import { isPlatzeoHost } from "@/lib/platform/own-hosts";
 import { withoutEarlyRenewal } from "@/lib/session-renewal";
@@ -59,6 +60,8 @@ const SYSTEM_PREFIXES = [
   "wordpress-plugin",
   "support",
   "ueber-uns",
+  "restaurants",
+  "wechseln",
   "datenschutz",
   "agb",
   "impressum",
@@ -302,6 +305,8 @@ function isMachineRequest(req: NextRequest): boolean {
     pathname.startsWith("/api/v1/") ||
     pathname.startsWith("/api/cron/") ||
     pathname.startsWith("/api/calendar/") ||
+    // The free times of the guests' directory: no login, no cookie.
+    pathname.startsWith("/api/directory/") ||
     pathname === "/api/integrations/telegram" ||
     pathname === "/api/health" ||
     pathname.startsWith("/api/health/") ||
@@ -603,6 +608,22 @@ async function foreignHostAnswer(req: NextRequest, host: string): Promise<NextRe
 }
 
 
+// ── The directory ─────────────────────────────────────────────────
+//
+// /restaurants and what is below it is for guests. It has nothing to do with
+// a login, so it does not go through auth(), which would set its cookies. A
+// restaurant that is not listed any more answers 410: search engines take
+// such a page out at once. A page cannot set that status, so it is done here;
+// the page itself says the rest.
+async function directoryAnswer(req: NextRequest): Promise<NextResponse | null> {
+  const [root, , slug, ...more] = req.nextUrl.pathname.split("/").filter(Boolean);
+  if (root !== "restaurants") return null;
+  if (!slug || more.length > 0) return NextResponse.next();
+  const name = decodeURIComponent(slug);
+  const gone = (await listedRestaurants([name])).length === 0 && (await restaurantExists(name));
+  return gone ? NextResponse.rewrite(req.nextUrl, { status: 410 }) : NextResponse.next();
+}
+
 // ── MCP server ────────────────────────────────────────────────────
 //
 // AI assistants connect to https://mcp.platzeo.de (lib/mcp/config.ts). On
@@ -755,6 +776,9 @@ export default async function middleware(req: NextRequest) {
     if (!pathname.startsWith("/api/oauth/fonts/")) res.headers.set("Cache-Control", "no-store");
     return res;
   }
+
+  const directory = await directoryAnswer(req);
+  if (directory) return directory;
 
   // Main domain - auth-protected routes
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

@@ -17,6 +17,7 @@ import { recordEvent, diff, touched, type EventInput } from "@/lib/events";
 // One list of names a restaurant may not take, shared with self-signup.
 import { SLUG_MAX_LENGTH, SLUG_MIN_LENGTH, isReservedSlug } from "@/app/api/signup/reserved-slugs";
 import { activeRedirectsOf, recordSlugChange, slugHeldByRedirect } from "@/lib/slug-redirects";
+import { deleteUnusedPictures } from "@/lib/directory/pictures";
 import { mayStorePicture } from "@/lib/restaurant-image";
 import { FOREIGN_IMAGE_MESSAGE } from "@/lib/own-image";
 import { compactImpressum, hasImprint } from "@/lib/legal/impressum";
@@ -109,6 +110,12 @@ const PERMISSION_BY_FIELD: Record<keyof RestaurantUpdate, RestaurantPermission> 
   ogTitle: "settings.booking_page",
   ogDescription: "settings.booking_page",
   ogImageUrl: "settings.booking_page",
+  // The entry in the directory on www.platzeo.de
+  directoryListed: "settings.booking_page",
+  cuisines: "settings.booking_page",
+  directoryText: "settings.booking_page",
+  directoryImages: "settings.booking_page",
+  menuUrl: "settings.booking_page",
 
   // Floor plan
   floorPlanElements: "floorplan.edit",
@@ -142,6 +149,9 @@ const AUDIT_WITHOUT_VALUES: ReadonlySet<string> = new Set<keyof RestaurantUpdate
   "occasionOptions",
   "customFields",
   "ogDescription",
+  "cuisines",
+  "directoryText",
+  "directoryImages",
   "floorPlanElements",
   "tablePresets",
   "impressum",
@@ -288,6 +298,10 @@ export async function PUT(request: NextRequest) {
     if (value === undefined) continue;
     if (!mayStorePicture(value, ctx.restaurantId, before?.[key] ?? null)) pictureErrors[key] = FOREIGN_IMAGE_MESSAGE;
   }
+  const known = before?.directoryImages ?? [];
+  if (parsed.data.directoryImages?.some((url) => !mayStorePicture(url, ctx.restaurantId, known.includes(url) ? url : null))) {
+    pictureErrors.directoryImages = FOREIGN_IMAGE_MESSAGE;
+  }
   if (Object.keys(pictureErrors).length > 0) return validationError(pictureErrors);
 
   const updates: Record<string, unknown> = { updatedAt: new Date(), ...parsed.data };
@@ -390,6 +404,13 @@ export async function PUT(request: NextRequest) {
   }
 
   if (!updated) return notFound("Restaurant nicht gefunden");
+
+  if (before && parsed.data.directoryImages) {
+    // The change is stored; a file that cannot be deleted does not undo it.
+    await deleteUnusedPictures(before, updated).catch((err) =>
+      console.error("[directory] could not delete unused pictures:", err),
+    );
+  }
 
   if (before && before.status === "setup" && updated.status === "active") {
     await recordEvent(ctx, {

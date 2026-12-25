@@ -13,6 +13,7 @@ export const SITEMAP_PAGES = [
   "/",
   "/features",
   "/preise",
+  "/wechseln",
   "/tarif-finder",
   "/integrationen",
   "/wordpress-plugin",
@@ -20,6 +21,8 @@ export const SITEMAP_PAGES = [
   "/dokumentation",
   "/support",
   "/ueber-uns",
+  // The search of the directory. Its towns and restaurants: app/sitemap.ts.
+  "/restaurants",
   // The sign-up form is the page the site sends everybody to: it is meant
   // to be found, unlike the forms for people who already have an account.
   "/signup",

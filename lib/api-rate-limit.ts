@@ -43,19 +43,21 @@ export interface RateLimitResult {
  * @param key - what is being limited, e.g. `api_v1:key:<id>`
  * @param maxRequests - requests allowed per window (default 60)
  * @param windowMs - window length in milliseconds (default one minute)
+ * @param cost - how much the request counts, for one that asks for several things
  */
 export async function checkRateLimit(
   key: string,
   maxRequests: number = 60,
   windowMs: number = 60_000,
+  cost: number = 1,
 ): Promise<RateLimitResult> {
   const windowSeconds = Math.max(1, windowMs / 1000);
   try {
     const rows = await db.execute<{ count: number; reset_ms: string | number }>(sql`
       INSERT INTO rate_limits AS r ("key", "count", "reset_at")
-      VALUES (${storedKey(key)}, 1, now() + make_interval(secs => ${windowSeconds}))
+      VALUES (${storedKey(key)}, ${cost}::int, now() + make_interval(secs => ${windowSeconds}))
       ON CONFLICT ("key") DO UPDATE SET
-        "count" = CASE WHEN r."reset_at" <= now() THEN 1 ELSE r."count" + 1 END,
+        "count" = CASE WHEN r."reset_at" <= now() THEN ${cost}::int ELSE r."count" + ${cost}::int END,
         "reset_at" = CASE
           WHEN r."reset_at" <= now() THEN now() + make_interval(secs => ${windowSeconds})
           ELSE r."reset_at"
@@ -71,7 +73,8 @@ export async function checkRateLimit(
     };
   } catch (err) {
     console.error("[rate-limit] database check failed, counting in memory:", err);
-    const local = rateLimitInMemory(key, maxRequests, windowMs);
+    let local = rateLimitInMemory(key, maxRequests, windowMs);
+    for (let i = 1; i < cost; i++) local = rateLimitInMemory(key, maxRequests, windowMs);
     return {
       allowed: local.ok,
       remaining: 0,
@@ -88,8 +91,9 @@ export async function rateLimitDb(
   key: string,
   limit: number,
   windowMs: number,
+  cost: number = 1,
 ): Promise<{ ok: boolean; retryAfter: number }> {
-  const result = await checkRateLimit(key, limit, windowMs);
+  const result = await checkRateLimit(key, limit, windowMs, cost);
   if (result.allowed) return { ok: true, retryAfter: 0 };
   return {
     ok: false,

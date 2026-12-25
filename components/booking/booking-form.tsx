@@ -334,6 +334,8 @@ export interface BookingFormProps {
   paymentPlace?: "page" | "window";
   /** Open with this slot chosen (see BookingSelection). Not in preview mode. */
   initialSelection?: BookingSelection | null;
+  /** Where the guest came from, stored as the reservation's channel. */
+  from?: "directory";
   /** Admin preview: no network, no tracking, no submit. Availability and
    *  slots are mocked and the step is driven by `previewStep`. */
   previewMode?: boolean;
@@ -399,6 +401,7 @@ export function BookingForm({
   guarantee = null,
   paymentPlace = "page",
   initialSelection = null,
+  from,
   previewMode = false,
   previewStep,
   previewDoneVariant = "confirmed",
@@ -937,6 +940,7 @@ export function BookingForm({
         // The mail comes in the language of this form, not the restaurant's.
         lang,
         reviewNotice: asksForReview ? REVIEW_NOTICE : undefined,
+        from,
       });
       setBooked({ id: result.id, durationMinutes: result.durationMinutes });
       if (result.payment) {

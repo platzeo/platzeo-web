@@ -83,6 +83,7 @@ const SOURCE_EN: Record<string, string> = {
   phone: "Phone",
   walkin: "Walk-in",
   google: "Google",
+  directory: "Directory",
   api: "API",
 };
 const CARD_STATUS_EN: Record<string, string> = { active: "Active", blocked: "Blocked", expired: "Expired" };

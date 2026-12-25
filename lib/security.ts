@@ -408,7 +408,7 @@ export function normaliseClientAddress(value: string): string {
  * strangers share its key has to ask `isClientAddressKnown` first.
  */
 export function clientIp(
-  req: Request,
+  req: { headers: Pick<Headers, "get"> },
   env: Record<string, string | undefined> = process.env,
 ): string {
   const hops = trustedProxyHops(env);
