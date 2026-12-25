@@ -67,7 +67,6 @@ import {
   DELETED_GUEST_LAST_NAME,
   WALKIN_GUEST_EMAIL,
 } from "@/lib/guest-placeholder";
-import { retireWalletPassesOfGuest } from "@/lib/loyalty/wallet-retire";
 import { anonymiseGuest, NO_COUNTS, type AnonymisedCounts } from "./anonymise";
 import { GUEST_RETENTION_MONTHS } from "./retention-period";
 
@@ -353,8 +352,6 @@ export async function runGuestRetention(
             .limit(1)
             .for("update");
           if (!guest) return null;
-          // Google keeps the name on the card until it is told, and the cards go now.
-          await retireWalletPassesOfGuest(guest.id);
           return {
             restaurantId: guest.restaurantId,
             subscribed: guest.subscribed,
