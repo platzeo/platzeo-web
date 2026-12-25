@@ -10,13 +10,14 @@ import {
   textLinkClass,
 } from "@/components/marketing/page-shell";
 import { marketingMetadata } from "@/components/marketing/site";
+import { siteFacts } from "@/components/marketing/site-facts";
 import { VAT_INCLUDED } from "@/lib/billing/plans";
 import { Calculator } from "./calculator";
 
 export const metadata = marketingMetadata({
   title: "Zu platzeo wechseln: Kosten, Umzug, alte Buchungen | platzeo.de",
   description:
-    "Von OpenTable, Quandoo, resmio, TheFork oder dem Reservierungsbuch zu platzeo: was es kostet, was mitkommt und was mit bestehenden Buchungen geschieht.",
+    "Von Quandoo, resmio, TheFork oder dem Reservierungsbuch zu platzeo: was es kostet, was mitkommt und was mit bestehenden Buchungen geschieht.",
   path: "/wechseln",
 });
 
@@ -38,18 +39,19 @@ const OTHERS = [
   },
   {
     name: "Quandoo",
-    text: `Laut Tageskarte (gelesen am ${READ_ON}) waren Reservierungen bis zum 30. September 2026 möglich, Website und App werden zum 31. Dezember 2026 abgeschaltet.`,
+    text: "Quandoo nimmt laut Tageskarte seit dem 1. Oktober 2026 keine Reservierungen mehr an und hat angekündigt, Website und App zum 31. Dezember 2026 abzuschalten.",
     source: "Bericht der Tageskarte",
     href: "https://www.tageskarte.io/gastronomie/detail/restaurant-reservierungsplattform-quandoo-stellt-betrieb-bis-ende-2026-ein.html",
   },
 ];
 
-export default function SwitchPage() {
+export default async function SwitchPage() {
+  const { noShowProtection: guestsCanPay } = await siteFacts();
   return (
     <MarketingPageShell>
       <PageHeader
         title="Zu platzeo wechseln"
-        subtitle="Ihre Gäste und kommenden Reservierungen nehmen Sie mit. Eine Gebühr je Gast gibt es nicht."
+        subtitle="Ihre Gäste und kommenden Reservierungen nehmen Sie mit. Eine Gebühr je Gast gibt es für Reservierungen nicht."
         action={<TrialButton />}
       />
 
@@ -75,7 +77,11 @@ export default function SwitchPage() {
         <div className="flex flex-col gap-9">
           {OTHERS.map(({ name, text, source, href }) => (
             <Item key={name} title={name}>
-              <p className="max-w-[640px]">{text}</p>
+              <p className="max-w-[640px]">
+                {text}
+                {guestsCanPay && name === "resmio" &&
+                  " Bei platzeo kosten online bezahlte Gutscheine und Plätze 1,5 %, dazu die Gebühren von Stripe."}
+              </p>
               <a href={href} target="_blank" rel="noopener noreferrer nofollow" className={`inline-flex min-h-11 items-center ${textLinkClass}`}>
                 {source}
               </a>

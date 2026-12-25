@@ -74,6 +74,19 @@ describe("going live needs an Impressum", () => {
     expect(await rowOf(restaurant.id)).toMatchObject({ status: "active", bookingPageActive: true, impressum: COMPLETE_IMPRESSUM });
   });
 
+  it("fills what is empty in the profile, and leaves the rest alone", async () => {
+    const { restaurant } = await createBookableRestaurant({ phone: "+49 30 111111", address: "", city: "", email: null });
+    const owner = await createUser({ role: "restaurant_owner", restaurantId: restaurant.id });
+    const res = await request("/api/admin/restaurant", { method: "PUT", jar: await jarOf(owner), json: { impressum: COMPLETE_IMPRESSUM } });
+    expect(res.status, res.body).toBe(200);
+    expect(await rowOf(restaurant.id)).toMatchObject({
+      address: "Hauptstraße 1, 31134 Hildesheim",
+      city: "Hildesheim",
+      email: "kontakt@muster.example",
+      phone: "+49 30 111111",
+    });
+  });
+
   it("is allowed with an own Impressum link", async () => {
     const { restaurant } = await createBookableRestaurant({
       status: "setup",

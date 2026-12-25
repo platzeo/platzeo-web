@@ -22,6 +22,7 @@ import { holidayName, holidaysOfYear } from "@/lib/holidays";
 import { LOYALTY_ADDON, PLAN_LIST, RESERVATION_PACK, TRIAL_DAYS, VAT_PERCENT } from "@/lib/billing/plans";
 import { appBaseUrl } from "@/lib/security";
 import { loadEntryWarnings } from "@/lib/entry-hints";
+import { REMINDER_SEND_AT_KEYS } from "@/lib/reminder-time";
 import { callRoute, handler } from "./call";
 import { mcpCaller } from "./context";
 import {
@@ -83,6 +84,7 @@ const RESTAURANT_FIELDS = [
   "requireEmailVerification",
   "tableWarningMinutes",
   "guestChangeHours",
+  "reminderSendAt",
   "waitlistEnabled",
   "waitlistOfferMinutes",
   "areaChoiceEnabled",
@@ -206,7 +208,7 @@ const SETUP: McpTool[] = [
     name: "update_restaurant",
     title: "Restaurant ändern",
     description:
-      "Changes the profile or the booking rules. Send only the fields that change. Profile: name, description, address, city, phone, email (the restaurant's contact address for guests), impressumUrl and privacyUrl (full https:// links to the restaurant's own pages). Booking rules: minAdvanceHours (how many hours ahead a guest must book), maxAdvanceDays (how far ahead guests can book), slotIntervalMinutes (15 or 30 are usual), defaultTurnoverMinutes (how long a party keeps its table), turnoverByPartySize (per party size, e.g. {\"6\": 150}), bufferMinutes (time to clear a table), minPartySize and maxPartySize (smallest and largest party that can book online), sameDayCutoff (from this time on, e.g. \"17:00\", guests cannot book for the same day; null for no such time), requestModeAbovePartySize (larger parties only send a request), confirmationMode (\"instant\": bookings are confirmed at once, \"request\": the restaurant confirms each one), requireEmailVerification (online guests confirm their address before the booking counts), guestChangeHours (guests can change a reservation online until this many hours before the visit), waitlistEnabled (guests can join a waitlist on a full day; staff offer them a table that becomes free), waitlistOfferMinutes (how long a guest has to accept an offered table), areaChoiceEnabled (guests pick an area such as the terrace while booking), groupRequestsEnabled (parties above maxPartySize can send a request with a message), tableWarningMinutes (staff are warned this long before the next party needs a table), no-show protection: guaranteeMode (off, \"card\": guests leave a card that can be charged when they do not come, \"deposit\": guests pay ahead; needs a connected Stripe account), guaranteeCentsPerPerson (amount per person in cents), guaranteeFromPartySize (asked from this party size on), guaranteeDeadlineHours (cancelling is free until this many hours before the visit). Opening hours: federalState (two letters, e.g. BY; decides which public holidays list_holidays names). The look and texts of the booking page are update_booking_page.",
+      "Changes the profile or the booking rules. Send only the fields that change. Profile: name, description, address, city, phone, email (the restaurant's contact address for guests), impressumUrl and privacyUrl (full https:// links to the restaurant's own pages). Booking rules: minAdvanceHours (how many hours ahead a guest must book), maxAdvanceDays (how far ahead guests can book), slotIntervalMinutes (15 or 30 are usual), defaultTurnoverMinutes (how long a party keeps its table), turnoverByPartySize (per party size, e.g. {\"6\": 150}), bufferMinutes (time to clear a table), minPartySize and maxPartySize (smallest and largest party that can book online), sameDayCutoff (from this time on, e.g. \"17:00\", guests cannot book for the same day; null for no such time), requestModeAbovePartySize (larger parties only send a request), confirmationMode (\"instant\": bookings are confirmed at once, \"request\": the restaurant confirms each one), requireEmailVerification (online guests confirm their address before the booking counts), guestChangeHours (guests can change a reservation online until this many hours before the visit), reminderSendAt (when guests are reminded: \"day_before\", \"two_days\" or \"morning\", at 9 on the day), waitlistEnabled (guests can join a waitlist on a full day; staff offer them a table that becomes free), waitlistOfferMinutes (how long a guest has to accept an offered table), areaChoiceEnabled (guests pick an area such as the terrace while booking), groupRequestsEnabled (parties above maxPartySize can send a request with a message), tableWarningMinutes (staff are warned this long before the next party needs a table), no-show protection: guaranteeMode (off, \"card\": guests leave a card that can be charged when they do not come, \"deposit\": guests pay ahead; needs a connected Stripe account), guaranteeCentsPerPerson (amount per person in cents), guaranteeFromPartySize (asked from this party size on), guaranteeDeadlineHours (cancelling is free until this many hours before the visit). Opening hours: federalState (two letters, e.g. BY; decides which public holidays list_holidays names). The look and texts of the booking page are update_booking_page.",
     needs: ["settings.profile", "settings.booking_rules", "settings.hours"],
     input: z.object({
       name: z.string().min(1).max(120).optional(),
@@ -231,6 +233,7 @@ const SETUP: McpTool[] = [
       confirmationMode: z.enum(["instant", "request"]).optional(),
       requireEmailVerification: z.boolean().optional(),
       guestChangeHours: z.number().int().optional(),
+      reminderSendAt: z.enum(REMINDER_SEND_AT_KEYS).optional(),
       waitlistEnabled: z.boolean().optional(),
       waitlistOfferMinutes: z.number().int().optional(),
       areaChoiceEnabled: z.boolean().optional(),

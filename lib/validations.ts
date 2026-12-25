@@ -427,7 +427,7 @@ export const restaurantUpdateSchema = z.object({
   }).nullable().optional(),
   confirmationMsg: boundedText("Die Bestätigungsnachricht", BOOKING_TEXT_LIMITS.confirmationMsg),
   pendingMsg: boundedText("Die Anfrage-Nachricht", BOOKING_TEXT_LIMITS.pendingMsg),
-  footerText: boundedText("Der Footer-Text", BOOKING_TEXT_LIMITS.footerText),
+  footerText: boundedText("Die Fußzeile", BOOKING_TEXT_LIMITS.footerText),
   bookingLanguage: z.enum(["de", "en"]).optional(),
   // Form Fields
   phoneVisible: z.boolean().optional(),
@@ -446,7 +446,7 @@ export const restaurantUpdateSchema = z.object({
   // Facts of the generated Impressum (lib/legal/impressum.ts); null clears them.
   impressum: impressumSchema.nullable().optional(),
   newsletterEnabled: z.boolean().optional(),
-  newsletterLabel: boundedText("Das Newsletter-Label", BOOKING_TEXT_LIMITS.newsletterLabel),
+  newsletterLabel: boundedText("Der Text zum Newsletter", BOOKING_TEXT_LIMITS.newsletterLabel),
   guestCountStyle: z.enum(["buttons", "dropdown", "stepper"]).optional(),
   timeSlotStyle: z.enum(["buttons", "dropdown", "list"]).optional(),
   // Widgets & Social

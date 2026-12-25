@@ -96,16 +96,16 @@ const CATEGORIES: SeedCategory[] = [
     articles: [
       {
         slug: "account-anlegen",
-        title: "Account anlegen & erstes Restaurant",
+        title: "Konto anlegen & erstes Restaurant",
         summary:
           "Von der Registrierung bis zur aktiven Buchungsseite.",
         body: `# Willkommen bei platzeo.de
 
-Dieser Leitfaden führt Sie vom Erstellen Ihres Accounts bis zur ersten angenommenen Reservierung.
+Dieser Leitfaden führt Sie vom Anlegen Ihres Kontos bis zur ersten angenommenen Reservierung.
 
 ## 1. Registrieren
 
-Gehen Sie auf [/signup](/signup). Ein Formular genügt: Ihr Name, Ihre E-Mail-Adresse, ein Passwort mit mindestens 8 Zeichen, der Name des Restaurants und die Adresse Ihrer Buchungsseite. Danach sind Sie angemeldet und in der Übersicht.
+Gehen Sie auf [/signup](/signup). Ein Formular genügt: Ihr Name, Ihre E-Mail-Adresse, ein Passwort mit mindestens 8 Zeichen, der Name des Restaurants und die Adresse Ihrer Buchungsseite. Oder Sie registrieren sich mit Google, dann brauchen Sie kein Passwort, und Ihre E-Mail-Adresse ist schon bestätigt. Danach sind Sie angemeldet und in der Übersicht.
 
 Zugleich erhalten Sie eine E-Mail mit einem Link, der Ihre E-Mail-Adresse bestätigt. Der Link ist 72 Stunden gültig; einen neuen schicken Ihnen die ersten Schritte in der Übersicht mit *Link erneut senden*. Im Admin arbeiten Sie sofort. Nur die Buchungsseite lässt sich erst einschalten, wenn Ihre Adresse bestätigt ist. Eine Registrierung, die nicht innerhalb von sieben Tagen bestätigt wird, löschen wir wieder.
 
@@ -135,7 +135,7 @@ Unter **Einstellungen → Tische & Raumplan** legen Sie Bereiche (z. B. *Innen*,
 
 ## 5. Impressum
 
-Gäste müssen sehen können, wer die Buchungsseite anbietet. Unter **Buchungsseite → Inhalte & Texte** tragen Sie entweder im Feld *Impressum-URL* den Link zu Ihrem eigenen Impressum ein oder wählen unter *Impressum von Platzeo* Ihre Rechtsform. Danach fragt platzeo nur, was dafür nötig ist; Adresse, Telefon und E-Mail aus Ihrem Profil stehen schon da. Umgekehrt ergänzt das Impressum, was im Profil noch leer ist. Aus diesen Angaben erstellt platzeo Ihr Impressum unter \`ihr-slug.platzeo.de/impressum\` und verlinkt es auf der Buchungsseite. Für die Angaben sind Sie als Betreiber verantwortlich.
+Gäste müssen sehen können, wer die Buchungsseite anbietet. Unter **Buchungsseite → Impressum & Datenschutz** tragen Sie entweder im Feld *Impressum-URL* den Link zu Ihrem eigenen Impressum ein oder wählen unter *Impressum von Platzeo* Ihre Rechtsform. Danach fragt platzeo nur, was dafür nötig ist; Adresse, Telefon und E-Mail aus Ihrem Profil stehen schon da. Umgekehrt ergänzt das Impressum, was im Profil noch leer ist. Aus diesen Angaben erstellt platzeo Ihr Impressum unter \`ihr-slug.platzeo.de/impressum\` und verlinkt es auf der Buchungsseite. Für die Angaben sind Sie als Betreiber verantwortlich.
 
 ## 6. Buchungsseite einschalten
 
@@ -275,7 +275,7 @@ Auf der Seite **Buchungsseite** steht oben ein Schalter. Eingeschaltet steht dan
 
 Der Schalter gilt für Tischreservierungen. Anmeldungen zu Veranstaltungen und Buchungen von Aktivitäten stoppt er nicht.
 
-Jedes neue Restaurant startet mit ausgeschalteter Buchungsseite: nach der Registrierung genauso wie ein Restaurant, das Sie später zu Ihrer Organisation hinzufügen. Einschalten lässt sie sich erst, wenn Öffnungszeiten, mindestens ein Tisch und ein Impressum eingetragen sind (ein eigener Link oder die Angaben für das Impressum von Platzeo, siehe [Account anlegen](/dokumentation/account-anlegen)). Fehlt etwas davon, nennt platzeo es und lässt die Seite ausgeschaltet. Außerdem muss, wer sie einschaltet, seine E-Mail-Adresse bestätigt haben. Das gilt bei jedem Einschalten, auch nach einer Pause.`,
+Jedes neue Restaurant startet mit ausgeschalteter Buchungsseite: nach der Registrierung genauso wie ein Restaurant, das Sie später zu Ihrer Organisation hinzufügen. Einschalten lässt sie sich erst, wenn Öffnungszeiten, mindestens ein Tisch und ein Impressum eingetragen sind (ein eigener Link oder die Angaben für das Impressum von Platzeo, siehe [Konto anlegen](/dokumentation/account-anlegen)). Fehlt etwas davon, nennt platzeo es und lässt die Seite ausgeschaltet. Außerdem muss, wer sie einschaltet, seine E-Mail-Adresse bestätigt haben. Das gilt bei jedem Einschalten, auch nach einer Pause.`,
       },
       {
         slug: "umzug",
@@ -319,7 +319,7 @@ Statt die Einstellungen selbst durchzugehen, können Sie einen KI-Assistenten wi
 
 ## Verbinden
 
-1. Kopieren Sie die Adresse \`https://mcp.platzeo.de\`. Sie steht auch in den ersten Schritten, wenn Sie *Mit KI-Assistent einrichten* wählen, und unter **Einstellungen → Anwendungen**.
+1. Kopieren Sie die Adresse \`https://mcp.platzeo.de\`. Sie steht auch in den ersten Schritten, wenn Sie *Mit KI-Assistent einrichten* wählen, und unter **Einstellungen → Verbindungen → Verbundene Anwendungen**.
 2. Fügen Sie sie in Ihrem Assistenten als Konnektor hinzu. In Claude unter Einstellungen, Konnektoren, *Benutzerdefinierten Konnektor hinzufügen*. In ChatGPT unter Einstellungen, Apps und Konnektoren; dort muss unter *Erweitert* der Entwicklermodus eingeschaltet sein. Andere Assistenten, die MCP unterstützen, nehmen die Adresse ebenso.
 3. Der Assistent öffnet die Anmeldung bei platzeo. Melden Sie sich an, wählen Sie das Restaurant, falls Sie mehrere haben, und erlauben Sie den Zugriff.
 
@@ -338,7 +338,7 @@ Auf der Freigabeseite sehen Sie vier Bereiche:
 
 Der Assistent darf nie mehr als die Person, die ihn verbunden hat. Ändert sich ihre Rolle, gilt für den Assistenten sofort dasselbe. Organisation, Abrechnung, Team, Geräte, Integrationen und das Protokoll erreicht er nicht, ebenso wenig die Gästeliste, Anmeldungen zu Veranstaltungen, Buchungen von Aktivitäten und Treuekarten. Bilder laden Sie im Admin hoch, und die Angaben für das Impressum tragen Sie dort selbst ein.
 
-Haben Sie den Assistenten verbunden, bevor es Angebote und Auswertungen gab, trennen Sie die Verbindung unter **Einstellungen → Anwendungen** und verbinden Sie ihn neu. Erst dann darf er auch diese Bereiche.
+Haben Sie den Assistenten verbunden, bevor es Angebote und Auswertungen gab, trennen Sie die Verbindung unter **Einstellungen → Verbindungen → Verbundene Anwendungen** und verbinden Sie ihn neu. Erst dann darf er auch diese Bereiche.
 
 Löschen, Stornieren und das Ein- oder Ausschalten der Buchungsseite macht der Assistent erst, wenn Sie im Gespräch zugestimmt haben. Gäste bekommen dieselben E-Mails wie bei einer Änderung im Admin, also bei einer neuen Reservierung mit E-Mail-Adresse, bei einem neuen Tag oder einer neuen Uhrzeit, bei einer Stornierung und wenn eine Veranstaltung oder Aktivität mit ihren Anmeldungen oder Buchungen gelöscht wird.
 
@@ -346,7 +346,7 @@ Was der Assistent ändert, steht im Protokoll unter **Einstellungen → Protokol
 
 ## Verbindung trennen
 
-Jeder verbundene Assistent steht unter **Einstellungen → Anwendungen**. Mit *Trennen* endet die Verbindung sofort. Wann eine Verbindung außerdem endet, steht unter [API-Authentifizierung](/dokumentation/api-authentifizierung).`,
+Jeder verbundene Assistent steht unter **Einstellungen → Verbindungen → Verbundene Anwendungen**. Mit *Trennen* endet die Verbindung sofort. Wann eine Verbindung außerdem endet, steht unter [API-Authentifizierung](/dokumentation/api-authentifizierung).`,
       },
     ],
   },
@@ -726,11 +726,10 @@ Die Texte der Buchungsseite ändern Sie unter **Buchungsseite → Inhalte & Text
 - **Link zur Speisekarte** – neben der Adresse im Kopf der Seite und in Ihrem Eintrag im Verzeichnis. Haben Sie die Karte als PDF, wählen Sie *PDF hochladen* (höchstens 5 MB).
 - **Bestätigungsnachricht** – nach einer bestätigten Buchung
 - **Anfrage-Nachricht** – nach einer Buchung, die auf Ihre Freigabe wartet
-- **Impressum-URL** und **Datenschutz-URL** – Links im Footer der Buchungsseite und des eingebetteten Formulars
 
-Unter *Mehr* stehen die *Formular-Überschrift* über dem Buchungsformular, die *Schritt-Bezeichnungen* für die beiden Schritte und der *Footer-Text* unter dem Formular.
+Unter *Mehr* stehen die *Formular-Überschrift* über dem Buchungsformular, die *Schritt-Bezeichnungen* für die beiden Schritte und die *Fußzeile* unter dem Formular.
 
-Wie die Seite beim Teilen erscheint (Titel, Beschreibung, Vorschaubild), stellen Sie unter **Buchungsseite → Widgets** unter *Soziale Medien & Suche* ein.
+Wie die Seite beim Teilen erscheint (Titel, Beschreibung, Vorschaubild), stellen Sie unter **Buchungsseite → Widgets** unter *Soziale Medien & Suche* ein. Die Links zu Ihrem Impressum und Ihrer Datenschutzerklärung in der Fußzeile stehen unter **Buchungsseite → Impressum & Datenschutz**.
 
 ## Sprache
 
@@ -756,7 +755,7 @@ Unter **Buchungsseite → Formularfelder** legen Sie fest, welche Felder das Buc
 ## AGB und Newsletter
 
 - **AGB-Checkbox aktivieren** – Gäste müssen zustimmen. Den Link zu Ihren AGB tragen Sie unter *AGB-URL* ein.
-- **Newsletter-Checkbox aktivieren** – erscheint, sobald unter **Einstellungen → Verbindungen** ein Newsletter-Dienst verbunden ist: freiwillige Zustimmung mit Ihrem eigenen Text (*Newsletter-Label*). Formulieren Sie klar, wozu der Gast zustimmt.
+- **Newsletter-Checkbox aktivieren** – erscheint, sobald unter **Einstellungen → Verbindungen** ein Newsletter-Dienst verbunden ist: freiwillige Zustimmung mit Ihrem eigenen Text (*Text zum Newsletter*). Formulieren Sie klar, wozu der Gast zustimmt.
 
 ## Eigene Felder
 
@@ -816,15 +815,14 @@ Der QR-Code führt zu Ihrer Buchungsseite, unter Ihrer eigenen Domain, wenn Sie 
       {
         slug: "gutscheine",
         title: "Gutscheine verkaufen und einlösen",
-        summary: "Im Restaurant und auf der Buchungsseite verkaufen, in Teilen einlösen, Widerrufe klären.",
+        summary: "Im Restaurant verkaufen, in Teilen einlösen, verlorene ersetzen.",
         body: `# Gutscheine verkaufen und einlösen
 
 Unter **Einstellungen → Gutscheine** schalten Sie den Verkauf ein und legen die Beträge fest. Danach steht *Gutscheine* im Menü.
 
 ## Verkaufen
 
-- **Im Restaurant:** Klicken Sie unter **Gutscheine** auf *Verkaufen*, geben Sie den Betrag ein und wählen Sie, wie bezahlt wurde. Danach drucken Sie den Gutschein aus.
-- **Auf der Buchungsseite:** Dafür brauchen Sie ein Stripe-Konto. Unter dem Formular steht dann *Gutschein verschenken*. Der Käufer bekommt den Gutschein sofort per E-Mail oder lässt ihn an einem gewählten Tag verschicken.
+Klicken Sie unter **Gutscheine** auf *Verkaufen*, geben Sie den Betrag ein und wählen Sie, wie bezahlt wurde. Danach drucken Sie den Gutschein aus.
 
 Ein Gutschein gilt bis zum Ende des dritten Jahres nach dem Kauf, in allen Restaurants Ihrer Organisation.
 
@@ -839,10 +837,6 @@ Was übrig ist, bleibt auf dem Gutschein. Bis 4 Uhr am nächsten Morgen können 
 ## Gutschein verloren
 
 Suchen Sie ihn mit der E-Mail-Adresse des Käufers und klicken Sie auf *Noch einmal senden*. Dabei können Inhaber und Manager einen neuen Code vergeben, der alte gilt dann nicht mehr.
-
-## Widerruf
-
-Einen online gekauften Gutschein kann der Käufer 14 Tage lang widerrufen. Liegt ein Widerruf vor, steht er beim Gutschein. Erstatten Sie das Geld oder klären Sie ihn mit dem Käufer, dann *Widerruf erledigt*.
 
 ## Für die Buchhaltung
 
@@ -1064,7 +1058,7 @@ Ihre gehostete Buchungsseite liegt unter \`https://ihr-slug.platzeo.de\`. Für d
   src="https://ihr-slug.platzeo.de/embed?id=reservierung&theme=auto"
   title="Reservierung"
   style="width:100%;border:0;min-height:560px"></iframe>
-<script async src="https://platzeo.de/widget.js"></script>
+<script async src="https://www.platzeo.de/widget.js"></script>
 \`\`\`
 
 Das Attribut \`data-platzeo-embed\` sorgt dafür, dass \`widget.js\` den iFrame erkennt und die **Höhe automatisch anpasst** – in jedem Schritt der Buchung, ohne Scrollbalken im iFrame. Die \`min-height\` im Snippet hält nur den Platz frei, bis der iFrame seine Höhe meldet; danach ist er so hoch wie sein Inhalt.
@@ -1135,7 +1129,7 @@ Deklariert Ihre Website \`color-scheme: dark\`, legt der Browser unter einen iFr
 
 ## Content-Security-Policy
 
-Setzt Ihre Website eine Content-Security-Policy, braucht sie zwei Einträge: \`script-src https://platzeo.de\` für das Skript und \`frame-src https://ihr-slug.platzeo.de\` für den iFrame. Blockiert die Policy den iFrame, zeigt \`widget.js\` an seiner Stelle einen Link zu Ihrer Buchungsseite.
+Setzt Ihre Website eine Content-Security-Policy, braucht sie zwei Einträge: \`script-src https://www.platzeo.de\` für das Skript und \`frame-src https://ihr-slug.platzeo.de\` für den iFrame. Blockiert die Policy den iFrame, zeigt \`widget.js\` an seiner Stelle einen Link zu Ihrer Buchungsseite.
 
 ## Fehlerbehebung
 
@@ -1155,7 +1149,7 @@ Das Widget bindet die Buchungsseite an einer beliebigen Stelle Ihrer Website ein
 
 \`\`\`
 <div data-platzeo-booking="ihr-slug"></div>
-<script async src="https://platzeo.de/widget.js"></script>
+<script async src="https://www.platzeo.de/widget.js"></script>
 \`\`\`
 
 Fertig. Das Skript sucht beim Laden alle Elemente mit \`data-platzeo-booking\` und setzt dort Ihre Buchungsseite als iFrame ein. Mehrere Widgets auf einer Seite sind möglich.
@@ -1188,7 +1182,7 @@ Beispiel:
      data-primary="#14422b"
      data-lang="en"
      data-compact="1"></div>
-<script async src="https://platzeo.de/widget.js"></script>
+<script async src="https://www.platzeo.de/widget.js"></script>
 \`\`\`
 
 ## JavaScript-API
@@ -1226,7 +1220,7 @@ Das Skript lädt asynchron, \`window.Platzeo\` gibt es also erst, wenn es gelauf
     Platzeo.mount("#reservierung", "ihr-slug");
   });
 </script>
-<script async src="https://platzeo.de/widget.js"></script>
+<script async src="https://www.platzeo.de/widget.js"></script>
 \`\`\`
 
 ## Events abonnieren
@@ -1276,7 +1270,7 @@ Der Zurück-Button des Browsers führt im Formular einen Schritt zurück. Ist di
 
 ## Content-Security-Policy
 
-Setzt Ihre Website eine Content-Security-Policy, braucht sie zwei Einträge: \`script-src https://platzeo.de\` für das Skript und \`frame-src https://ihr-slug.platzeo.de\` für den iFrame (für mehrere Restaurants: \`https://*.platzeo.de\`). Blockiert die Policy den iFrame, zeigt das Widget an seiner Stelle einen Link zu Ihrer Buchungsseite. Blockiert sie das Skript, bleibt das \`<div>\` leer.
+Setzt Ihre Website eine Content-Security-Policy, braucht sie zwei Einträge: \`script-src https://www.platzeo.de\` für das Skript und \`frame-src https://ihr-slug.platzeo.de\` für den iFrame (für mehrere Restaurants: \`https://*.platzeo.de\`). Blockiert die Policy den iFrame, zeigt das Widget an seiner Stelle einen Link zu Ihrer Buchungsseite. Blockiert sie das Skript, bleibt das \`<div>\` leer.
 
 ## Eigener iFrame?
 
@@ -1453,7 +1447,7 @@ Rufen Sie die Seite danach auf und wählen Sie einen Tag. Sehen Sie freie Zeiten
         summary: "Das Reservierungsformular als Inhaltselement in TYPO3 13 und 14.",
         body: `# Reservierungsformular in TYPO3
 
-Für TYPO3 13.4 und 14.3 gibt es eine Erweiterung: [platzeo_booking_1.0.0.zip](/platzeo_booking_1.0.0.zip)
+Für TYPO3 13.4 und 14.3 gibt es eine Erweiterung: [platzeo_booking_1.0.1.zip](/platzeo_booking_1.0.1.zip)
 
 ## Installieren
 
@@ -1493,7 +1487,7 @@ Das Plugin *platzeo Reservations* ergänzt WordPress um vier Gutenberg-Blöcke u
 
 In WordPress unter *Einstellungen → platzeo Reservations* gibt es zwei Wege:
 
-- **Mit platzeo verbinden** – Sie melden sich bei platzeo an und erlauben dem Plugin den Zugriff auf Ihr Restaurant (OAuth). Das können Inhaber und Manager. Die Verbindung sehen und trennen Sie später im platzeo-Admin unter **Einstellungen → Anwendungen**.
+- **Mit platzeo verbinden** – Sie melden sich bei platzeo an und erlauben dem Plugin den Zugriff auf Ihr Restaurant (OAuth). Das können Inhaber und Manager. Die Verbindung sehen und trennen Sie später im platzeo-Admin unter **Einstellungen → Verbindungen → Verbundene Anwendungen**.
 - **API-Schlüssel** – Sie erstellen im platzeo-Admin unter **Einstellungen → Verbindungen → API-Schlüssel** einen Schlüssel, der Restaurantprofil und freie Zeiten abrufen darf, und fügen ihn in WordPress ein.
 
 Eine Verbindung gilt für genau ein Restaurant. Es wird als Standard-Restaurant eingetragen. Löschen Sie das Plugin in WordPress, endet die Verbindung auch in platzeo.
@@ -1565,13 +1559,12 @@ Der Kalender zeigt die letzten 30 Tage und alles, was kommt. Offene Anfragen sin
 
 Die Adresse gehört zu Ihnen und diesem Restaurant. Sie zeigt nur, was Ihre Rolle sehen darf, und endet, wenn Sie das Team verlassen. Wer sie kennt, sieht den Kalender. Ist sie in falsche Hände geraten, erstellen Sie mit *Neue Adresse* eine andere; die alte gilt sofort nicht mehr.
 
-## Nachrichten in Slack, Microsoft Teams oder Telegram
+## Nachrichten in Slack oder Microsoft Teams
 
 platzeo schreibt neue Reservierungen, neue Anfragen und Stornierungen in einen Kanal Ihres Teams. Für jeden Kanal wählen Sie, welche davon kommen und ob der Name des Gastes dabeisteht.
 
 - **Slack:** Fügen Sie in Slack die App *Incoming Webhooks* hinzu, wählen Sie den Kanal und kopieren Sie die Webhook-URL in platzeo.
 - **Microsoft Teams:** Öffnen Sie beim Kanal *…* und dann *Workflows*. Wählen Sie die Vorlage, die bei einer Webhook-Anforderung in den Kanal schreibt, und kopieren Sie die Adresse in platzeo. Adressen der früheren Connectors nimmt platzeo nicht an, Microsoft hat sie abgeschaltet.
-- **Telegram:** Klicken Sie auf *Gruppe in Telegram wählen* und fügen Sie unseren Bot der Gruppe hinzu. Er meldet sich, sobald die Gruppe verbunden ist. Der Bot liest keine Nachrichten mit.
 
 Mit *Test senden* prüfen Sie die Verbindung. Kommt eine Nachricht nicht an, versucht platzeo es noch dreimal. Einrichten können Kanäle Inhaber und Manager.
 
@@ -1586,7 +1579,7 @@ Nur wer das Kästchen ankreuzt, geht an den Dienst, mit Name und E-Mail-Adresse.
 
 Am Gast sehen Sie, dass er den Newsletter gewünscht hat, und können ihn mit *Abbestellen* abmelden. Kommt eine Abmeldung beim Dienst nicht an, steht das bei der Verbindung. platzeo versucht es 90 Tage lang.
 
-Meldet sich ein Gast über den Link im Newsletter ab, weiß das nur der Dienst. In platzeo bleibt seine Zustimmung stehen.
+Meldet sich ein Gast über den Link im Newsletter ab, erfährt platzeo das in der Nacht vom Dienst und beendet die Zustimmung auch hier. Im Protokoll steht, bei welchem Dienst er sich abgemeldet hat.
 
 Nach ${GUEST_RETENTION_MONTHS} Monaten ohne Besuch bleiben von einem Gast mit Newsletter nur Name, E-Mail-Adresse und Einwilligung, bis er abbestellt. Telefonnummer, Notizen, Allergien und die früheren Besuche gehören dann nicht mehr zu ihm.
 
@@ -1885,7 +1878,7 @@ Liefert eine Liste mit genau einem Eintrag: Slug, Name, Tarif, Primärfarbe und 
 GET /api/v1/restaurant/{slug}/info
 \`\`\`
 
-Liefert Name, Adresse, Telefon und die Öffnungszeiten je Wochentag. Endet eine Öffnungszeit nach Mitternacht, steht dort die Uhrzeit des Folgetags, zum Beispiel \`17:00–01:00\`. Ein Tag ohne Öffnungszeit heißt *Geschlossen*, mit \`?lang=en\` *Closed*; ohne \`lang\` gilt die Sprache Ihrer Buchungsseite. \`cuisine\` ist immer eine leere Liste: Eine Küchenart lässt sich nicht hinterlegen. Berechtigung: \`api.restaurants.read\`.
+Liefert Name, Adresse, Telefon und die Öffnungszeiten je Wochentag. Endet eine Öffnungszeit nach Mitternacht, steht dort die Uhrzeit des Folgetags, zum Beispiel \`17:00–01:00\`. Ein Tag ohne Öffnungszeit heißt *Geschlossen*, mit \`?lang=en\` *Closed*; ohne \`lang\` gilt die Sprache Ihrer Buchungsseite. \`cuisine\` nennt die Küchen, die Sie unter **Buchungsseite → Verzeichnis** gewählt haben; ohne Auswahl ist die Liste leer. Berechtigung: \`api.restaurants.read\`.
 
 ## Freie Zeiten
 
@@ -1893,7 +1886,7 @@ Liefert Name, Adresse, Telefon und die Öffnungszeiten je Wochentag. Endet eine 
 GET /api/v1/restaurant/{slug}/availability?count=3&partySize=2
 \`\`\`
 
-Liefert die nächsten freien Zeiten für eine Online-Reservierung aus den kommenden sieben Tagen: genau die Zeiten, die auch Ihre Buchungsseite für diese Personenzahl anbietet. \`count\` ist die Zahl der Zeiten (1 bis 10, ohne Angabe 3), \`partySize\` die Personenzahl (von 1 bis zur größten Gruppe, die Sie online annehmen, ohne Angabe 2). Berechtigung: \`api.availability.read\`.
+Liefert die nächsten freien Zeiten für eine Online-Reservierung aus den kommenden sieben Tagen: genau die Zeiten, die auch Ihre Buchungsseite für diese Personenzahl anbietet. \`count\` ist die Zahl der Zeiten (1 bis 10, ohne Angabe 3), \`partySize\` die Personenzahl (von der kleinsten bis zur größten Gruppe, die Sie online annehmen, ohne Angabe 2 oder die kleinste, wenn sie größer ist). Berechtigung: \`api.availability.read\`.
 
 Jede Zeit hat vier Felder:
 
@@ -1903,11 +1896,11 @@ Jede Zeit hat vier Felder:
 
 Die Antwort nennt in \`count\` und \`partySize\`, wofür sie gilt. \`bookingOpen\` ist \`false\`, wenn Ihr Restaurant gerade keine Online-Reservierungen annimmt.
 
-Ein Wert außerhalb der Grenzen wird mit Status 400 abgelehnt und nie durch einen anderen ersetzt (\`INVALID_PARAMETER\`, \`PARTY_SIZE_TOO_LARGE\`). Andere Parameter kennt der Endpunkt nicht (\`UNKNOWN_PARAMETER\`); ein Datum lässt sich nicht vorgeben.
+Ein Wert außerhalb der Grenzen wird mit Status 400 abgelehnt und nie durch einen anderen ersetzt (\`INVALID_PARAMETER\`, \`PARTY_SIZE_TOO_SMALL\`, \`PARTY_SIZE_TOO_LARGE\`). Andere Parameter kennt der Endpunkt nicht (\`UNKNOWN_PARAMETER\`); ein Datum lässt sich nicht vorgeben.
 
 ## Fehler
 
-Jeder Fehler ist JSON mit einem deutschen Satz im Feld \`error\` und einem festen \`code\`: \`UNAUTHENTICATED\` (401), \`FORBIDDEN\` (403), \`NOT_FOUND\` (404), \`METHOD_NOT_ALLOWED\` (405), \`RATE_LIMITED\` (429) und die drei Codes oben (400). Beim Anlegen und Ändern kommen weitere dazu, sie stehen in der API-Referenz.
+Jeder Fehler ist JSON mit einem deutschen Satz im Feld \`error\` und einem festen \`code\`: \`UNAUTHENTICATED\` (401), \`FORBIDDEN\` (403), \`NOT_FOUND\` (404), \`METHOD_NOT_ALLOWED\` (405), \`RATE_LIMITED\` (429) und die vier Codes oben (400). Beim Anlegen und Ändern kommen weitere dazu, sie stehen in der API-Referenz.
 
 ## Reservierungen
 
@@ -1977,7 +1970,7 @@ Eine Organisation wird bei der Registrierung automatisch angelegt (Name = Name d
 
 Weitere Restaurants legen Organisationsinhaber selbst an, bis zu der Zahl, die der Tarif umfasst. *Restaurant hinzufügen* steht oben in der Seitenleiste des Admins und in der Übersicht der Organisation. Sie geben Name, Web-Adresse, Anschrift und Telefon an und sind danach Inhaber des neuen Restaurants.
 
-Das neue Restaurant startet mit ausgeschalteter Buchungsseite. Sie schalten sie ein, sobald Öffnungszeiten und mindestens ein Tisch eingetragen sind. Ist der Tarif ausgeschöpft, wählen Sie unter **Einstellungen → Abrechnung** einen höheren Tarif; der Wechsel gilt sofort.
+Das neue Restaurant startet mit ausgeschalteter Buchungsseite. Sie schalten sie ein, sobald Öffnungszeiten, mindestens ein Tisch und ein Impressum eingetragen sind und Ihre E-Mail-Adresse bestätigt ist. Ist der Tarif ausgeschöpft, wählen Sie unter **Einstellungen → Abrechnung** einen höheren Tarif; der Wechsel gilt sofort.
 
 ## Restaurant archivieren
 
@@ -2074,7 +2067,7 @@ Alles zur Abrechnung finden Sie im Admin unter **Einstellungen → Abrechnung**.
 
 ## Testphase
 
-Jeder neue Account startet mit einer Testphase von mindestens ${TRIAL_DAYS} Tagen, ohne Kreditkarte. In dieser Zeit gibt es kein Reservierungslimit, und das Treueprogramm ist enthalten. Es wird nichts automatisch abgebucht. platzeo erinnert Sie per E-Mail: ${TRIAL_REMINDER_DAYS.filter((d) => d > 0).map((d) => (d === 1 ? "1 Tag" : `${d} Tage`)).join(" und ")} vor dem Ende und am letzten Tag.
+Jedes neue Konto startet mit einer Testphase von mindestens ${TRIAL_DAYS} Tagen, ohne Kreditkarte. In dieser Zeit gibt es kein Reservierungslimit, und das Treueprogramm ist enthalten. Es wird nichts automatisch abgebucht. platzeo erinnert Sie per E-Mail: ${TRIAL_REMINDER_DAYS.filter((d) => d > 0).map((d) => (d === 1 ? "1 Tag" : `${d} Tage`)).join(" und ")} vor dem Ende und am letzten Tag.
 
 Ohne Tarif wird die Online-Reservierung danach pausiert (siehe unten). Einen Tarif können Sie vor oder nach dem Ende der Testphase buchen.
 
@@ -2092,7 +2085,7 @@ ${FOUNDING_PARTNER_OFFER} Wenn Sie Gründungspartner werden möchten, schreiben 
 
 ## Was zum Kontingent zählt
 
-Gezählt werden Reservierungen, die Gäste selbst online vornehmen: über die Buchungsseite, das eingebettete Widget oder das WordPress-Plugin. Reservierungen, die Ihr Team einträgt (Telefon, Walk-in), zählen nie, ebenso wenig Anmeldungen zu Veranstaltungen und Buchungen von Aktivitäten.
+Gezählt werden Reservierungen, die Gäste selbst online vornehmen: über die Buchungsseite, das Verzeichnis auf platzeo.de und das Formular auf Ihrer Website. Dazu kommen Reservierungen über die API und Tische, die Sie einem Gast von der Warteliste anbieten; nimmt er den Tisch nicht, wird er wieder gutgeschrieben. Reservierungen, die Ihr Team einträgt (Telefon, Walk-in), zählen nie, ebenso wenig Anmeldungen zu Veranstaltungen und Buchungen von Aktivitäten.
 
 - Das Kontingent gilt je Kalendermonat nach deutscher Zeit und für alle Restaurants der Organisation zusammen.
 - Maßgeblich ist der Tag, an dem die Reservierung eingeht, nicht der Tag des Besuchs.
@@ -2181,7 +2174,7 @@ Der Vertrag zur Auftragsverarbeitung (AVV) gehört zum Vertrag mit platzeo: Nach
 
 ## Tracking
 
-Die Buchungsseite enthält keine Tracker anderer Anbieter und lädt keine Schriften von fremden Servern. Eigene Skripte lassen sich nicht einbauen. Im Feld *Eigenes CSS* sind nur CSS-Regeln erlaubt, Adressen anderer Server lehnt platzeo beim Speichern ab. Bilder zu Veranstaltungen und Aktivitäten laden Sie im Admin hoch; platzeo liefert sie selbst aus, eine Adresse auf einem anderen Server lässt sich dafür nicht eintragen.
+Von sich aus enthält die Buchungsseite keine Tracker anderer Anbieter und lädt keine Schriften von fremden Servern. Verbinden Sie unter **Einstellungen → Verbindungen** Google Analytics, Matomo oder das Meta-Pixel, werden sie erst geladen, wenn der Gast zugestimmt hat. Eigene Skripte lassen sich nicht einbauen. Im Feld *Eigenes CSS* sind nur CSS-Regeln erlaubt, Adressen anderer Server lehnt platzeo beim Speichern ab. Bilder zu Veranstaltungen und Aktivitäten laden Sie im Admin hoch; platzeo liefert sie selbst aus, eine Adresse auf einem anderen Server lässt sich dafür nicht eintragen.
 
 platzeo wertet selbst aus, wie viele Besucher das Buchungsformular öffnen und bei welchem Schritt sie abbrechen. Die Zahlen sehen Sie unter **Auswertung → Vom Besuch zur Reservierung**.
 
@@ -2240,8 +2233,8 @@ Inhaber einer Organisation machen sie unter **Einstellungen → Team** für alle
 
 Gäste können selbst:
 
-- über den Link in ihrer Bestätigungsmail ihre Reservierung ansehen und stornieren
-- mit einem Gästekonto unter [/my](/my) ihre Treuekarten ansehen und Name, Telefonnummer und Sprache ändern
+- über den Link in ihrer Bestätigungsmail ihre Reservierung ansehen, ändern, zusagen und stornieren
+- mit einem Gästekonto unter [/my](/my) ihre Reservierungen und Treuekarten ansehen, Newsletter abbestellen und Name, Telefonnummer und Sprache ändern
 - in den Einstellungen des Gästekontos mit *Daten herunterladen* alles abrufen, was zu ihrem Konto gespeichert ist: die Kontodaten und, je Restaurant, Reservierungen, Treuekarten mit ihren Buchungen, Anmeldungen zu Veranstaltungen und gebuchte Aktivitäten. Ihre internen Notizen zum Gast sind nicht enthalten.
 - dort mit *Konto löschen* das Gästekonto löschen. Dazu bestätigt der Gast sein Passwort; hat das Konto keines, meldet er sich kurz vorher über den Link aus seiner E-Mail neu an. Die Treuekarten bleiben gültig, wenn der Gast nicht ausdrücklich auch sie löscht. Wählt er das, werden seine Karten samt Verlauf gelöscht, und bei Ihnen steht unter **Einstellungen → Protokoll** der Eintrag *Treuekarte gelöscht* mit dem Gast als Auslöser.
 
@@ -2252,13 +2245,13 @@ Gäste ohne Gästekonto richten Anfragen nach Auskunft oder Löschung an Ihr Res
 Im Profil eines Gastes unter **Gäste** finden Sie:
 
 - **Daten exportieren**: alles, was Ihr Restaurant über den Gast gespeichert hat, als Datei (JSON oder CSV).
-- **Gast löschen**: entfernt Name, E-Mail, Telefon, Notizen und die Treuekarte des Gastes mit ihrem Verlauf. Die Reservierungen bleiben ohne Personenbezug für Ihre Statistik erhalten. Hat der Gast seine Karte in Google Wallet abgelegt, setzt platzeo den Pass dort auf inaktiv. Einen Pass in Apple Wallet kann platzeo nicht zurückholen: Er bleibt auf dem Gerät, bis der Gast ihn selbst entfernt, und wird nicht mehr aktualisiert. Das Löschen lässt sich nicht rückgängig machen. Solange der Gast noch eine offene Reservierung oder Buchung hat, ist das Löschen gesperrt.
+- **Gast löschen**: entfernt Name, E-Mail, Telefon, Notizen und die Treuekarte des Gastes mit ihrem Verlauf. Die Reservierungen bleiben ohne Personenbezug für Ihre Statistik erhalten. Hat der Gast seine Karte in Apple Wallet oder Google Wallet abgelegt, nimmt platzeo den Namen vom Pass und macht ihn ungültig. Das kann dauern, bis das Handy wieder online ist. Der leere Pass bleibt dort, bis der Gast ihn entfernt. Das Löschen lässt sich nicht rückgängig machen. Solange der Gast noch eine offene Reservierung oder Buchung hat, ist das Löschen gesperrt.
 
 Exportieren können Inhaber und Manager, löschen können nur Inhaber. Das Gästekonto eines Gastes bleibt dabei bestehen, es wird nur von Ihrem Restaurant getrennt.
 
 ## Aufbewahrung
 
-platzeo anonymisiert Gästedaten automatisch ${GUEST_RETENTION_MONTHS} Monate nach dem letzten Besuch oder der letzten Buchung. Als Besuch oder Buchung zählen Reservierungen, Anmeldungen zu Veranstaltungen, Buchungen von Aktivitäten und bei der Treuekarte ihre Ausgabe, jeder Stempel, jede Punktgutschrift und jede Einlösung.
+platzeo anonymisiert Gästedaten automatisch ${GUEST_RETENTION_MONTHS} Monate nach dem letzten Besuch oder der letzten Buchung. Als Besuch oder Buchung zählen Reservierungen, Anmeldungen zu Veranstaltungen, Buchungen von Aktivitäten, ein Platz auf der Warteliste, eine regelmäßige Reservierung, ein gekaufter Gutschein und bei der Treuekarte ihre Ausgabe, jeder Stempel, jede Punktgutschrift und jede Einlösung.
 
 Dabei werden Name, E-Mail, Telefon, Notizen, der Anlass und die Antworten auf Zusatzfelder entfernt. Die Reservierungen selbst (Datum, Uhrzeit, Personenzahl, Status) bleiben ohne Personenbezug für Ihre Statistik erhalten.
 

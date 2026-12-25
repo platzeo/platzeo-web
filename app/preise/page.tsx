@@ -11,6 +11,7 @@ import {
   itemHeadingClass,
 } from "@/components/marketing/page-shell";
 import { SUPPORT_PHONE, marketingMetadata } from "@/components/marketing/site";
+import { siteFacts } from "@/components/marketing/site-facts";
 import { contactHref } from "@/lib/contact/rules";
 import {
   LOYALTY_ADDON,
@@ -48,15 +49,15 @@ export const metadata = marketingMetadata({
   path: "/preise",
 });
 
-// What every plan includes. Only things that exist: there is no SMS, and
-// Reserve with Google is not built.
+// What every plan includes, and what decides for a restaurant. Only things that
+// exist; the rest is on /features.
 const sharedFeatures = [
-  "Eigene Buchungsseite mit visuellem Editor",
-  "E-Mail-Bestätigungen",
-  "WordPress-Plugin",
-  "Grundriss-Editor",
-  "Webhooks und REST-API",
-  "iFrame-Embed und JavaScript-Widget",
+  "Eigene Buchungsseite, auf Wunsch unter Ihrer Domain",
+  "Formular für Ihre Website",
+  "Gäste ändern und sagen selbst ab",
+  "Warteliste und Anfragen von Gruppen",
+  "Raumplan, Gästeliste und Team-App",
+  "Umzug aus einem anderen System",
 ];
 
 // Names, prices, quotas and restaurant limits come from lib/billing/plans.ts.
@@ -102,7 +103,7 @@ const faqs = [
   },
   {
     q: "Welche Reservierungen zählen zum Kontingent?",
-    a: "Gezählt werden Reservierungen, die Ihre Gäste selbst online vornehmen: über Ihre Buchungsseite, das eingebettete Widget oder das WordPress-Plugin. Reservierungen, die Ihr Team einträgt (Telefon, Walk-in), zählen nie, ebenso wenig Anmeldungen zu Veranstaltungen und Buchungen von Aktivitäten. Das Kontingent gilt je Kalendermonat nach deutscher Zeit und für alle Restaurants Ihres Kontos zusammen. Maßgeblich ist der Tag, an dem die Reservierung eingeht, nicht der Tag des Besuchs. Wird eine Reservierung vor ihrem Beginn storniert, wird sie wieder gutgeschrieben. Nicht erschienene Gäste (No-Shows) zählen.",
+    a: "Gezählt werden Reservierungen, die Ihre Gäste selbst online vornehmen: über Ihre Buchungsseite, das Verzeichnis auf platzeo.de und das Formular auf Ihrer Website. Dazu kommen Reservierungen über die API und Tische, die Sie einem Gast von der Warteliste anbieten; nimmt er den Tisch nicht, wird er wieder gutgeschrieben. Reservierungen, die Ihr Team einträgt (Telefon, Walk-in), zählen nie, ebenso wenig Anmeldungen zu Veranstaltungen und Buchungen von Aktivitäten. Das Kontingent gilt je Kalendermonat nach deutscher Zeit und für alle Restaurants Ihres Kontos zusammen. Maßgeblich ist der Tag, an dem die Reservierung eingeht, nicht der Tag des Besuchs. Wird eine Reservierung vor ihrem Beginn storniert, wird sie wieder gutgeschrieben. Nicht erschienene Gäste (No-Shows) zählen.",
   },
   {
     q: "Was passiert, wenn mein monatliches Kontingent erschöpft ist?",
@@ -142,14 +143,15 @@ const faqs = [
   },
 ];
 
-export default function PreisePage() {
+export default async function PreisePage() {
+  const { noShowProtection: guestsCanPay } = await siteFacts();
   return (
     <MarketingPageShell>
       <PageHeader
         title="Preise"
         subtitle={
           <>
-            Alle Funktionen in jedem Tarif, keine Provision, monatlich kündbar. Fragen beantworten wir unter{" "}
+            Alle Funktionen in jedem Tarif, keine Provision auf Reservierungen, monatlich kündbar. Fragen beantworten wir unter{" "}
             <a href={SUPPORT_PHONE.href} className="whitespace-nowrap underline underline-offset-4">
               {SUPPORT_PHONE.text}
             </a>
@@ -241,6 +243,15 @@ export default function PreisePage() {
               nachgekaufte Reservierungen bleiben erhalten.
             </p>
           </Item>
+          {guestsCanPay && (
+            <Item title="Zahlungen Ihrer Gäste">
+              <p>
+                Zahlen Gäste online, etwa eine Anzahlung, einen Gutschein oder den Platz bei einer Veranstaltung, kostet das
+                1,5 % vom bezahlten Betrag, dazu die Gebühren von Stripe. Eine hinterlegte Karte, kostenlose Veranstaltungen
+                und Zahlung vor Ort kosten nichts extra. Bei einer Erstattung geben wir unseren Anteil zurück.
+              </p>
+            </Item>
+          )}
         </ItemGrid>
       </Section>
 

@@ -2,63 +2,103 @@ import { MarketingPageShell } from "@/components/marketing/marketing-page";
 import {
   ArrowLink,
   Item,
+  ItemGrid,
   PageHeader,
   Section,
 } from "@/components/marketing/page-shell";
 import { marketingMetadata } from "@/components/marketing/site";
 
 export const metadata = marketingMetadata({
-  title: "Integrationen: WordPress, Widget, Wallet, API | platzeo.de",
+  title: "Integrationen: Website, Kalender, Newsletter, API | platzeo.de",
   description:
-    "So kommt platzeo.de auf Ihre Website und zu Ihren Gästen: WordPress-Plugin, JavaScript-Widget, iFrame, Apple Wallet, Google Wallet, Webhooks und REST-API.",
+    "Womit platzeo.de zusammenarbeitet: WordPress, Wix, Jimdo und andere Websites, Google Kalender, Outlook, Slack, Brevo, Mailchimp, Apple Wallet, Google Wallet und eine API.",
   path: "/integrationen",
 });
 
-// Only what exists. A link is given where there is a page that says more.
-const integrations: {
-  name: string;
-  description: string;
-  link?: { href: string; label: string };
-}[] = [
+// Only what exists, by what an owner wants to do. A link is given where there
+// is a page that says more.
+type Integration = { name: string; description: string; link?: { href: string; label: string } };
+const groups: { title: string; items: Integration[] }[] = [
   {
-    name: "WordPress-Plugin",
-    description:
-      "Vier Gutenberg-Blöcke und vier Shortcodes für den Classic Editor. Sie verbinden Ihr Restaurant per Login oder API-Schlüssel.",
-    link: { href: "/wordpress-plugin", label: "Zum Plugin" },
+    title: "Auf Ihrer Website",
+    items: [
+      {
+        name: "WordPress",
+        description: "Ein Plugin mit Blöcken für Formular, Button, freie Zeiten und Öffnungszeiten.",
+        link: { href: "/wordpress-plugin", label: "Zum Plugin" },
+      },
+      {
+        name: "Wix, Jimdo, Squarespace und andere",
+        description: "Schritt für Schritt, auch für Webflow, Shopify und IONOS.",
+        link: { href: "/dokumentation", label: "Zu den Anleitungen" },
+      },
+      {
+        name: "Joomla und TYPO3",
+        description: "Ein Plugin für Joomla und eine Erweiterung für TYPO3, beide zum Herunterladen.",
+        link: { href: "/dokumentation/website-joomla", label: "Zur Anleitung" },
+      },
+      {
+        name: "Jede andere Website",
+        description: "Zwei Zeilen HTML oder ein iFrame. Die Höhe passt sich von selbst an.",
+        link: { href: "/api-referenz#embed", label: "Zum Widget" },
+      },
+    ],
   },
   {
-    name: "JavaScript-Widget",
-    description:
-      "Zwei Zeilen HTML: widget.js lädt Ihre Buchungsseite in die eigene Website, passt die Höhe automatisch an und meldet Buchungen als Events.",
-    link: { href: "/api-referenz#embed", label: "Zum Widget" },
+    title: "Für Ihr Team",
+    items: [
+      {
+        name: "Team-App",
+        description: "Reservierungen, Tische und Treuekarten auf Handys und Tablets mit Android.",
+        link: { href: "/dokumentation/staff-app-screens", label: "Was die App kann" },
+      },
+      {
+        name: "Google Kalender, Outlook und Apple Kalender",
+        description: "Ihre Reservierungen erscheinen im Kalender, den Sie ohnehin benutzen.",
+        link: { href: "/dokumentation/verbindungen", label: "Zur Anleitung" },
+      },
+      {
+        name: "Slack und Microsoft Teams",
+        description: "Neue Reservierungen, Anfragen und Stornierungen kommen in einen Kanal Ihres Teams.",
+      },
+      {
+        name: "Claude und ChatGPT",
+        description: "Ein KI-Assistent richtet Ihr Restaurant ein und trägt Reservierungen ein.",
+        link: { href: "/dokumentation/ki-assistent", label: "So verbinden Sie ihn" },
+      },
+    ],
   },
   {
-    name: "iFrame-Embed",
-    description:
-      "Die Buchungsseite unter /embed, per URL-Parameter konfigurierbar (Theme, Farbe, Sprache, kompakt). Mit widget.js passt sich die Höhe automatisch an.",
-    link: { href: "/api-referenz#embed", label: "Zur Einbettung" },
+    title: "Für Ihre Gäste",
+    items: [
+      {
+        name: "Apple Wallet und Google Wallet",
+        description: "Treuekarten auf dem Handy. Stempel und Punkte aktualisieren sich von selbst.",
+      },
+      {
+        name: "Brevo, Mailchimp und CleverReach",
+        description: "Beim Reservieren melden sich Gäste auch zu Ihrem Newsletter an.",
+      },
+      {
+        name: "Google Analytics, Matomo und Meta-Pixel",
+        description: "Sie sehen, wie viele Besucher der Buchungsseite reservieren. Gezählt wird nur, wer zustimmt.",
+      },
+    ],
   },
   {
-    name: "Apple Wallet",
-    description:
-      "Signierte Treuekarten direkt aufs iPhone. Stempel und Punkte aktualisieren sich auf der Karte von selbst.",
-  },
-  {
-    name: "Google Wallet",
-    description:
-      "Treuekarten per Save-Link für Android-Geräte. Der Stand der Karte wird nach jedem Stempel aktualisiert.",
-  },
-  {
-    name: "Webhooks",
-    description:
-      "Echtzeit-Events bei Buchung, Änderung und Stornierung, jede Zustellung mit Signatur zum Prüfen.",
-    link: { href: "/api-referenz#webhooks", label: "Zu den Webhooks" },
-  },
-  {
-    name: "REST-API",
-    description:
-      "Eine API für Reservierungen, Gäste, freie Zeiten und Restaurantdaten, mit API-Schlüssel oder OAuth.",
-    link: { href: "/api-referenz", label: "Zur API-Referenz" },
+    title: "Für eigene Software",
+    items: [
+      {
+        name: "API",
+        description: "Reservierungen, Gäste und freie Zeiten lesen und ändern.",
+        link: { href: "/api-referenz", label: "Zur API-Referenz" },
+      },
+      {
+        name: "Webhooks",
+        description: "platzeo ruft Ihre Adresse auf, sobald sich etwas ändert.",
+        link: { href: "/api-referenz#webhooks", label: "Zu den Webhooks" },
+      },
+    ],
   },
 ];
 
@@ -69,14 +109,18 @@ export default function IntegrationenPage() {
         title="Integrationen"
       />
 
-      <section className="marketing-gutter grid grid-cols-1 gap-x-8 gap-y-10 pb-[72px] sm:grid-cols-2 lg:grid-cols-3 lg:gap-y-14 lg:pb-32">
-        {integrations.map(({ name, description, link }) => (
-          <Item key={name} title={name} as="h2">
-            <p>{description}</p>
-            {link && <ArrowLink href={link.href}>{link.label}</ArrowLink>}
-          </Item>
-        ))}
-      </section>
+      {groups.map(({ title, items }) => (
+        <Section key={title} title={title}>
+          <ItemGrid>
+            {items.map(({ name, description, link }) => (
+              <Item key={name} title={name}>
+                <p>{description}</p>
+                {link && <ArrowLink href={link.href}>{link.label}</ArrowLink>}
+              </Item>
+            ))}
+          </ItemGrid>
+        </Section>
+      ))}
 
       <Section
         tinted

@@ -188,7 +188,7 @@ function toPayload(s: FormState): { data: Record<string, unknown>; errors: Recor
   }
 
   if (Number(data.minPartySize) > Number(data.maxPartySize)) {
-    errors.minPartySize = `Höchstens ${data.maxPartySize}, wie die maximale Personenanzahl`;
+    errors.minPartySize = `Höchstens ${data.maxPartySize}, wie die größte Personenzahl`;
   }
 
   if (s.requestLarge) {

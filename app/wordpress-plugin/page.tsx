@@ -31,7 +31,7 @@ const features = [
 // The version of public/platzeo-reservations.zip, as its plugin header says
 // (wordpress-plugin/platzeo-reservations/platzeo-reservations.php). Change
 // both lines when a new zip is put into public/.
-const PLUGIN_VERSION = "1.3.2";
+const PLUGIN_VERSION = "1.3.3";
 const PLUGIN_REQUIREMENTS = "WordPress 6.3 bis 7.1, PHP ab 8.0";
 
 const blocks = [
@@ -73,7 +73,7 @@ const steps = [
   {
     title: "Restaurant verbinden",
     description:
-      "Gehen Sie zu Einstellungen → platzeo Reservations und klicken Sie auf „Mit platzeo verbinden“ (Login per OAuth). Oder erstellen Sie in platzeo unter Einstellungen → API-Schlüssel einen Schlüssel und fügen Sie ihn ein. Verbinden können Inhaberinnen, Inhaber und die Restaurantleitung. Eine Verbindung gilt für genau ein Restaurant; es wird als Standard-Restaurant eingetragen. Theme, Sprache, Primärfarbe und Kompakt-Modus stellen Sie dort für alle Blöcke und Shortcodes ein. Ohne Angabe gilt, was Sie in platzeo eingestellt haben.",
+      "Gehen Sie zu Einstellungen → platzeo Reservations und klicken Sie auf „Mit platzeo verbinden“ (Login per OAuth). Oder erstellen Sie in platzeo unter Einstellungen → Verbindungen → API-Schlüssel einen Schlüssel und fügen Sie ihn ein. Verbinden können Inhaberinnen, Inhaber und die Restaurantleitung. Eine Verbindung gilt für genau ein Restaurant; es wird als Standard-Restaurant eingetragen. Theme, Sprache, Primärfarbe und Kompakt-Modus stellen Sie dort für alle Blöcke und Shortcodes ein. Ohne Angabe gilt, was Sie in platzeo eingestellt haben.",
   },
   {
     title: "Einbauen",

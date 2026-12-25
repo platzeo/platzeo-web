@@ -604,6 +604,12 @@ export function BookingForm({
     });
   }
 
+  /** A shown error goes while typing: gone only when the field is left, it moves the button from under the pointer. */
+  function typeGuestField(field: "firstName" | "lastName" | "email" | "phone", value: string) {
+    setBooking((b) => ({ ...b, [field]: value }));
+    if (errors[field]) validateField(field, value);
+  }
+
   function validateGuestStep(): boolean {
     const filtered: Record<string, string> = {};
     for (const f of ["firstName", "lastName", "email", "phone"] as const) {
@@ -1346,7 +1352,7 @@ export function BookingForm({
               required
               label={t.firstName}
               value={booking.firstName}
-              onChange={(e) => setBooking((b) => ({ ...b, firstName: e.target.value }))}
+              onChange={(e) => typeGuestField("firstName", e.target.value)}
               onBlur={(e) => validateField("firstName", e.target.value)}
               placeholder={t.namePlaceholderFirst}
               error={errors.firstName}
@@ -1358,7 +1364,7 @@ export function BookingForm({
               required
               label={t.lastName}
               value={booking.lastName}
-              onChange={(e) => setBooking((b) => ({ ...b, lastName: e.target.value }))}
+              onChange={(e) => typeGuestField("lastName", e.target.value)}
               onBlur={(e) => validateField("lastName", e.target.value)}
               placeholder={t.namePlaceholderLast}
               error={errors.lastName}
@@ -1373,7 +1379,7 @@ export function BookingForm({
             label={t.email}
             type="email"
             value={booking.email}
-            onChange={(e) => setBooking((b) => ({ ...b, email: e.target.value }))}
+            onChange={(e) => typeGuestField("email", e.target.value)}
             onBlur={(e) => validateField("email", e.target.value)}
             placeholder={t.emailPlaceholder}
             error={errors.email}
@@ -1387,7 +1393,7 @@ export function BookingForm({
               label={phoneRequired ? t.phoneLabel : t.phoneOptional}
               type="tel"
               value={booking.phone}
-              onChange={(e) => setBooking((b) => ({ ...b, phone: e.target.value }))}
+              onChange={(e) => typeGuestField("phone", e.target.value)}
               onBlur={(e) => validateField("phone", e.target.value)}
               placeholder="+49 151 …"
               error={errors.phone}

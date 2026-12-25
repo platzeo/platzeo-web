@@ -3690,10 +3690,19 @@ export const voucherWithdrawals = pgTable(
     email: varchar("email", { length: 255 }),
     lang: varchar("lang", { length: 2 }).$type<"de" | "en">().notNull().default("de"),
     receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+    /** The same for every voucher one statement names; null: the row is the statement (0097). */
+    declarationId: uuid("declaration_id"),
+    /** No acknowledgement was sent: too many went to that address. */
+    mailHeld: boolean("mail_held").notNull().default(false),
+    /** Staff have dealt with it. */
+    settledAt: timestamp("settled_at", { withTimezone: true }),
+    settledBy: uuid("settled_by").references(() => users.id, { onDelete: "set null" }),
   },
   (t) => [
     index("voucher_withdrawals_restaurant_idx").on(t.restaurantId, t.receivedAt),
     index("voucher_withdrawals_voucher_idx").on(t.voucherId),
+    index("voucher_withdrawals_declaration_idx").on(t.declarationId),
+    index("voucher_withdrawals_settled_by_idx").on(t.settledBy),
   ],
 );
 

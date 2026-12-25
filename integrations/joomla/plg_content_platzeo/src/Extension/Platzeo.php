@@ -47,7 +47,7 @@ final class Platzeo extends CMSPlugin implements SubscriberInterface
             }
 
             $this->getApplication()->getDocument()->getWebAssetManager()
-                ->registerAndUseScript('plg_content_platzeo.widget', 'https://platzeo.de/widget.js', [], ['async' => true]);
+                ->registerAndUseScript('plg_content_platzeo.widget', 'https://www.platzeo.de/widget.js', [], ['async' => true]);
 
             return '<div data-platzeo-booking="' . $slug . '"></div>';
         }, $item->text);

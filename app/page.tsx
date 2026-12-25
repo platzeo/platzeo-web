@@ -97,7 +97,7 @@ function Hero() {
         <div className="mt-5 grid grid-cols-1 gap-x-8 gap-y-7 lg:mt-9 lg:grid-cols-3 lg:items-end">
           <p className="max-w-[560px] text-lg font-medium leading-normal lg:col-span-2 lg:text-xl">
             Eigene Buchungsseite, Raumplan und Gästeliste. Ab {FROM_PRICE}&nbsp;€ im
-            Monat {VAT_INCLUDED_SHORT}, keine Provision.
+            Monat {VAT_INCLUDED_SHORT}, keine Provision auf Reservierungen.
           </p>
           <div className="flex flex-col gap-1 lg:items-start">
             <Link
@@ -359,7 +359,8 @@ function Pricing() {
       <div className="flex flex-col gap-3 lg:gap-3.5">
         <h2 className={headingClass}>Preise</h2>
         <p className="lg:text-lg">
-          Alle Funktionen in jedem Tarif, keine Provision, monatlich kündbar.
+          Alle Funktionen in jedem Tarif, keine Provision auf Reservierungen, monatlich
+          kündbar.
         </p>
         <ArrowLink href="/tarif-finder" className="self-start">
           Welcher Tarif passt zu mir?
@@ -395,7 +396,7 @@ function Pricing() {
       <div className="grid grid-cols-1 items-start gap-x-8 gap-y-8 lg:grid-cols-3">
         <div className="flex flex-col gap-3 lg:col-span-2">
           <p className="max-w-[640px]">
-            Immer dabei: Buchungsseite, Tischplan, Gästeliste, Warteliste,
+            Immer dabei: Buchungsseite, Raumplan, Gästeliste, Warteliste,
             E-Mails an Ihre Gäste und die Team-App.
           </p>
           <p className="max-w-[640px]">
