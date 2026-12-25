@@ -85,12 +85,12 @@ const STRINGS = {
     at: (time: string) => time,
     noTokenTitle: "Invalid link",
     noTokenBody: "No confirmation token was provided.",
-    emailConfirmed: "E-mail confirmed!",
+    emailConfirmed: "Email confirmed!",
     reservationConfirmed: "Reservation confirmed!",
     pendingBody:
-      "Your e-mail address has been confirmed. The restaurant will review your request shortly and you will receive another e-mail with the confirmation.",
+      "Your email address has been confirmed. The restaurant will review your request shortly and you will receive another email with the confirmation.",
     confirmedBody:
-      "Your reservation has been confirmed. You will receive a confirmation by e-mail shortly.",
+      "Your reservation has been confirmed. You will receive a confirmation by email shortly.",
     backToBooking: "Back to the booking page",
     newBooking: "New reservation",
     failures: {
@@ -108,7 +108,7 @@ const STRINGS = {
       },
       TOKEN_INVALID: {
         title: "Invalid link",
-        body: "The confirmation link is not valid. Please check the link in your e-mail.",
+        body: "The confirmation link is not valid. Please check the link in your email.",
       },
       NETWORK: {
         title: "Connection failed",

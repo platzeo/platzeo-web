@@ -36,6 +36,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
     title: `${entry.name}, ${entry.town.name} | platzeo.de`,
     description: entry.text?.slice(0, 300) ?? t.metaRestaurant(entry.name, entry.town.name),
     path: directoryPath(restaurantPath(entry), { lang }),
+    lang,
   });
   return {
     ...meta,

@@ -319,13 +319,13 @@ describe("activity bookings the restaurant confirms again or turns down (AC-205,
 
     await patch(englishOwner, b.id, { status: "cancelled" });
     const cancelled = await waitForMail({ to: b.email, subject: "Your booking has been cancelled" });
-    expect(cancelled.html).toContain("has cancelled your booking of");
+    expect(cancelled.html).toContain("has cancelled your booking for");
 
     const on = await patch(englishOwner, b.id, { status: "confirmed" });
     expect(on.json<Json>().guestNotified).toBe(true);
     const confirmed = await waitForMail({ to: b.email, subject: "Booking confirmed" });
     expect(confirmed.subject).toBe("Booking confirmed – Pool table");
-    expect(confirmed.text).toContain("your booking of Pool table at The Tongue is confirmed.");
+    expect(confirmed.text).toContain("Your booking for Pool table at The Tongue is confirmed.");
     expect(confirmed.html).not.toContain(" Uhr");
 
     const asked = await booking(english, lane.id, "20:00", "pending");
@@ -335,7 +335,7 @@ describe("activity bookings the restaurant confirms again or turns down (AC-205,
     expect(declined.subject).toBe("Your request could not be confirmed – Pool table");
     expect(declined.html).toContain("No booking has been made for you.");
     expect(declined.html).not.toContain("cancelled");
-    expect(declined.text).toContain("unfortunately The Tongue cannot accept your request for Pool table at the time below.");
+    expect(declined.text).toContain("Unfortunately The Tongue cannot accept your request for Pool table at the time below.");
     expect(declined.html).toContain("20:00–21:00");
   });
 });
@@ -646,7 +646,7 @@ describe("sign-ups and activity bookings follow the language of the form (S2ML-0
 
     expect((await patchBooking(id, { status: "cancelled" })).json<Json>()).toMatchObject({ guestNotified: true });
     const off = await waitForMail({ to: body.email, subject: "Your booking has been cancelled" });
-    expect(off.html).toContain("has cancelled your booking of");
+    expect(off.html).toContain("has cancelled your booking for");
 
     expect((await patchBooking(id, { status: "confirmed" })).json<Json>()).toMatchObject({ guestNotified: true });
     await guestMailSettled();

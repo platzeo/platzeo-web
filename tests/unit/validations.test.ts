@@ -162,7 +162,7 @@ describe("public booking request", () => {
     expect(de.errors.lastName).toBe("Bitte füllen Sie dieses Feld aus");
     const en = bookingFieldErrors(res.error, "en");
     expect(en.errors.firstName).toBe("No more than 100 characters");
-    expect(en.errors.email).toBe("Please enter a valid e-mail address");
+    expect(en.errors.email).toBe("Please enter a valid email address");
     for (const text of [...Object.values(de.errors), ...Object.values(en.errors)]) {
       expect(text).not.toMatch(/expected|Too big|Too small|Invalid input|is required/);
     }

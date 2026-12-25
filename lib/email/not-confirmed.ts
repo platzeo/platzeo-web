@@ -79,7 +79,7 @@ const COPY = {
       subject: (_restaurant: string, title: string) => `Your booking is not confirmed yet – ${title}`,
       title: "Your booking is not confirmed yet",
       intro: (restaurant: string, title: string) =>
-        `${strong(restaurant)} has taken back the confirmation of your booking of ${strong(title)}. Your request is open again; the confirmation you received does not apply.`,
+        `${strong(restaurant)} has taken back the confirmation of your booking for ${strong(title)}. Your request is open again; the confirmation you received does not apply.`,
       what: "Activity",
     },
     greeting: (name: string) => `Dear ${h(name)},`,

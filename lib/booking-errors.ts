@@ -111,7 +111,7 @@ const DE: BookingErrorMessages = {
 
   INVALID_DATE: "Ungültiges Datum",
   DATE_IN_PAST: "Das gewählte Datum liegt in der Vergangenheit",
-  INVALID_PARTY_SIZE: "Ungültige Personenanzahl",
+  INVALID_PARTY_SIZE: "Ungültige Personenzahl",
   PARTY_SIZE_TOO_SMALL: (p) =>
     p.min != null
       ? `Online sind Reservierungen ab ${num(p.min)} Personen möglich`
@@ -140,7 +140,7 @@ const DE: BookingErrorMessages = {
   OUTSIDE_OPENING_HOURS: "Zu dieser Uhrzeit ist keine Reservierung möglich",
   SLOT_NOT_AVAILABLE: "Diese Uhrzeit ist leider nicht mehr verfügbar",
   NO_TABLES_AVAILABLE: "Für diese Uhrzeit ist leider kein Tisch mehr frei",
-  NO_TABLES_FOR_PARTY_SIZE: "Für diese Personenanzahl ist kein Tisch verfügbar",
+  NO_TABLES_FOR_PARTY_SIZE: "Für diese Personenzahl ist kein Tisch verfügbar",
   EVENT_BLOCKED: "Zu dieser Zeit findet eine Veranstaltung statt",
   GUARANTEE_REQUIRED: "Für diese Reservierung braucht das Restaurant eine Karte oder eine Anzahlung",
   PAYMENTS_NOT_CONFIGURED: "Zahlungen sind hier nicht eingerichtet",
@@ -215,7 +215,7 @@ const EN: BookingErrorMessages = {
   INVALID_PARTY_SIZE: "Invalid party size",
   PARTY_SIZE_TOO_SMALL: (p) =>
     p.min != null
-      ? `Online reservations are possible for ${num(p.min)} guests or more`
+      ? `Online reservations are for ${num(p.min)} or more guests`
       : "The selected party size is too small",
   SAME_DAY_CLOSED: (p) =>
     p.time && p.time !== "00:00"
@@ -238,7 +238,7 @@ const EN: BookingErrorMessages = {
     const holiday = holidayName(p.holiday, "en");
     return `The restaurant is closed on this day${holiday ? ` (${holiday})` : ""}`;
   },
-  OUTSIDE_OPENING_HOURS: "Reservations are not possible at this time",
+  OUTSIDE_OPENING_HOURS: "Reservations are not available at this time",
   SLOT_NOT_AVAILABLE: "This time is no longer available",
   NO_TABLES_AVAILABLE: "Unfortunately no table is available at this time",
   NO_TABLES_FOR_PARTY_SIZE: "No table is available for this party size",
@@ -257,26 +257,26 @@ const EN: BookingErrorMessages = {
   CANCELLATION_NOT_ALLOWED: "This reservation can no longer be cancelled",
   CANCELLATION_TOO_LATE: (p) =>
     p.hours != null
-      ? `Cancellations are only possible up to ${num(p.hours)} ${num(p.hours) === 1 ? "hour" : "hours"} before the reservation`
-      : "Cancellation is no longer possible at this point",
+      ? `Reservations can only be cancelled up to ${num(p.hours)} ${num(p.hours) === 1 ? "hour" : "hours"} beforehand`
+      : "It is too late to cancel this reservation online",
   CHANGE_NOT_ALLOWED: "This reservation cannot be changed online. Please call the restaurant.",
   CHANGE_TOO_LATE: (p) =>
     num(p.hours) > 0
-      ? `Online changes are possible up to ${num(p.hours)} ${num(p.hours) === 1 ? "hour" : "hours"} before your visit. Please call the restaurant.`
-      : "Changes are no longer possible online. Please call the restaurant.",
+      ? `You can change your reservation online up to ${num(p.hours)} ${num(p.hours) === 1 ? "hour" : "hours"} before your visit. Please call the restaurant.`
+      : "It is too late to change this reservation online. Please call the restaurant.",
   CHANGE_HAS_PAYMENT:
-    "A card or a deposit belongs to this reservation. Please call the restaurant to change it.",
-  CHANGE_NOTHING: "This is what your reservation already says",
-  CHANGE_STALE: "Your reservation has been changed in the meantime. Please look at the new details.",
+    "This reservation has a card on file or a deposit. Please call the restaurant to change it.",
+  CHANGE_NOTHING: "Your reservation already has these details",
+  CHANGE_STALE: "Your reservation has been changed in the meantime. Please check the new details.",
 
   WAITLIST_DISABLED: "This restaurant has no online waitlist",
-  WAITLIST_TABLE_FREE: "There is still a table free at this time. You can book it right away.",
+  WAITLIST_TABLE_FREE: "A table is available at this time. You can book it right away.",
   WAITLIST_OVER: "This waitlist entry no longer exists",
   OFFER_EXPIRED: "The offer has expired",
 
   RESOURCE_NOT_FOUND: "Activity not available",
-  RESOURCE_CLOSED: "Bookings are not possible on this day",
-  RESOURCE_OUTSIDE_HOURS: "Bookings are not possible at this time",
+  RESOURCE_CLOSED: "Bookings are not available on this day",
+  RESOURCE_OUTSIDE_HOURS: "Bookings are not available at this time",
   RESOURCE_INVALID_RANGE: "Invalid time range",
   RESOURCE_DURATION_OUT_OF_RANGE: (p) =>
     `The duration must be between ${num(p.min)} and ${num(p.max)} minutes`,
@@ -294,7 +294,7 @@ const EN: BookingErrorMessages = {
   EVENT_SIGNUP_DISABLED: "Sign-up is not available for this event",
   EVENT_SIGNUP_CLOSED: "The sign-up deadline has passed",
   EVENT_SOLD_OUT: "This event is sold out",
-  TICKETS_UNAVAILABLE: "Payment is not possible here right now. Please try again later or call the restaurant",
+  TICKETS_UNAVAILABLE: "Online payment is not available right now. Please try again later or call the restaurant",
   VOUCHER_LETTERS: (p) => `We can't print these characters: ${str(p.letters)}`,
   VOUCHER_WORDS_LONG: "Your words have too many lines for the voucher. Please shorten them",
   EVENT_NOT_ENOUGH_SEATS: (p) =>
@@ -355,7 +355,7 @@ const FIELD_EN: Record<BookingFieldErrorCode, BookingErrorMessage> = {
   TOO_SHORT: (p) => `At least ${num(p.min)} characters`,
   TOO_SMALL: (p) => `At least ${num(p.min)}`,
   TOO_LARGE: (p) => `No more than ${num(p.max)}`,
-  INVALID_EMAIL: "Please enter a valid e-mail address",
+  INVALID_EMAIL: "Please enter a valid email address",
   INVALID_PHONE: "Please enter a valid phone number",
   INVALID_DATE: "Invalid date",
   INVALID_TIME: "Invalid time",

@@ -89,24 +89,24 @@ const EN: typeof DE = {
   soldOut: "fully booked",
   timeFull: (time) => `Everything is booked at ${time}.`,
   dayFull: "Everything is booked on this day.",
-  freeAround: "Still free:",
-  nextFreeDay: (day) => `Next free day: ${day}`,
+  freeAround: "Still available:",
+  nextFreeDay: (day) => `Next available day: ${day}`,
   joinWaitlist: "Join the waitlist",
 
   waitlistTitle: "Join the waitlist",
-  waitlistIntro: "If a table becomes free, the restaurant will email you. This does not reserve a table yet.",
+  waitlistIntro: "If a table becomes available, the restaurant will email you. This does not reserve a table yet.",
   from: "From",
   to: "Until",
   waitlistPick: "Please choose when you could come",
   waitlistSend: "Join",
   waitlistDoneTitle: "You are on the waitlist",
-  waitlistDone: (email) => `As soon as a table becomes free, you will get an email at ${email}. You accept it there with one click.`,
+  waitlistDone: (email) => `As soon as a table becomes available, we will email you at ${email}. You can accept it there with one click.`,
 
   groupLink: (max) => `More than ${max} guests?`,
   groupTitle: "Request for a group",
   groupIntro: "The restaurant will look at your request and reply by email.",
   message: "Message",
-  messagePlaceholder: "Occasion, menu, wishes …",
+  messagePlaceholder: "Occasion, menu, special requests …",
   groupSend: "Send request",
   groupDoneTitle: "Your request is on its way",
   groupDone: (email) => `The restaurant will reply to ${email}.`,
@@ -115,14 +115,14 @@ const EN: typeof DE = {
 
   calendar: "Add to calendar",
 
-  soFar: (visit) => `Until now: ${visit}`,
+  soFar: (visit) => `Current reservation: ${visit}`,
   current: "current time",
   change: "Change reservation",
   changeSave: "Save change",
   changing: "Saving…",
   changeBack: "Do not change",
   changed: "Your reservation has been changed. You will get a new confirmation by email.",
-  askFull: "No table is free at this time. You can ask the restaurant whether it is possible anyway.",
+  askFull: "No table is available at this time. You can ask the restaurant if it can still fit you in.",
   askByHand: "The restaurant has to confirm this change.",
   askKeeps: "Your current reservation stays until the restaurant agrees.",
   askThenPay: (card, hours) =>
@@ -131,10 +131,10 @@ const EN: typeof DE = {
   asked: (wish) => `You asked the restaurant for a change: ${wish}. Your current reservation stands until it replies.`,
   askWithdraw: "Withdraw request",
 
-  comingQuestion: "Please confirm once",
+  comingQuestion: "Please confirm",
   comingPersons: "How many are coming",
   coming: "We are coming",
-  comingDone: "Thank you, the restaurant knows.",
+  comingDone: "Thank you, we have let the restaurant know.",
 };
 
 export type GuestTexts = typeof DE;
