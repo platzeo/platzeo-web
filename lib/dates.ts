@@ -97,6 +97,34 @@ export function zonedMidnight(dateStr: string, tz: string = DEFAULT_TIMEZONE): D
   return zonedDateTime(dateStr, "00:00", tz);
 }
 
+type ClockChange = { at: number; minutes: number };
+/** Two days a year have one, and the day is asked for with every table and slot. */
+const changes = new Map<string, ClockChange | null>();
+
+/**
+ * Where the clocks change on `dateStr`. `at`: the minute of the day from
+ * which on it differs. `minutes`: so many are skipped (60 in March), or come
+ * twice when it is below zero (-60 in October; `zonedDateTime` means the
+ * later one). null on every other day.
+ */
+function clockChange(dateStr: string, tz: string): ClockChange | null {
+  const key = `${dateStr} ${tz}`;
+  const known = changes.get(key);
+  if (known !== undefined) return known;
+  const { start, end } = zonedDayRange(dateStr, dateStr, tz);
+  const minutes = 1440 - Math.round((end.getTime() - start.getTime()) / 60_000);
+  let change: ClockChange | null = null;
+  for (let at = 0; minutes !== 0 && !change && at < 1440; at += 15) {
+    const time = `${String(Math.floor(at / 60)).padStart(2, "0")}:${String(at % 60).padStart(2, "0")}`;
+    const moment = zonedDateTime(dateStr, time, tz);
+    // Forward: the first time no clock shows. Back: the first that comes later than counted.
+    if (minutes > 0 ? timeStrInTz(moment, tz) !== time : moment.getTime() !== start.getTime() + at * 60_000) change = { at, minutes };
+  }
+  if (changes.size > 5000) changes.clear();
+  changes.set(key, change);
+  return change;
+}
+
 /**
  * The minutes of `dateStr` that no clock in `tz` ever shows: on the day the
  * clocks go forward 02:00 to 03:00 (120 to 180, the end not included). null
@@ -107,14 +135,27 @@ export function skippedMinutes(
   dateStr: string,
   tz: string = DEFAULT_TIMEZONE,
 ): { start: number; end: number } | null {
-  const { start, end } = zonedDayRange(dateStr, dateStr, tz);
-  const missing = 1440 - Math.round((end.getTime() - start.getTime()) / 60_000);
-  if (missing <= 0) return null;
-  for (let m = 0; m < 1440; m += 15) {
-    const time = `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
-    if (timeStrInTz(zonedDateTime(dateStr, time, tz), tz) !== time) return { start: m, end: m + missing };
+  const change = clockChange(dateStr, tz);
+  return change && change.minutes > 0 ? { start: change.at, end: change.at + change.minutes } : null;
+}
+
+/**
+ * When something that starts at `start` and lasts `minutes` is over, both
+ * counted from midnight of `dateStr` (above 1440: the next day). On every
+ * other day the sum. A stay across the change ends an hour later on the clock
+ * in March and an hour earlier in October. When it ends in the hour that then
+ * comes twice, before the change, the answer is the change: every time of that
+ * hour means the later one, and by then it is over.
+ */
+export function endOnClock(dateStr: string, start: number, minutes: number, tz: string = DEFAULT_TIMEZONE): number {
+  const end = start + minutes;
+  for (let day = Math.floor(start / 1440); day * 1440 < end; day++) {
+    const change = clockChange(day === 0 ? dateStr : addDaysStr(dateStr, day), tz);
+    if (!change) continue;
+    const at = day * 1440 + change.at;
+    if (start < at && end > at) return Math.max(at, end + change.minutes);
   }
-  return null;
+  return end;
 }
 
 /** Add `days` calendar days to a YYYY-MM-DD string (pure date arithmetic, no TZ). */

@@ -43,6 +43,7 @@
 import {
   conflictingReservation,
   overlaps,
+  stayInterval,
   type MinuteInterval,
   type ReservationLike,
 } from "@/lib/availability";
@@ -110,10 +111,7 @@ export function notFreeRightNow(input: {
 }): boolean {
   const { table, slot, now } = input;
   if (input.date !== now.today || table.status === "free") return false;
-  return overlaps(slot, {
-    start: now.minutes,
-    end: now.minutes + input.turnoverMinutes + input.bufferMinutes,
-  });
+  return overlaps(slot, stayInterval(now.today, now.minutes, input.turnoverMinutes + input.bufferMinutes));
 }
 
 /** Why `table` cannot take the slot, or null when it can. */

@@ -104,6 +104,33 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+// ─── The nights the clocks change ───────────────────────────────────
+
+describe("a bar that is open until 3", () => {
+  const bar = (minutes: number) => restaurant({ minAdvanceHours: 0, bufferMinutes: 0, defaultTurnoverMinutes: minutes });
+  const day = (date: string, hours: ShiftLike, minutes: number, held: (ReservationLike & { date: string })[] = []) =>
+    computeDaySlots({ restaurant: bar(minutes), dayShifts: [hours], date, partySize: 2, tables: [table("t1", 1, 4)], reservations: relativeToDate(held, date), eventBlocks: [], now: NOW });
+  const free = (slots: ReturnType<typeof day>) => slots.filter((s) => s.available).map((s) => s.time);
+  const evening = shift(5, "20:00", "27:00");
+  const night = shift(6, "00:00", "04:30");
+  const party = (date: string, minutes: number) => [{ ...reservation("t1", "23:30", minutes), date }];
+
+  it("closes an hour earlier for whoever sits there on 28 March 2027, and has no time between 2 and 3", () => {
+    // Three hours from 23:30 are over at 03:30.
+    expect(day("2027-03-27", evening, 180).at(-1)?.time).toBe("23:00");
+    const after = day("2027-03-28", night, 60, party("2027-03-27", 180));
+    expect(after.map((s) => s.time)).toEqual(["00:00", "00:30", "01:00", "01:30", "03:00", "03:30"]);
+    expect(free(after)).toEqual(["03:30"]);
+  });
+
+  it("has an hour more on 31 October 2027, and the table is free again when the party has gone", () => {
+    // Four hours from 23:30 are over at the second 02:30, three at the first.
+    expect(day("2027-10-30", evening, 240).at(-1)?.time).toBe("23:30");
+    expect(free(day("2027-10-31", night, 60, party("2027-10-30", 240)))).toEqual(["02:30", "03:00", "03:30"]);
+    expect(free(day("2027-10-31", night, 60, party("2027-10-30", 180)))[0]).toBe("02:00");
+  });
+});
+
 // ─── Minute arithmetic ──────────────────────────────────────────────
 
 describe("overlaps", () => {
