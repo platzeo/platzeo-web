@@ -400,7 +400,7 @@ Ist ein Tisch frei, ist die Änderung sofort eingetragen. Der Gast bekommt eine 
 
 Die *Warteliste* schalten Sie unter **Einstellungen → Buchungseinstellungen** ein. Ist ein Tag oder eine Uhrzeit voll, trägt sich der Gast mit Personenzahl und Wunschzeit ein.
 
-1. Wird ein passender Tisch frei, bekommen Sie eine E-Mail. Die Warteliste steht unter **Reservierungen** beim jeweiligen Tag.
+1. Wird ein passender Tisch frei, bekommen Sie eine E-Mail. Die Warteliste steht unter **Reservierungen** beim jeweiligen Tag. Sind genug Plätze frei, aber kein Tisch für die ganze Gruppe, wählen Sie die Tische selbst aus oder bieten die Plätze ohne Tisch an. Ohne Tisch wird nichts freigehalten.
 2. Mit *Tisch anbieten* erhält der Gast eine E-Mail. platzeo schlägt die freie Uhrzeit vor, die am besten zu seinem Wunsch passt; Sie können eine andere wählen. Der Tisch ist so lange für ihn gehalten, wie Sie unter *Zeit zum Annehmen (Min.)* festlegen, Standard 120 Minuten. Kurz vor dem Besuch ist es weniger: höchstens die Hälfte der Zeit, die bis dahin bleibt.
 3. Nimmt der Gast an, ist die Reservierung bestätigt. Antwortet er nicht oder passt ihm die Uhrzeit nicht, wird der Tisch wieder frei, und der Gast bleibt auf der Liste.
 
@@ -1943,7 +1943,7 @@ Das neue Restaurant startet mit ausgeschalteter Buchungsseite. Sie schalten sie 
 
 ## Restaurant archivieren
 
-Ein Restaurant, das Sie nicht mehr betreiben, archivieren Sie in der Übersicht der Organisation mit *Archivieren*. Gelöscht wird dabei nichts. Ein archiviertes Restaurant nimmt online keine Buchungen an und belegt keinen Platz im Tarif.
+Ein Restaurant, das Sie nicht mehr betreiben, archivieren Sie in der Übersicht der Organisation mit *Archivieren*. Gelöscht wird dabei nichts. Ein archiviertes Restaurant nimmt online keine Buchungen an und belegt keinen Platz im Tarif. Beim Archivieren wird die Warteliste geschlossen. Offene Angebote enden, und die Gäste erhalten eine E-Mail.
 
 Stehen noch Buchungen bevor, fragt platzeo, was damit geschehen soll:
 
