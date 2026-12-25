@@ -41,6 +41,8 @@ import {
   type ReservationChange,
   type ReservationPatch,
 } from "@/lib/reservation-change";
+import { paymentBriefs } from "@/lib/payments/summary";
+import type { PaymentBrief } from "@/lib/payments/words";
 import { statusMoments } from "@/lib/reservation-moments";
 import { reservationStatusLabel, type ReservationStatusName } from "@/lib/reservation-status";
 import { HOLDING_STATUSES, holdsTable, notFreeRightNow, reservationTableIds, rightNow } from "@/lib/table-state";
@@ -54,11 +56,19 @@ export const v1ReservationNotFound = () => v1Error(404, "NOT_FOUND", "Reservieru
 // ── Reading ───────────────────────────────────────────────────────
 
 /** Contact data and what the guest wrote only with the right to look guests up. */
-function shown(ctx: ApiContext, row: Reservation, guest: Guest | null, tableNames: ReadonlyMap<string, string>): V1Reservation {
+function shown(
+  ctx: ApiContext,
+  row: Reservation,
+  guest: Guest | null,
+  tableNames: ReadonlyMap<string, string>,
+  payments: ReadonlyMap<string, PaymentBrief>,
+): V1Reservation {
   const full = { reservation: reservationPayload(row, tableNames), guest: guestPayload(guest) };
   const seen = ctx.can("api.guests.read") ? full : withoutGuestDetails(full);
   const offeredUntil = row.status === "pending" ? (row.offeredUntil?.toISOString() ?? null) : null;
-  return { ...seen.reservation, status: row.status, offeredUntil, guest: seen.guest };
+  const p = payments.get(row.id);
+  const payment = p ? { kind: p.kind, state: p.state, amount: p.amount, paid: p.paid, refunded: p.refunded, freeUntil: p.deadline } : null;
+  return { ...seen.reservation, status: row.status, offeredUntil, payment, guest: seen.guest };
 }
 
 async function namesOfTables(restaurantId: string, rows: Reservation[]): Promise<Map<string, string>> {
@@ -79,7 +89,8 @@ export async function loadV1Reservation(ctx: ApiContext, id: string): Promise<V1
     .where(and(eq(reservations.id, id), eq(reservations.restaurantId, ctx.restaurantId)))
     .limit(1);
   if (!row) return null;
-  return shown(ctx, row.reservation, row.guest, await namesOfTables(ctx.restaurantId, [row.reservation]));
+  const [names, payments] = await Promise.all([namesOfTables(ctx.restaurantId, [row.reservation]), paymentBriefs([id])]);
+  return shown(ctx, row.reservation, row.guest, names, payments);
 }
 
 export type V1ReservationFilter = {
@@ -149,9 +160,12 @@ export async function listV1Reservations(
 
   const page = rows.slice(0, filter.limit);
   const last = page[page.length - 1];
-  const names = await namesOfTables(ctx.restaurantId, page.map((r) => r.reservation));
+  const [names, payments] = await Promise.all([
+    namesOfTables(ctx.restaurantId, page.map((r) => r.reservation)),
+    paymentBriefs(page.map((r) => r.reservation.id)),
+  ]);
   return {
-    reservations: page.map((r) => shown(ctx, r.reservation, r.guest, names)),
+    reservations: page.map((r) => shown(ctx, r.reservation, r.guest, names, payments)),
     nextCursor: rows.length > filter.limit && last ? encodeCursor({ by, at: last.at, id: last.reservation.id }) : null,
   };
 }
@@ -321,10 +335,10 @@ class NoFreeTable extends Error {}
 export async function changeV1Reservation(
   ctx: ApiContext,
   id: string,
-  input: Omit<V1ChangeReservation, "status"> & { status?: V1ChangeReservation["status"] | "cancelled" },
+  input: Omit<V1ChangeReservation, "status"> & { status?: V1ChangeReservation["status"] | "cancelled"; keepPayment?: boolean },
 ): Promise<Response> {
   const { restaurantId } = ctx;
-  const { status, revision, notifyGuest, ...fields } = input;
+  const { status, revision, notifyGuest, keepPayment, ...fields } = input;
   let guestNotified: GuestNotified | null = null;
 
   let result: ReservationChange;
@@ -337,6 +351,7 @@ export async function changeV1Reservation(
       id,
       by: ctx,
       revision,
+      keepPayment,
       patch: async (current, tx) => {
         const next: ReservationPatch = { ...fields };
         if (status !== undefined) Object.assign(next, { status }, statusMoments(current, status));

@@ -214,8 +214,8 @@ describe.each(NIGHTS)("the routes on a $season night", ({ evening, morning, at23
       expect(wheres[0].params).toEqual(["restaurant-1", today]);
       expect(wheres[2].params).toEqual(["restaurant-1", "seated"]);
       expect(wheres[2].sql).not.toContain(`"date"`);
-      // Open requests: pending, from today on.
-      expect(wheres[3].params).toEqual(["restaurant-1", "pending", today]);
+      // Open requests: pending, not for the guest's payment, from today on.
+      expect(wheres[3].params).toEqual(["restaurant-1", "pending", "payment", today]);
     }
   });
 

@@ -22,6 +22,9 @@
  *  - one entry is written to the platform log: who deleted which id, and
  *    how many rows of each kind. No name, no address, nothing about a guest.
  *
+ * What guests have paid stays, without a restaurant, a guest or a name: it
+ * holds amounts and ids of Stripe, and a dispute can still come (0079).
+ *
  * Uploaded pictures (`public/uploads/<restaurant id>/`) are removed after
  * the commit. The Stripe customer, if any, stays at Stripe: its invoices
  * are the seller's records (retention duty), and nothing here calls Stripe.
@@ -34,6 +37,7 @@ import {
   auditLog,
   guests,
   organisations,
+  paymentAccounts,
   reservations,
   restaurants,
   userRestaurants,
@@ -42,6 +46,7 @@ import {
 import { resolveBillingState } from "@/lib/billing/state";
 import { DELETED_STATUS, causeOf, logStatusChanges } from "@/lib/billing/status-log";
 import { recordEvent, type EventBy } from "@/lib/events";
+import { whatIsOpen } from "@/lib/payments/account";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -57,7 +62,7 @@ export type EraseCounts = {
 
 export type EraseResult =
   | { ok: true; counts: EraseCounts }
-  | { ok: false; reason: "not_found" | "subscription" | "name" };
+  | { ok: false; reason: "not_found" | "subscription" | "payments" | "name" };
 
 /** The typed confirmation: the organisation's name, ignoring surrounding spaces only. */
 export function confirmsName(typed: unknown, name: string): boolean {
@@ -74,6 +79,12 @@ export async function eraseOrganisation(
     if (!org) return { ok: false as const, reason: "not_found" as const };
     if (resolveBillingState(org).hasLiveSubscription) {
       return { ok: false as const, reason: "subscription" as const };
+    }
+    // Cards on file, deposits, refunds under way: money that belongs to
+    // somebody needs the reservation it is about.
+    const accounts = await tx.select({ id: paymentAccounts.id }).from(paymentAccounts).where(eq(paymentAccounts.orgId, orgId));
+    for (const account of accounts) {
+      if (await whatIsOpen(account.id, tx)) return { ok: false as const, reason: "payments" as const };
     }
     if (!confirmsName(typedName, org.name)) return { ok: false as const, reason: "name" as const };
 

@@ -119,6 +119,9 @@ export type ReservationMailOptions = {
   lang?: string | null;
   /** Send it although the guest got the same mail before. */
   again?: boolean;
+  /** The refund or the collection the mail is about. */
+  refundId?: string;
+  attemptId?: string;
   now?: Date;
 };
 
@@ -128,7 +131,7 @@ export function queueReservationMail(
   reservation: Pick<Reservation, "id" | "restaurantId" | "date" | "time">,
   options: ReservationMailOptions = {},
 ): Promise<number | null> {
-  const { previous, byGuest, ending, lang, again, series } = options;
+  const { previous, byGuest, ending, lang, again, series, refundId, attemptId } = options;
   return queueGuestMail(
     conn,
     {
@@ -144,6 +147,8 @@ export function queueReservationMail(
         ...(lang ? { lang } : {}),
         ...(again ? { again: true } : {}),
         ...(series ? { series } : {}),
+        ...(refundId ? { refundId } : {}),
+        ...(attemptId ? { attemptId } : {}),
       },
       now: options.now,
     },
@@ -207,6 +212,8 @@ export async function queueMailForChange(
   if (before.offeredUntil && after.status !== "confirmed") return null;
   const kind = guestMailForChange(before, after);
   if (!kind || after.source === "walkin") return null;
+  // The guest was still paying and has heard nothing of a reservation yet.
+  if (before.waitingFor === "payment") return null;
   const [guest] = await tx.select({ email: guests.email }).from(guests).where(eq(guests.id, after.guestId)).limit(1);
   if (!guest || isPlaceholderEmail(guest.email)) return null;
   await queueReservationMail(tx, `reservation.${kind}`, after, {

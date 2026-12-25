@@ -19,16 +19,20 @@ import { EntryWarnings, useEntryWarnings } from "@/components/admin/entry-warnin
 import type { OnlineLimits } from "@/lib/staff-entry-warnings";
 import { useAccess } from "@/components/access-provider";
 import { ApiError, api } from "@/lib/api";
+import { formatCents } from "@/lib/payments/guarantee";
+import type { PaymentDetail } from "@/lib/payments/summary";
+import { paymentWords } from "@/lib/payments/words";
 import type { AdminReservation } from "@/lib/api-types";
 import { adminErrorMessage } from "@/lib/admin-errors";
 import { ErrorLine } from "@/components/admin/error-line";
 import { outcomeText, repeatLabel } from "@/components/admin/series-text";
 import { GuestFacts } from "@/components/admin/guest-facts";
+import { ReservationPayment } from "@/components/admin/reservation-payment";
 import { GuestMailFailure } from "@/components/admin/guest-mail-failure";
 import { todayStr } from "@/lib/dates";
 import type { SeriesOutcome } from "@/lib/series";
 import type { Reservation, ReservationStatus } from "@/lib/types";
-import { DECLINED_LABEL, OFFERED_LABEL, allowedNextStatuses } from "@/lib/reservation-status";
+import { allowedNextStatuses, specialStatusLabel } from "@/lib/reservation-status";
 import {
   OCCASIONS,
   SOURCE_LABELS,
@@ -54,6 +58,8 @@ type ActionDef = {
     /** Offer "Tisch wählen" first: the reservation has no table yet. */
     offerTable?: boolean;
   };
+  /** A question about money next to it: keep it, give it back. */
+  money?: { label: string; field: "keepPayment" | "refundFee"; checked: boolean };
   /** What the confirmation line says afterwards. */
   done: string;
   /** Not a status like the others: the table was offered to somebody on the waitlist. */
@@ -66,6 +72,20 @@ const MAIL_NOTE = "Der Gast erhält eine E-Mail.";
 
 function actionsFor(reservation: Reservation, hasMail: boolean): ActionDef[] {
   const mail = hasMail && reservation.source !== "walkin" ? ` ${MAIL_NOTE}` : "";
+  if (reservation.waitingFor === "payment") {
+    return [
+      {
+        label: "Stornieren",
+        target: "cancelled",
+        variant: "destructive",
+        confirm: {
+          question: "Der Gast bezahlt gerade. Trotzdem stornieren? Der Tisch wird frei, und was schon bezahlt ist, geht zurück.",
+          yes: "Ja, stornieren",
+        },
+        done: "Reservierung storniert.",
+      },
+    ];
+  }
   switch (reservation.status) {
     case "pending":
       // A table offered to somebody on the waitlist: the guest answers, or
@@ -203,6 +223,46 @@ function actionsFor(reservation: Reservation, hasMail: boolean): ActionDef[] {
 }
 
 /**
+ * The same step with what it means for a card, a deposit or a collected fee.
+ * Marking a no-show asks nothing about money.
+ */
+function withMoney(action: ActionDef, payment: PaymentDetail | null, mayPay: boolean): ActionDef {
+  if (!payment) return action;
+  const amount = formatCents(payment.kind === "deposit" ? payment.paid - payment.refunded : payment.amount, "de");
+  if (action.target === "cancelled" && action.confirm && (payment.state === "card" || payment.state === "deposit")) {
+    const back = payment.kind === "card" ? "Die hinterlegte Karte wird gelöscht." : `Der Gast bekommt ${amount} zurück.`;
+    if (!payment.late) return { ...action, confirm: { ...action.confirm, question: `${action.confirm.question} ${back}` } };
+    return {
+      ...action,
+      confirm: { ...action.confirm, question: `${action.confirm.question} Die kostenlose Frist ist abgelaufen.` },
+      money: {
+        field: "keepPayment",
+        checked: false,
+        label: payment.kind === "card" ? `Der Gast hat selbst abgesagt: Karte behalten, bis ${amount} möglich` : `Der Gast hat selbst abgesagt: ${amount} behalten`,
+      },
+    };
+  }
+  const fee = formatCents(payment.paid - payment.refunded, "de");
+  const collected = payment.kind === "card" && payment.paid > payment.refunded;
+  if (action.target === "cancelled" && action.confirm && collected) {
+    const then = mayPay ? `Die eingezogene Gebühr von ${fee} geht zurück.` : `Die eingezogene Gebühr von ${fee} bleibt. Erstatten können Inhaber und Manager.`;
+    return { ...action, confirm: { ...action.confirm, question: `${action.confirm.question} ${then}` } };
+  }
+  if (action.back && action.target === "confirmed" && collected) {
+    return {
+      ...action,
+      confirm: {
+        question: mayPay ? action.confirm?.question ?? `${action.label}?` : `${action.label}? Die Gebühr von ${fee} bleibt eingezogen. Erstatten können Inhaber und Manager.`,
+        yes: "Ja, zurücknehmen",
+        yesVariant: "primary",
+      },
+      ...(mayPay ? { money: { field: "refundFee" as const, checked: true, label: `Gebühr von ${fee} erstatten` } } : {}),
+    };
+  }
+  return action;
+}
+
+/**
  * What the confirmation line says about the mail to the guest. It follows
  * the server's answer (`guestNotified`), not a guess from the guest's
  * address: a walk-in, a placeholder address or a status change without a
@@ -270,6 +330,22 @@ function sameIds(a: string[], b: string[]) {
   return a.length === b.length && a.every((id) => b.includes(id));
 }
 
+function DetailRows({ rows, className }: { rows: { label: string; value: string }[]; className?: string }) {
+  return (
+    <dl className={className}>
+      {rows.map(({ label, value }) => (
+        <div
+          key={label}
+          className="flex justify-between gap-4 py-3 border-b border-[var(--color-surface-container-low)] last:border-0"
+        >
+          <dt className="text-xs font-semibold text-[var(--color-on-surface-variant)] flex-shrink-0 pt-0.5">{label}</dt>
+          <dd className="text-sm text-[var(--color-on-surface)] font-medium text-right break-words min-w-0">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 export function ReservationDetail() {
   const {
     modal,
@@ -283,7 +359,7 @@ export function ReservationDetail() {
     refetchReservations,
     showNotice,
   } = useAdminStore();
-  const { can } = useAccess();
+  const { can, overview } = useAccess();
 
   const open = modal.type === "reservation-detail";
   const reservationId = open
@@ -332,6 +408,9 @@ export function ReservationDetail() {
   const [base, setBase] = useState<Reservation | null>(null);
   const [notifyGuest, setNotifyGuest] = useState(true);
   const [confirming, setConfirming] = useState<ActionDef | null>(null);
+  /** The answer to the question about money next to it. */
+  const [moneyYes, setMoneyYes] = useState(false);
+  const [payment, setPayment] = useState<PaymentDetail | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [shownFor, setShownFor] = useState<string | null>(null);
@@ -373,6 +452,29 @@ export function ReservationDetail() {
     }
   }
 
+  // The card or deposit in full; the list carries one line of it.
+  const paymentId = reservation?.payment?.id ?? null;
+  const paymentVersion = reservation?.payment && `${reservation.revision} ${JSON.stringify(reservation.payment)}`;
+  async function loadPayment() {
+    if (!reservationId) return;
+    setPayment((await api.admin.getReservationPayment(reservationId)).payment);
+  }
+  useEffect(() => {
+    if (!reservationId || !paymentId) return;
+    let left = false;
+    api.admin
+      .getReservationPayment(reservationId)
+      .then((answer) => {
+        if (!left) setPayment(answer.payment);
+      })
+      // The line of the list stays.
+      .catch(() => {});
+    return () => {
+      left = true;
+    };
+  }, [reservationId, paymentId, paymentVersion]);
+  const shownPayment = payment && payment.id === paymentId ? payment : null;
+
   const canStatus = can("reservations.status");
   const canCancel = can("reservations.cancel");
   const canEdit = can("reservations.update");
@@ -390,13 +492,14 @@ export function ReservationDetail() {
         if (a.target === "cancelled") return canCancel;
         if (reservation.status === "cancelled") return canCancel && canStatus;
         return canStatus;
-      })
+      }).map((a) => withMoney(a, shownPayment, can("payments.manage") && overview.via !== "impersonation"))
     : [];
   const forward = actions.filter((a) => !a.back);
   const backward = actions.filter((a) => a.back);
   const editable =
     !!reservation &&
     canMoveTable &&
+    reservation.waitingFor !== "payment" &&
     (reservation.status === "pending" || reservation.status === "confirmed" || reservation.status === "seated");
 
   function reloadIfDetached() {
@@ -408,6 +511,12 @@ export function ReservationDetail() {
     return ["Diese Reservierung wurde inzwischen geändert.", ...reservationDifferences(before, now, tables), after]
       .filter(Boolean)
       .join("\n");
+  }
+
+  function choose(action: ActionDef) {
+    if (!action.confirm) return void changeStatus(action);
+    setMoneyYes(action.money?.checked ?? false);
+    setConfirming(action);
   }
 
   async function changeStatus(action: ActionDef, withFollowing = false) {
@@ -435,7 +544,12 @@ export function ReservationDetail() {
         closeModal();
         return;
       }
-      const result = await updateReservationStatus(id, action.target, reservation.revision);
+      const result = await updateReservationStatus(
+        id,
+        action.target,
+        reservation.revision,
+        action.money ? { [action.money.field]: moneyYes } : undefined,
+      );
       const undoTo = action.back || reservation.offeredUntil ? undefined : UNDO_TARGET[`${previous}>${action.target}`];
       showNotice({
         text: `${action.done}${mailNote(result)}`,
@@ -603,6 +717,17 @@ export function ReservationDetail() {
 
   const tableLabel = reservation ? tableNames(reservation, tables) : "";
   const today = todayStr();
+  /** What nobody needs at the door, below the money. */
+  const rest = reservation
+    ? [
+        ...(reservation.guestComingAt && reservation.status === "confirmed"
+          ? [{ label: "Erinnerung", value: "Gast hat zugesagt" }]
+          : []),
+        ...(email ? [{ label: "E-Mail", value: email }] : []),
+        ...(reservation.occasion ? [{ label: "Anlass", value: reservation.occasion }] : []),
+        ...(series && series.id === seriesId ? [{ label: "Wiederholt sich", value: repeatLabel(series) }] : []),
+      ]
+    : [];
 
   return (
     <Drawer
@@ -616,10 +741,7 @@ export function ReservationDetail() {
         <div className="space-y-6">
           {/* Status + source */}
           <div className="flex items-center gap-3 flex-wrap">
-            <StatusRibbon
-              status={reservation.status}
-              label={reservation.declined ? DECLINED_LABEL : reservation.offeredUntil ? OFFERED_LABEL : undefined}
-            />
+            <StatusRibbon status={reservation.status} label={specialStatusLabel(reservation)} />
             <span className="text-sm text-[var(--color-on-surface-variant)]">
               über {SOURCE_LABELS[reservation.source] ?? reservation.source}
             </span>
@@ -627,6 +749,19 @@ export function ReservationDetail() {
 
           {mode === "view" ? (
             <>
+              <GuestFacts guest={reservation.guest} full className="text-sm" />
+
+              <DetailRows
+                rows={[
+                  { label: "Datum", value: germanDate(reservation.date) },
+                  { label: "Zeit", value: `${reservation.time} Uhr` },
+                  { label: "Personen", value: personsLabel(reservation.partySize) },
+                  { label: "Tisch", value: tableLabel || "Noch kein Tisch" },
+                  ...(reservation.table?.area ? [{ label: "Bereich", value: reservation.table.area }] : []),
+                  ...(reservation.guest.phone ? [{ label: "Telefon", value: reservation.guest.phone }] : []),
+                ]}
+              />
+
               {hasMail && reservation.source !== "walkin" && reservation.date >= today && (
                 <GuestMailFailure
                   key={reservation.id}
@@ -656,37 +791,29 @@ export function ReservationDetail() {
                   )}
                 </div>
               )}
-              <GuestFacts guest={reservation.guest} full className="text-sm" />
 
-              {/* Detail rows */}
-              <dl className="space-y-0">
-                {[
-                  { label: "Datum", value: germanDate(reservation.date) },
-                  { label: "Zeit", value: `${reservation.time} Uhr` },
-                  { label: "Personen", value: personsLabel(reservation.partySize) },
-                  { label: "Tisch", value: tableLabel || "Noch kein Tisch" },
-                  ...(reservation.guestComingAt && reservation.status === "confirmed"
-                    ? [{ label: "Erinnerung", value: "Gast hat zugesagt" }]
-                    : []),
-                  ...(reservation.table?.area ? [{ label: "Bereich", value: reservation.table.area }] : []),
-                  ...(email ? [{ label: "E-Mail", value: email }] : []),
-                  ...(reservation.guest.phone ? [{ label: "Telefon", value: reservation.guest.phone }] : []),
-                  ...(reservation.occasion ? [{ label: "Anlass", value: reservation.occasion }] : []),
-                  ...(series && series.id === seriesId ? [{ label: "Wiederholt sich", value: repeatLabel(series) }] : []),
-                ].map(({ label, value }) => (
-                  <div
-                    key={label}
-                    className="flex justify-between gap-4 py-3 border-b border-[var(--color-surface-container-low)] last:border-0"
-                  >
-                    <dt className="text-xs font-semibold text-[var(--color-on-surface-variant)] flex-shrink-0 pt-0.5">
-                      {label}
-                    </dt>
-                    <dd className="text-sm text-[var(--color-on-surface)] font-medium text-right break-words min-w-0">
-                      {value}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
+              {shownPayment ? (
+                <ReservationPayment
+                  key={shownPayment.id}
+                  reservationId={reservation.id}
+                  payment={shownPayment}
+                  upcoming={reservation.status === "pending" || reservation.status === "confirmed"}
+                  onChanged={async () => {
+                    await Promise.all([loadPayment(), refetchReservations()]);
+                    reloadIfDetached();
+                  }}
+                />
+              ) : (
+                reservation.payment && (
+                  <p className="text-sm font-medium text-[var(--color-on-surface)] pt-4 border-t border-[var(--color-surface-container)]">
+                    {paymentWords(reservation.payment)}
+                  </p>
+                )
+              )}
+
+              {rest.length > 0 && (
+                <DetailRows rows={rest} className="pt-3 border-t border-[var(--color-surface-container)]" />
+              )}
 
               {/* Custom fields */}
               {reservation.customFields && reservation.customFields.length > 0 && (
@@ -737,6 +864,18 @@ export function ReservationDetail() {
                       <p className="text-sm font-medium text-[var(--color-on-surface)]">
                         {confirming.confirm?.question}
                       </p>
+                      {confirming.money && (
+                        <label className="flex items-start gap-3 min-h-11 py-2 text-sm text-[var(--color-on-surface)] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            className="mt-0.5 h-5 w-5 flex-shrink-0 accent-[var(--color-primary)]"
+                            checked={moneyYes}
+                            disabled={busy}
+                            onChange={(e) => setMoneyYes(e.target.checked)}
+                          />
+                          {confirming.money.label}
+                        </label>
+                      )}
                       {confirming.confirm?.offerTable && editable && (
                         <Button variant="primary" className="w-full h-11" disabled={busy} onClick={startEdit}>
                           Tisch wählen
@@ -781,7 +920,7 @@ export function ReservationDetail() {
                           variant={action.variant}
                           className="w-full h-11"
                           disabled={busy}
-                          onClick={() => (action.confirm ? setConfirming(action) : changeStatus(action))}
+                          onClick={() => choose(action)}
                         >
                           {action.label}
                         </Button>
@@ -792,7 +931,7 @@ export function ReservationDetail() {
                           variant={action.variant}
                           className="w-full h-11"
                           disabled={busy}
-                          onClick={() => (action.confirm ? setConfirming(action) : changeStatus(action))}
+                          onClick={() => choose(action)}
                         >
                           {action.label}
                         </Button>

@@ -39,6 +39,10 @@ import {
 } from "@/components/booking/pickers";
 import { WaitlistForm } from "@/components/booking/waitlist-form";
 import { calendarLinks, type CalendarVisit } from "@/lib/calendar-file";
+import { PaymentFields } from "@/components/booking/payment/payment-fields";
+import { paymentTexts } from "@/components/booking/payment/payment-texts";
+import { guaranteeHint } from "@/lib/payments/guarantee";
+import { usePayment, type PaymentOutcome } from "@/components/booking/payment/use-payment";
 
 type TrackEvent =
   | "view"
@@ -178,6 +182,36 @@ interface Slot {
   requestMode: boolean;
 }
 
+/**
+ * A random value of this tab, sent with the booking: when the answer gets
+ * lost and the guest presses again, the server recognises the browser and
+ * goes on with the same payment. A new one after each finished booking.
+ */
+const browserKeyOf = (slug: string) => `platzeo:bk_key:${slug}`;
+let keyWithoutStorage: string | null = null;
+
+function browserKey(slug: string): string {
+  const fresh = () => Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => b.toString(16).padStart(2, "0")).join("");
+  try {
+    const existing = window.sessionStorage.getItem(browserKeyOf(slug));
+    if (existing) return existing;
+    const next = fresh();
+    window.sessionStorage.setItem(browserKeyOf(slug), next);
+    return next;
+  } catch {
+    return (keyWithoutStorage ??= fresh());
+  }
+}
+
+function forgetBrowserKey(slug: string) {
+  keyWithoutStorage = null;
+  try {
+    window.sessionStorage.removeItem(browserKeyOf(slug));
+  } catch {
+    // Nothing was kept.
+  }
+}
+
 /* ── What the guest has entered, kept across a reload ───────────────────── */
 
 // Reloading the page (or coming back to it with Forward) used to empty the
@@ -294,6 +328,10 @@ export interface BookingFormProps {
   /** For the calendar entry on the last screen. */
   restaurantAddress?: string | null;
   restaurantPhone?: string | null;
+  /** What the restaurant asks for from a party size on: a card or a deposit; null: nothing. */
+  guarantee?: { kind: "card" | "deposit"; fromPartySize: number; centsPerPerson: number } | null;
+  /** Where the card is entered: in the form, or in a window of our own (embed). */
+  paymentPlace?: "page" | "window";
   /** Open with this slot chosen (see BookingSelection). Not in preview mode. */
   initialSelection?: BookingSelection | null;
   /** Where the guest came from, stored as the reservation's channel. */
@@ -360,6 +398,8 @@ export function BookingForm({
   groupMax = null,
   restaurantAddress,
   restaurantPhone,
+  guarantee = null,
+  paymentPlace = "page",
   initialSelection = null,
   from,
   previewMode = false,
@@ -418,6 +458,8 @@ export function BookingForm({
   });
   const [done, setDone] = useState(() => previewSeed?.done ?? false);
   const [reservationStatus, setReservationStatus] = useState<string>(() => previewSeed?.reservationStatus ?? "confirmed");
+  // The booking existed already: how it stands is in the mail, not on the screen.
+  const [repeated, setRepeated] = useState(false);
   const [verificationRequired, setVerificationRequired] = useState(() => previewSeed?.verificationRequired ?? false);
   const [slots, setSlots] = useState<Slot[]>([]);
   const [slotsLoading, setSlotsLoading] = useState(false);
@@ -450,6 +492,17 @@ export function BookingForm({
   const availabilityLoadedRef = useRef(false);
   const [acceptedTerms, setAcceptedTerms] = useState(() => previewSeed?.acceptedTerms ?? false);
   const [newsletterOptIn, setNewsletterOptIn] = useState(false);
+  // Why the guest is back at the first step: the table was held for them and is free again.
+  const [heldNotice, setHeldNotice] = useState<string | null>(null);
+  const payment = usePayment({
+    slug,
+    lang,
+    place: paymentPlace,
+    booking:
+      !previewMode && !done && step === "confirm" && guarantee !== null && booking.partySize >= guarantee.fromPartySize
+        ? { date: booking.date, time: booking.time, partySize: booking.partySize }
+        : null,
+  });
   // Keyed by the field's id (labels may repeat).
   const [customFieldValues, setCustomFieldValues] = useState<Record<string, string>>(() => previewSeed?.customFieldValues ?? {});
 
@@ -731,6 +784,7 @@ export function BookingForm({
   }
 
   function selectTime(time: string) {
+    setHeldNotice(null);
     if (slots.some((s) => s.time === time && !s.available)) {
       setFullTime(time);
       setBooking((b) => ({ ...b, time: "" }));
@@ -787,6 +841,40 @@ export function BookingForm({
     });
   }
 
+  /** The booking stands: what the guest and the website around the form are told. */
+  function finish(status: string, unverified = false) {
+    setReservationStatus(status);
+    setVerificationRequired(unverified);
+    setDone(true);
+    writeSavedForm(slug, null);
+    forgetBrowserKey(slug);
+    track("submit_succeeded", {
+      date: booking.date,
+      time: booking.time,
+      partySize: booking.partySize,
+      meta: { status, verificationRequired: unverified, newsletterOptIn },
+    });
+    // The form was sent. What the guest has now goes along, so that a
+    // website does not count a request or an unconfirmed address as a booking.
+    const sentStatus = unverified ? "unverified" : status === "pending" ? "pending" : "confirmed";
+    window.dispatchEvent(new CustomEvent("platzeo:booking-confirmed", { detail: { status: sentStatus } }));
+    window.dispatchEvent(new CustomEvent("platzeo:step-changed", { detail: { step: "done" } }));
+  }
+
+  function afterPayment(outcome: PaymentOutcome) {
+    if (outcome.kind === "done") finish(outcome.status);
+    else if (outcome.kind === "again") setSubmitError(outcome.message);
+    else if (outcome.kind === "over") {
+      // Everything else the guest has entered stays.
+      setHeldNotice(outcome.message);
+      setBooking((b) => ({ ...b, time: "" }));
+      setStep("datetime");
+    }
+  }
+  useEffect(() => {
+    payment.onOutcome.current = afterPayment;
+  });
+
   async function handleReserve() {
     if (!validateGuestStep()) return;
     if (previewMode) {
@@ -799,8 +887,31 @@ export function BookingForm({
       }
       return;
     }
-    setSubmitting(true);
     setSubmitError(null);
+    const { guarantee } = payment;
+    if (guarantee && paymentPlace === "page") {
+      // The card first: a typo in it must not hold a table.
+      const problem = (await payment.fields.current?.check()) ?? null;
+      if (problem) {
+        setSubmitError(problem);
+        return;
+      }
+    }
+    // Opened with the click, or the browser blocks it.
+    const paymentWindow = guarantee && paymentPlace === "window" ? window.open("", "_blank") : null;
+    if (paymentWindow) paymentWindow.opener = null;
+    setSubmitting(true);
+    if (payment.payment) {
+      // The table is held already, only the card was refused.
+      try {
+        afterPayment(await payment.pay(payment.payment));
+      } catch (err) {
+        setSubmitError(apiErrorMessage(err, lang, t.reserveFailed));
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
     track("submit_started", {
       date: booking.date,
       time: booking.time,
@@ -824,35 +935,30 @@ export function BookingForm({
         newsletterOptIn: newsletterEnabled ? newsletterOptIn : undefined,
         customFields: customFieldAnswers.length > 0 ? customFieldAnswers : undefined,
         areaId: areaId || undefined,
+        guarantee: guarantee?.id,
+        browserKey: guarantee ? browserKey(slug) : undefined,
         // The mail comes in the language of this form, not the restaurant's.
         lang,
         reviewNotice: asksForReview ? REVIEW_NOTICE : undefined,
         from,
       });
       setBooked({ id: result.id, durationMinutes: result.durationMinutes });
-      setReservationStatus(result.status || "confirmed");
-      setVerificationRequired(!!result.verificationRequired);
-      setDone(true);
-      writeSavedForm(slug, null);
-      track("submit_succeeded", {
-        date: booking.date,
-        time: booking.time,
-        partySize: booking.partySize,
-        meta: {
-          status: result.status || "confirmed",
-          verificationRequired: !!result.verificationRequired,
-          newsletterOptIn,
-        },
-      });
-      if (typeof window !== "undefined") {
-        // The form was sent. What the guest has now goes along, so that a
-        // website does not count a request or an unconfirmed address as a booking.
-        const sentStatus = result.verificationRequired ? "unverified" : result.status === "pending" ? "pending" : "confirmed";
-        window.dispatchEvent(new CustomEvent("platzeo:booking-confirmed", { detail: { status: sentStatus } }));
-        window.dispatchEvent(new CustomEvent("platzeo:step-changed", { detail: { step: "done" } }));
+      if (result.payment) {
+        if (paymentWindow) paymentWindow.location.href = result.payment.url;
+        afterPayment(await payment.pay(result.payment));
+      } else {
+        paymentWindow?.close();
+        setRepeated(!!result.repeated);
+        finish(result.status || "confirmed", !!result.verificationRequired);
       }
     } catch (err) {
+      paymentWindow?.close();
       setSubmitError(apiErrorMessage(err, lang, t.reserveFailed));
+      if (err instanceof ApiError && err.code === "GUARANTEE_REQUIRED") {
+        // The restaurant changed its rule, or the deadline passed meanwhile.
+        setSubmitError(paymentTexts(lang).termsChanged);
+        payment.reload();
+      }
       // 400 VALIDATION_FAILED: put the server's per-field messages on the
       // matching inputs and jump back to the guest step so they are visible.
       if (err instanceof ApiError && err.fieldErrors) {
@@ -904,15 +1010,17 @@ export function BookingForm({
       : reservationStatus === "pending"
         ? "pending"
         : "confirm";
-    const title =
-      titleKey === "verify"
+    const title = repeated
+      ? paymentTexts(lang).repeatedTitle
+      : titleKey === "verify"
         ? t.verifyTitle
         : titleKey === "pending"
           ? t.pendingTitle
           : t.confirmTitle;
     // Admin-supplied confirmation/pending messages override the default body
-    const customBody =
-      titleKey === "pending" && pendingMsg
+    const customBody = repeated
+      ? paymentTexts(lang).repeatedBody(booking.email)
+      : titleKey === "pending" && pendingMsg
         ? pendingMsg
         : titleKey === "confirm" && confirmationMsg
           ? confirmationMsg
@@ -939,7 +1047,7 @@ export function BookingForm({
       {headingLine}
       <div className="flex flex-col items-center justify-center py-16 gap-4 text-center">
         <div className="w-16 h-16 rounded-full gradient-primary primary-edge flex items-center justify-center mb-2">
-          {verificationRequired ? <Mail className="w-8 h-8 text-[var(--color-on-primary)]" /> : <Check className="w-8 h-8 text-[var(--color-on-primary)]" />}
+          {verificationRequired || repeated ? <Mail className="w-8 h-8 text-[var(--color-on-primary)]" /> : <Check className="w-8 h-8 text-[var(--color-on-primary)]" />}
         </div>
         <h2 className="font-display text-2xl font-semibold text-[var(--color-on-surface)]">
           {title}
@@ -955,7 +1063,7 @@ export function BookingForm({
         </p>
         {/* A restaurant's own text replaces ours; the guest should still
             learn that a mail is on its way, and to which address. */}
-        {customBody && booking.email && (
+        {customBody && !repeated && booking.email && (
           <p className="text-[var(--color-on-surface-variant)] text-xs max-w-xs [overflow-wrap:anywhere]">
             {t.mailSentTo(booking.email)}
           </p>
@@ -981,7 +1089,7 @@ export function BookingForm({
             lang={lang}
           />
         )}
-        <Button variant="tertiary" onClick={() => { setDone(false); setStep("datetime"); setBooking(b => ({ ...b, date: "", time: "" })); }}>
+        <Button variant="tertiary" onClick={() => { setDone(false); setRepeated(false); setStep("datetime"); setBooking(b => ({ ...b, date: "", time: "" })); }}>
           {t.anotherBooking}
         </Button>
       </div>
@@ -1050,6 +1158,9 @@ export function BookingForm({
       {/* Step 1: Date & Time */}
       {step === "datetime" && (
         <div className="space-y-6">
+          {heldNotice && (
+            <p role="alert" className="text-sm text-[var(--color-on-surface)]">{heldNotice}</p>
+          )}
           {/* Party size */}
           <div>
             <p id={`${uid}-party-label`} className="text-sm font-medium text-[var(--color-on-surface-variant)] mb-3">
@@ -1072,6 +1183,9 @@ export function BookingForm({
               >
                 {g.groupLink(maxPartySize)}
               </button>
+            )}
+            {guarantee && guarantee.fromPartySize <= maxPartySize && (
+              <p data-testid="guarantee-hint" className="mt-3 text-sm text-[var(--color-on-surface-variant)]">{guaranteeHint(guarantee, lang)}</p>
             )}
           </div>
 
@@ -1517,24 +1631,62 @@ export function BookingForm({
             ))}
           </div>
 
-          {isRequest && (
+          {isRequest && !payment.guarantee && (
             <p className="text-sm text-[var(--color-on-surface-variant)]">{t.requestNotice}</p>
           )}
 
+          {payment.loadError && (
+            <p role="alert" className="text-sm text-[var(--color-error)]">
+              {paymentTexts(lang).termsFailed}{" "}
+              <button type="button" onClick={payment.reload} className="underline text-[var(--color-primary-text)] pointer-coarse:min-h-11">
+                {paymentTexts(lang).retry}
+              </button>
+            </p>
+          )}
+          {payment.guarantee && paymentPlace === "page" && (
+            <PaymentFields
+              ref={payment.fields}
+              kind={payment.guarantee.kind}
+              amount={payment.guarantee.amount}
+              stripe={payment.guarantee.stripe}
+              lang={lang}
+              onReady={payment.setReady}
+            />
+          )}
+          {payment.guarantee && (
+            <p className="text-sm text-[var(--color-on-surface)]" data-testid="payment-terms">{payment.guarantee.text}</p>
+          )}
+          {paymentPlace === "window" && payment.payment && (
+            <p role="status" className="text-sm text-[var(--color-on-surface)]">
+              {paymentTexts(lang).otherWindow}{" "}
+              <a href={payment.payment.url} target="_blank" rel="noopener" className="underline text-[var(--color-primary-text)]">
+                {paymentTexts(lang).openWindow}
+              </a>
+            </p>
+          )}
+
           {submitError && (
-            <p className="text-sm text-[var(--color-error)]">{submitError}</p>
+            <p role="alert" className="text-sm text-[var(--color-error)]">{submitError}</p>
           )}
 
           <div className="flex gap-3">
-            <Button variant="secondary" size="lg" onClick={() => setStep("guest")} className="px-4">
+            <Button variant="secondary" size="lg" onClick={() => setStep("guest")} className={cn("px-4", payment.guarantee && "h-auto min-h-12")}>
               {t.back}
             </Button>
-            <Button onClick={handleReserve} disabled={submitting} className="flex-1 px-4 whitespace-nowrap" size="lg">
+            <Button
+              onClick={handleReserve}
+              disabled={submitting || payment.asking || payment.loadError || (!!payment.guarantee && !payment.ready) || (paymentPlace === "window" && !!payment.payment)}
+              // The words about the card and the amount may need two lines on a phone.
+              className={cn("flex-1 px-4", payment.guarantee ? "h-auto min-h-12 py-2" : "whitespace-nowrap")}
+              size="lg"
+            >
               {submitting ? (
                 <span className="flex items-center gap-2">
                   <Loader2 className="w-4 h-4 animate-spin" />
                   {t.sending}
                 </span>
+              ) : payment.guarantee ? (
+                payment.guarantee.button
               ) : isRequest ? (
                 t.requestNow
               ) : (

@@ -64,6 +64,7 @@ import {
   type BillingEffect,
 } from "./subscription";
 import { addDays, formatBerlinDate } from "./time";
+import { processConnectEvent } from "@/lib/payments/webhook";
 
 export interface WebhookResponse {
   status: number;
@@ -194,16 +195,19 @@ export async function runEffect(effect: BillingEffect): Promise<void> {
 
 /** Process a `failed` event again from its stored payload, after the cause was fixed. */
 export async function replayStripeEvent(eventId: string): Promise<WebhookResponse> {
+  // The same id on two accounts does not happen at Stripe; a failed one goes first.
   const [row] = await db
-    .select({ status: stripeEvents.status, payload: stripeEvents.payload })
+    .select({ accountId: stripeEvents.accountId, status: stripeEvents.status, payload: stripeEvents.payload })
     .from(stripeEvents)
     .where(eq(stripeEvents.id, eventId))
+    .orderBy(sql`${stripeEvents.status} = 'failed' DESC`)
     .limit(1);
   if (!row) return { status: 404, body: { error: "Unknown event" } };
   if (row.status !== "failed" || !row.payload) {
     return { status: 409, body: { error: "Only failed events can be replayed" } };
   }
-  return processStripeEvent(row.payload as Stripe.Event);
+  const event = row.payload as Stripe.Event;
+  return row.accountId === PLATFORM_ACCOUNT ? processStripeEvent(event) : processConnectEvent(event);
 }
 
 /**
@@ -213,7 +217,7 @@ export async function replayStripeEvent(eventId: string): Promise<WebhookRespons
  */
 export async function recheckWaitingEvents(now: Date): Promise<number> {
   let failed = 0;
-  for (const event of await overdueWaitingEvents(now)) {
+  for (const event of await overdueWaitingEvents(now, "platform")) {
     const result = await processStripeEvent(event, { recheck: true });
     if (result.body.failed) failed += 1;
   }

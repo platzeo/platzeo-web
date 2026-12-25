@@ -72,6 +72,16 @@ export const DECLINED_LABEL = "Abgelehnt";
 /** A table offered to somebody on the waitlist, instead of a request. */
 export const OFFERED_LABEL = "Angeboten";
 
+/** What a pending reservation is called while its guest is still paying. */
+export const AWAITS_PAYMENT_LABEL = "Wartet auf Zahlung";
+
+/** The word for a reservation where its status alone would say the wrong thing. */
+export function specialStatusLabel(r: { declined?: boolean; offeredUntil?: string | Date | null; waitingFor?: string | null }): string | undefined {
+  if (r.waitingFor === "payment") return AWAITS_PAYMENT_LABEL;
+  if (r.offeredUntil) return OFFERED_LABEL;
+  return r.declined ? DECLINED_LABEL : undefined;
+}
+
 /** The name of a status as staff read it; a declined request is "Abgelehnt". */
 export function reservationStatusLabel(status: ReservationStatusName, declined = false): string {
   return status === "cancelled" && declined ? DECLINED_LABEL : RESERVATION_STATUS_LABEL[status];

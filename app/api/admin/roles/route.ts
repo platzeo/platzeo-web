@@ -4,11 +4,14 @@ import { isUniqueViolation } from "@/lib/account";
 import { authorize } from "@/lib/permissions/authorize";
 import { apiError, validationError } from "@/lib/api-errors";
 import { recordEvent, change } from "@/lib/events";
+import { paymentsConfigured } from "@/lib/payments/config";
 import {
   PERMISSIONS,
   PERMISSION_GROUPS,
   RESTAURANT_PERMISSIONS,
+  isRestaurantPermission,
   missingFrom,
+  type RestaurantPermission,
 } from "@/lib/permissions/catalogue";
 import {
   customRoleDescriptionSchema,
@@ -31,10 +34,12 @@ export async function GET() {
 
   const mayManage = ctx.can("roles.manage");
   const custom = await listCustomRoles(ctx.restaurantId);
+  // Nothing about guests' payments while they are not set up on this server.
+  const offered = (key: RestaurantPermission) => PERMISSIONS[key].group !== "payments" || paymentsConfigured();
 
   return Response.json({
     groups: Object.entries(PERMISSION_GROUPS).map(([key, label]) => ({ key, label })),
-    catalogue: RESTAURANT_PERMISSIONS.map((key) => ({
+    catalogue: RESTAURANT_PERMISSIONS.filter(offered).map((key) => ({
       key,
       label: PERMISSIONS[key].label,
       group: PERMISSIONS[key].group,
@@ -44,7 +49,10 @@ export async function GET() {
       // The caller can put it into a role only if they hold it themselves.
       grantable: ctx.can(key),
     })),
-    builtIn: describeAssignableRoles(ctx.permissions),
+    builtIn: describeAssignableRoles(ctx.permissions).map((role) => ({
+      ...role,
+      permissions: role.permissions.filter((key) => !isRestaurantPermission(key) || offered(key)),
+    })),
     custom: custom.map((c) => {
       const within = missingFrom(c.permissions, ctx.permissions).length === 0;
       return {

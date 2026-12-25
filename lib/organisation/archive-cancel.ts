@@ -264,7 +264,9 @@ const canMail = (email: string | null | undefined): email is string => {
  * later has its entry in the activity log.
  */
 export function announceCancelledAhead(restaurant: Restaurant, cancelled: CancelledAhead): CancelAheadReport {
-  for (const { after } of cancelled.reservations) {
+  for (const { before, after } of cancelled.reservations) {
+    // A booking nobody has paid for was never announced.
+    if (before.waitingFor === "payment") continue;
     try {
       dispatchWebhook({ restaurantId: restaurant.id, event: "reservation.updated", data: { reservation: after } });
       dispatchWebhook({ restaurantId: restaurant.id, event: "reservation.cancelled", data: { reservation: after } });

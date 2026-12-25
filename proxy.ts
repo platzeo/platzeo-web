@@ -69,7 +69,7 @@ const SYSTEM_PREFIXES = [
 
 // Path segments that exist under app/[slug]/ — valid on restaurant subdomains.
 // Keep in sync with the actual folders under web/app/[slug]/.
-const SLUG_SUBROUTES = ["manage", "embed", "loyalty", "verify", "impressum", "datenschutz"];
+const SLUG_SUBROUTES = ["manage", "pay", "embed", "loyalty", "verify", "impressum", "datenschutz"];
 
 // Account roles that work above a single restaurant and therefore land in
 // /platform. Keep in step with the roles of level "platform" and
@@ -470,9 +470,12 @@ function tooLarge(pathname: string): NextResponse {
   );
 }
 
+/** Stripe's events: read as they are, after their signature has been checked. */
+const SIGNED_EVENTS = ["/api/billing/webhook", "/api/payments/webhook"];
+
 async function unusableBody(req: NextRequest): Promise<NextResponse | null> {
   const { pathname } = req.nextUrl;
-  if (!pathname.startsWith("/api/") || pathname === "/api/billing/webhook") return null;
+  if (!pathname.startsWith("/api/") || SIGNED_EVENTS.includes(pathname)) return null;
   if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") return null;
   const length = Number(req.headers.get("content-length") ?? "0");
   if (!req.body) return null;

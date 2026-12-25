@@ -399,6 +399,15 @@ export const ROUTE_MANIFEST: readonly RouteEntry[] = [
   ...p("POST", `${P}/users/[id]/restaurants`, PLATFORM_OR_ORG.memberships),
   ...p(["PATCH", "DELETE"], `${P}/users/[id]/restaurants/[restaurantId]`, PLATFORM_OR_ORG.memberships),
 
+  // ── Payments by guests ──────────────────────────────────────────
+  ...p(["GET", "POST", "DELETE"], `${P}/my-organisation/payments`, "org.payments.manage"),
+  ...p("GET", "/api/admin/payments", "payments.read"),
+  ...p("GET", "/api/admin/payments/export", "payments.read"),
+  ...p("GET", "/api/admin/reservations/[id]/payment", "reservations.read"),
+  ...p("POST", "/api/admin/reservations/[id]/payment", "reservations.status"),
+  ...p("POST", "/api/admin/payments/[id]/collect", "payments.manage"),
+  ...p("POST", "/api/admin/payments/[id]/refund", "payments.manage"),
+
   // ── /api/billing (routes owned by the billing work) ─────────────
   ...p("POST", `${B}/addon`, "billing.manage"),
   ...p("POST", `${B}/cancel`, "billing.manage"),

@@ -32,6 +32,8 @@ import {
 } from "@/lib/db/schema";
 import { addDaysStr, zonedDateTime } from "@/lib/dates";
 import { bookingGate, type GateClosedReason } from "@/lib/billing/gate";
+import { openDifferences } from "@/lib/payments/compare";
+import { paymentsConfigured } from "@/lib/payments/config";
 import {
   LOYALTY_ADDON,
   PLAN_LIST,
@@ -474,6 +476,8 @@ export interface PlatformBilling {
   mrr: MrrSummary;
   organisations: PlatformOrganisation[];
   failedEvents: FailedStripeEvent[];
+  /** What the daily comparison of guests' payments found; null while they are not set up. */
+  paymentDifferences: Awaited<ReturnType<typeof openDifferences>> | null;
 }
 
 /** The organisations with their billing state, and the MRR they add up to. */
@@ -486,6 +490,7 @@ export async function loadPlatformBilling(now: Date = new Date()): Promise<Platf
     mrr: summariseMrr([...loaded.states.values()]),
     organisations: loaded.organisations,
     failedEvents: await loadFailedEvents(loaded.orgRows),
+    paymentDifferences: paymentsConfigured() ? await openDifferences() : null,
   };
 }
 

@@ -17,6 +17,8 @@ import { roleLabel } from "./roles";
 import { readSelection } from "./selection";
 import { lockReasonFor } from "@/lib/platform/lock-info";
 import type { ActiveSelection } from "./access";
+import { allAccountsOf } from "@/lib/payments/account";
+import { paymentsConfigured } from "@/lib/payments/config";
 import {
   allowedWhileArchived,
   archivedAccess,
@@ -63,6 +65,8 @@ export type AccessOverview = {
    * "lost": the chosen restaurant is gone or closed to this person.
    */
   restaurantState: "active" | "none" | "lost";
+  /** off: guests cannot pay on this server. connected: the organisation has or had a Stripe account. */
+  guestPayments: "off" | "available" | "connected";
   /** Role in the active restaurant: a built-in role key or "custom". */
   role: string | null;
   roleLabel: string | null;
@@ -198,6 +202,11 @@ export async function overviewFor(
         }
       : null,
     restaurantState,
+    guestPayments: !paymentsConfigured()
+      ? "off"
+      : access && (await allAccountsOf(access.restaurant.orgId).catch(() => [])).length > 0
+        ? "connected"
+        : "available",
     role: access?.role ?? null,
     roleLabel: access ? describeRole(access) : null,
     customRole: access?.customRole ?? null,

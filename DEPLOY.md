@@ -83,6 +83,7 @@ CERTIFICATE_SECRET=<secret, for /api/custom-domains/certificates>
 STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET / STRIPE_PRICE_* / STRIPE_PORTAL_CONFIGURATION
 STRIPE_TAX_RATE_ID=<txr id printed by scripts/stripe-setup.mjs: the 19 % inclusive VAT rate>
 STRIPE_COUPON_FOUNDING_PARTNER=<optional, default platzeo_founding_partner>
+STRIPE_CONNECT_SECRET_KEY / STRIPE_CONNECT_PUBLISHABLE_KEY / STRIPE_CONNECT_WEBHOOK_SECRET=<payments by guests; off while one is empty, see .env.example>
 BILLING_ALERT_EMAIL=<address for failed webhook events and disputes>
 LOYALTY_SHORT_HASH_SECRET, APPLE_WALLET_*, GOOGLE_WALLET_*
 ERROR_REPORT_DSN=<DSN of the GlitchTip project platzeo-web; empty = no error reports>
@@ -100,10 +101,10 @@ Installed on 2026-10-09. The scheduled work of the app runs from `/etc/cron.d/pl
 
 | When (server time, UTC) | Route | What it does |
 | --- | --- | --- |
-| every minute | `events?job=push` | push notifications for the staff app, outgoing webhooks and their retries, mails to restaurants |
+| every minute | `events?job=push` | push notifications for the staff app, outgoing webhooks and their retries, mails to restaurants, holds, refunds and cards of guests' payments |
 | every 15 minutes | `reminders` | reminder mails to guests, open requests, expired confirmations |
 | hourly at :07 | `billing` | trial, payment and usage mails, due downgrades, pauses |
-| 03:23 | `billing?job=nightly` | reconcile with Stripe, ledger check, pruning of the Stripe event log |
+| 03:23 | `billing?job=nightly` | reconcile with Stripe, ledger check, comparison of guests' payments with Stripe, pruning of the Stripe event log |
 | 03:41 | `events?job=prune` | audit log, realtime events, push rows, webhook outbox and delivery log, rate-limit windows, used-up links, old sessions and tokens, guest retention |
 
 Every job can run as often as you like; every mail goes out once. The log is `/var/log/platzeo-cron.log`: a run whose counters are all zero writes nothing, a run that did something writes its answer, a failed call writes the error.

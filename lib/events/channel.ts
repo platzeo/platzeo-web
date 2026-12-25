@@ -12,7 +12,7 @@ export const EVENTS_CHANNEL = "platzeo_events";
 export type NotifyPayload = {
   /**
    * Restaurant; "*" for a close that applies wherever the person is
-   * connected; "" for a mail to a guest, which no stream is about.
+   * connected; "" for a mail to a guest or a payment, which no stream is about.
    */
   r: string;
   /** Id of the realtime_events row; absent when nothing is published. */
@@ -29,4 +29,6 @@ export type NotifyPayload = {
   o?: number;
   /** A mail is ready to be sent (restaurant_mail_outbox or guest_mail_outbox). */
   m?: number;
+  /** Something has to be asked of Stripe (lib/payments/work.ts). */
+  w?: number;
 };

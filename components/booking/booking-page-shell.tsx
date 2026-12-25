@@ -82,6 +82,8 @@ export interface BookingRestaurantData {
   newsletterLabel?: string | null;
   guestCountStyle?: string | null;
   timeSlotStyle?: string | null;
+  /** The card or deposit the restaurant asks for from a party size on. */
+  guarantee?: { kind: "card" | "deposit"; fromPartySize: number; centsPerPerson: number } | null;
 }
 
 /** What a guest reads in place of the form when the browser runs no scripts. */
@@ -129,6 +131,7 @@ export function bookingFormPropsFor(
     groupMax: r.groupMax ?? null,
     restaurantAddress: formatRestaurantAddress(r.address, r.city),
     restaurantPhone: r.phone ?? null,
+    guarantee: r.guarantee ?? null,
     phoneVisible: r.phoneVisible ?? true,
     notesVisible: r.notesVisible ?? true,
     occasionVisible: r.occasionVisible ?? false,

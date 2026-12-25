@@ -6,6 +6,7 @@
  * by itself. Types only: nothing in this file reaches the browser bundle.
  */
 import type { WaitlistRow } from "@/lib/waitlist";
+import type { PaymentBrief } from "@/lib/payments/words";
 import type {
   areas,
   eventSignups,
@@ -27,6 +28,7 @@ import type {
   webhookDeliveries,
   webhooks,
 } from "@/lib/db/schema";
+import type { PaymentView } from "@/lib/payments/booking";
 
 /** A value after `Response.json()` and `res.json()`: a `Date` arrives as an ISO string. */
 export type Json<T> = T extends Date
@@ -53,6 +55,8 @@ export type RestaurantForCaller = RestaurantRow;
 export type AdminRestaurant = RestaurantForCaller & {
   /** Old addresses that still lead to the booking page. */
   slugRedirects: { oldSlug: string; expiresAt: string }[];
+  /** Whether guests can pay here: off (not on this server), none (no Stripe account), unusable, ready. */
+  guestPayments: "off" | "none" | "unusable" | "ready";
 };
 
 // ── Tables, areas, tags, opening hours ──────────────────────────────
@@ -140,6 +144,8 @@ export type AdminReservation = ReservationWithGuest & {
   withdrawn: boolean;
   /** What the guest would like instead, while the restaurant has not answered. */
   changeRequest?: { date: string; time: string; partySize: number } | null;
+  /** The card or deposit it was booked with. */
+  payment: PaymentBrief | null;
 };
 
 /** Answer of /api/admin/waitlist. Contact data only with `guests.read`. */
@@ -362,6 +368,10 @@ export type PublicReservation = Pick<ReservationRow, "id" | "status" | "date" | 
   guest: { firstName: string; lastName: string; email: string };
   /** The guest has to open the link in the mail first. */
   verificationRequired?: true;
+  /** This booking exists already: how it stands was sent to its address. */
+  repeated?: true;
+  /** The table is held while the guest pays or leaves a card. */
+  payment?: PaymentView;
 };
 
 // ── Account and platform ────────────────────────────────────────────

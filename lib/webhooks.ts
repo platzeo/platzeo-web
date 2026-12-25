@@ -588,12 +588,14 @@ export function dispatchWebhook(opts: DispatchOptions): void {
 /**
  * The events of a changed reservation: the one of its new status, or
  * `reservation.updated` for everything else (`orderWebhookEvents` drops the
- * second when there is a first).
+ * second when there is a first). A booking nobody has paid for was never
+ * announced, so its end is not either.
  */
 export function dispatchReservationChange(
-  before: { status: string; offeredUntil: Date | null },
+  before: { status: string; offeredUntil: Date | null; waitingFor?: string | null },
   after: { restaurantId: string; status: string } & Record<string, unknown>,
 ): void {
+  if (before.waitingFor === "payment") return;
   const { restaurantId } = after;
   if (before.offeredUntil && before.status === "pending") {
     // A table offered to the waitlist: receivers hear of it once it is taken.

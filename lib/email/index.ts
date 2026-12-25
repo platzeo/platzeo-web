@@ -76,6 +76,8 @@ export interface SendReservationEmailParams {
   comingUrl?: string;
   /** The guest made the change (or asked for it), not the restaurant. */
   byGuest?: boolean;
+  /** What became of a card or a deposit, or its terms. */
+  payment?: string | null;
   /** The reminder and the note about an open request: the visit is today, not tomorrow. */
   today?: boolean;
   /** The restaurant's own words (lib/events/mail/guest-texts). */
@@ -158,6 +160,7 @@ function buildData(params: SendReservationEmailParams): ReservationEmailData {
     occasion: params.occasion ?? null,
     notes: params.notes ?? null,
     customFields: params.customFields ?? null,
+    payment: params.payment ?? null,
     today: params.today,
     calendarLinks: params.calendarLinks,
     comingUrl: params.comingUrl,

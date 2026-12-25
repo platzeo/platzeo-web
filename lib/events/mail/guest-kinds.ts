@@ -30,6 +30,14 @@ export const GUEST_MAIL_KINDS = {
   "waitlist.offer_ended": "Angebot abgelaufen",
   /** Staff removed the entry, closed the day or switched the list off. */
   "waitlist.closed": "Warteliste geschlossen",
+  /** The link to a booking whose card or deposit is still missing. */
+  "reservation.pay": "Link zum Abschließen",
+  /** The link to a fee the guest's bank declined. */
+  "reservation.fee": "Link zum Bezahlen der Gebühr",
+  /** What was collected, and what for. */
+  "reservation.charged": "Eingezogene Gebühr",
+  /** Money that goes back without a cancellation that says so. */
+  "reservation.refund": "Erstattung",
 
   "signup.confirmed": "Bestätigung der Anmeldung",
   /** Cancelled by the guest, through the link in the mail. */
@@ -73,14 +81,16 @@ export const CONFIRM_WITHIN_MS = 30 * MINUTE;
 export const LINK_GIVEN_UP_AFTER_MS = 24 * HOUR;
 
 /** A link somebody waits for at the screen: late is as good as never. */
-const AT_ONCE = new Set<GuestMailKind>(["account.link", "account.password"]);
+const AT_ONCE = new Set<GuestMailKind>(["account.link", "account.password", "reservation.pay"]);
+const ABOUT_MONEY = new Set<GuestMailKind>(["reservation.fee", "reservation.charged", "reservation.refund"]);
 /** Pointless once the visit has begun. */
 const BEFORE_THE_VISIT = new Set<GuestMailKind>(["reservation.reminder", "reservation.unanswered"]);
 
 /**
  * When a mail is given up. `visit` is the start of what it is about.
  *
- *  - sign-in and password links: after a quarter of an hour;
+ *  - sign-in and password links, and the link to a table that is held for
+ *    a payment: after a quarter of an hour;
  *  - the reminder: when the visit begins;
  *  - the request for a review: after a day;
  *  - the link that confirms a booking: after a day, or when the visit begins;
@@ -92,7 +102,8 @@ export function givenUpAt(kind: GuestMailKind, visit: Date | null, now: Date): D
   const after = (ms: number) => new Date(now.getTime() + ms);
   if (AT_ONCE.has(kind)) return after(15 * MINUTE);
   if (kind === "reservation.review") return after(24 * HOUR);
-  if (!visit) return after(48 * HOUR);
+  // About money, and the visit may be over.
+  if (!visit || ABOUT_MONEY.has(kind)) return after(48 * HOUR);
   if (BEFORE_THE_VISIT.has(kind)) return visit;
   const longest = kind === "reservation.verify" ? LINK_GIVEN_UP_AFTER_MS : 48 * HOUR;
   return new Date(Math.max(Math.min(visit.getTime(), now.getTime() + longest), now.getTime() + HOUR));

@@ -43,6 +43,7 @@ export const PERMISSION_GROUPS = {
   devices: "Staff App",
   team: "Team und Rollen",
   billing: "Abrechnung",
+  payments: "Zahlungen von Gästen",
   audit: "Protokoll",
   organisation: "Organisation",
   platform: "Plattform",
@@ -174,6 +175,11 @@ export const PERMISSIONS = {
   "billing.read": def("restaurant", "billing", "read", "Tarif, Verbrauch und Rechnungen ansehen"),
   "billing.manage": def("restaurant", "billing", "write", "Tarif ändern, Zahlungsdaten verwalten, kündigen"),
 
+  // ── Payments by guests ──────────────────────────────────────────
+  // People only: no device, API key or assistant moves money.
+  "payments.read": def("restaurant", "payments", "read", "Zahlungen von Gästen, Gebühren und Auszahlungen ansehen"),
+  "payments.manage": def("restaurant", "payments", "write", "Gebühren einziehen und Beträge erstatten"),
+
   // ── Audit log ───────────────────────────────────────────────────
   "audit.read": def("restaurant", "audit", "read", "Änderungsprotokoll ansehen"),
 
@@ -187,6 +193,8 @@ export const PERMISSIONS = {
   "org.users.manage": def("organisation", "organisation", "write", "Nutzer der Organisation einladen, bearbeiten und löschen"),
   "org.users.set_password": def("organisation", "organisation", "write", "Passwörter von Nutzern der Organisation setzen"),
   "org.memberships.manage": def("organisation", "organisation", "write", "Nutzer Restaurants der Organisation zuordnen"),
+
+  "org.payments.manage": def("organisation", "organisation", "write", "Stripe-Konto für Zahlungen von Gästen verbinden und trennen"),
 
   // ── Platform scope ──────────────────────────────────────────────
   "platform.restaurants.read": def("platform", "platform", "read", "Alle Restaurants ansehen"),

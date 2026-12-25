@@ -285,6 +285,30 @@ function Billing() {
               )}
             </section>
 
+            {data.paymentDifferences && (
+              <section aria-labelledby="payments-title" className="space-y-3">
+                <h2 id="payments-title" className="font-display text-base font-semibold text-[var(--color-on-surface)]">
+                  Zahlungen von Gästen
+                </h2>
+                {data.paymentDifferences.length === 0 ? (
+                  <p className="text-sm text-[var(--color-on-surface-variant)]">
+                    Beim letzten Abgleich stimmten alle Zahlungen mit Stripe überein.
+                  </p>
+                ) : (
+                  <ul className="space-y-4">
+                    {data.paymentDifferences.map((d) => (
+                      <li key={d.id} className="text-sm max-w-[72ch]">
+                        <p className="text-[var(--color-error)]">{d.detail}</p>
+                        <p className="mt-0.5 text-xs text-[var(--color-on-surface-variant)] [overflow-wrap:anywhere]">
+                          {d.organisation ?? "Gelöschte Organisation"}, seit {fmtDateTime(String(d.firstSeenAt))}, {d.about} ({d.stripeAccount})
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            )}
+
             <p className="text-sm">
               <Link href="/platform/overview" className={cn(linkClass, "inline-flex items-center pointer-coarse:min-h-11")}>
                 Zur Übersicht mit Testphasen, Abgängen und Nutzung
