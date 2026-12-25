@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { AuthButton, AuthField, AuthMessage } from "@/components/marketing/auth";
 import { CONTACT_LIMITS, contactSchema, type ContactTopic } from "@/lib/contact/rules";
 
@@ -101,9 +102,9 @@ export function ContactForm({ topic }: { topic: ContactTopic }) {
       </AuthButton>
       <p className="text-[0.9375rem] leading-relaxed">
         Mehr dazu, was mit Ihren Angaben geschieht, steht in der{" "}
-        <a href="/datenschutz" className="font-medium text-[var(--color-primary)] underline underline-offset-4">
+        <Link href="/datenschutz" className="font-medium text-[var(--color-primary)] underline underline-offset-4">
           Datenschutzerklärung
-        </a>
+        </Link>
         .
       </p>
     </form>
