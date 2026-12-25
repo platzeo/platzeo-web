@@ -161,6 +161,9 @@ export async function GET(request: Request) {
     // Effective permissions of this device, sorted. The app shows a feature
     // only if its key is in this list.
     permissions: overview.permissions,
+    // What there is to do with vouchers, as `GET /api/admin/me` says it. The
+    // app shows them by the rule of the menu (`vouchersInMenu`).
+    vouchers: overview.vouchers,
     expiresAt: identity.tokenExpiresAt.toISOString(),
   });
 }

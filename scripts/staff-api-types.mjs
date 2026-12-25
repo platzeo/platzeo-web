@@ -81,6 +81,17 @@ export const ROUTES = [
   "DELETE /api/admin/staff-app/push/token",
   "GET /api/admin/staff-app/push/preferences",
   "PATCH /api/admin/staff-app/push/preferences",
+  "GET /api/admin/me",
+  "POST /api/admin/events/check-in",
+  "GET /api/admin/reservations/[id]/payment",
+  "POST /api/admin/reservations/[id]/payment",
+  "POST /api/admin/reservations/[id]/accept-offer",
+  "POST /api/admin/reservations/[id]/change-request",
+  "GET /api/admin/shifts/closures",
+  "GET /api/admin/waitlist",
+  "DELETE /api/admin/waitlist/[id]",
+  "POST /api/admin/waitlist/[id]/offer",
+  "DELETE /api/admin/waitlist/[id]/offer",
 ];
 
 /** app/api/admin/reservations/[id] → the route file (the segment name in brackets is kept). */
@@ -255,7 +266,7 @@ function print(type, depth, json, stack = []) {
   if (checker.isArrayType(type)) {
     const el = checker.getTypeArguments(type)[0];
     const s = print(el, depth, json, inner);
-    return /[|&{]/.test(s) && !s.startsWith("{") ? `(${s})[]` : `${s}[]`;
+    return /[|&{]/.test(s) && (!s.startsWith("{") || el.isUnion()) ? `(${s})[]` : `${s}[]`;
   }
   if (checker.isTupleType(type)) {
     return `[${checker.getTypeArguments(type).map((t) => print(t, depth, json, inner)).join(", ")}]`;
