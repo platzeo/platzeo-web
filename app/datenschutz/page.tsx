@@ -527,6 +527,15 @@ const sections: LegalSection[] = [
           Sicherheit der Konten (Art. 6 Abs. 1 lit. f DSGVO).
         </p>
         <p className="mt-3">
+          Damit der Tag auch ohne Verbindung lesbar bleibt, speichert die App
+          (ab Version 1.2.0) auf dem Gerät die zuletzt geladenen Reservierungen
+          von heute: Name, Telefonnummer, Uhrzeit, Personenzahl, Tisch,
+          Anmerkungen und, soweit das Gerät sie sehen darf, die Angaben des
+          Restaurants zum Gast. E-Mail-Adressen sind nicht dabei. Sie werden
+          höchstens 24 Stunden angezeigt und beim Abmelden oder Sperren des
+          Geräts gelöscht, sobald die App davon erfährt.
+        </p>
+        <p className="mt-3">
           Die Team-App kann Push-Benachrichtigungen empfangen. Nach der
           Anmeldung erhält die App vom Dienst Firebase Cloud Messaging von
           Google ein Push-Token für das Gerät, auch wenn Benachrichtigungen auf
