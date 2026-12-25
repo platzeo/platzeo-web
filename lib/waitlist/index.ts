@@ -19,7 +19,7 @@
  * Entries are deleted after their day (`pruneWaitlist`), when the guest
  * leaves, or when staff remove them.
  */
-import { and, asc, eq, inArray, isNull, lt, lte, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, lt, lte, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import type { Broken } from "@/lib/cron";
 import { db } from "@/lib/db";
 import { guests, reservations, restaurants, waitlistEntries } from "@/lib/db/schema";
@@ -131,19 +131,70 @@ export async function removeEntry(restaurantId: string, entryId: string, by: Eve
   const gone = await db.transaction(async (tx) => {
     const entry = await lockEntry(tx, restaurantId, entryId);
     if (!entry || entry.status === "booked") return null;
-    if (entry.reservationId) await deleteOffer(tx, entry, by, now);
-    await tx.delete(waitlistEntries).where(eq(waitlistEntries.id, entry.id));
-    await recordEvent(
-      by,
-      { action: "waitlist.removed", restaurantId, entity: entity(entry), realtime: { date: entry.date } },
-      tx,
-    );
-    // Whoever did not leave by themselves would wait for nothing.
-    if (!("guest" in by)) await queueWaitlistMail(tx, "waitlist.closed", entry, { snapshot: true, now });
+    await removeIn(tx, entry, by, now);
     return entry;
   });
   if (gone) announce("waitlist.removed", gone, { removedBy: "guest" in by ? "guest" : "restaurant" });
   return gone !== null;
+}
+
+/** The entry is locked by the caller. */
+async function removeIn(tx: Tx, entry: WaitlistEntry, by: EventBy, now: Date): Promise<void> {
+  if (entry.reservationId) await deleteOffer(tx, entry, by, now);
+  await tx.delete(waitlistEntries).where(eq(waitlistEntries.id, entry.id));
+  await recordEvent(
+    by,
+    { action: "waitlist.removed", restaurantId: entry.restaurantId, entity: entity(entry), realtime: { date: entry.date } },
+    tx,
+  );
+  // Whoever did not leave by themselves would wait for nothing.
+  if (!("guest" in by)) await queueWaitlistMail(tx, "waitlist.closed", entry, { snapshot: true, now });
+}
+
+/**
+ * The restaurant is archived, in the transaction that does it: nobody waits
+ * there any more, offers end and every guest is told. An offer the guest has
+ * taken and is paying for is a booking and stays. Announce who is returned
+ * after the commit (`announceClosed`).
+ */
+export async function closeWaitlists(tx: Tx, restaurantId: string, by: EventBy, now: Date = new Date()): Promise<WaitlistEntry[]> {
+  const open = and(
+    eq(waitlistEntries.restaurantId, restaurantId),
+    ne(waitlistEntries.status, "booked"),
+    gte(waitlistEntries.date, dateStrInTz(now)),
+  );
+  // All offers first, in one order: each that ends takes the counter of the
+  // plan, and must not wait for a row while it has it.
+  await tx
+    .select({ id: reservations.id })
+    .from(reservations)
+    .where(inArray(reservations.id, tx.select({ id: waitlistEntries.reservationId }).from(waitlistEntries).where(open)))
+    .orderBy(reservations.id)
+    .for("update");
+  const rows = await tx
+    .select({ entry: waitlistEntries, waitingFor: reservations.waitingFor })
+    .from(waitlistEntries)
+    .leftJoin(reservations, eq(reservations.id, waitlistEntries.reservationId))
+    .where(open)
+    .orderBy(waitlistEntries.id)
+    .for("update", { of: waitlistEntries });
+  const closed = rows.filter((row) => row.waitingFor !== "payment").map((row) => row.entry);
+  for (const entry of closed) await removeIn(tx, entry, by, now);
+  return closed;
+}
+
+export function announceClosed(entries: readonly WaitlistEntry[]): void {
+  for (const entry of entries) announce("waitlist.removed", entry, { removedBy: "restaurant" });
+}
+
+/**
+ * Does the restaurant still take guests? Holds its row, so nobody archives it
+ * before the offer or the yes is written. Before every other lock, as
+ * archiving does.
+ */
+async function isRunning(tx: Tx, restaurantId: string): Promise<boolean> {
+  const [row] = await tx.select({ status: restaurants.status }).from(restaurants).where(eq(restaurants.id, restaurantId)).for("share");
+  return !!row && row.status !== "archived" && row.status !== "suspended";
 }
 
 /**
@@ -235,6 +286,7 @@ export async function offerTable(
 
   let usage: ConsumeResult | null = null;
   const result = await db.transaction(async (tx): Promise<OfferResult> => {
+    if (!(await isRunning(tx, restaurant.id))) return { ok: false, reason: "gone" };
     for (const day of adjacentDates(seen.date)) await tx.execute(bookingLock(restaurant.id, day));
     const entry = await lockEntry(tx, restaurant.id, entryId);
     if (!entry || entry.status !== "waiting") return { ok: false, reason: "gone" };
@@ -378,6 +430,7 @@ export async function acceptOffer(
   if (guarantee?.usable) return payForOffer(entry, reservationId, guarantee, now);
 
   const result = await db.transaction(async (tx) => {
+    if (!(await isRunning(tx, restaurantId))) return "closed" as const;
     const change = await changeReservationIn(tx, {
       restaurantId,
       id: reservationId,
@@ -400,6 +453,7 @@ export async function acceptOffer(
     const [guest] = await tx.select().from(guests).where(eq(guests.id, change.after.guestId)).limit(1);
     return { reservation: change.after, guest };
   });
+  if (result === "closed") return { ok: false, reason: "gone" };
   if (!result) {
     // Pressed twice: the first one counts.
     const [now2] = await db.select().from(reservations).where(eq(reservations.id, reservationId)).limit(1);
@@ -426,6 +480,7 @@ async function guaranteeOfOffer(entry: WaitlistEntry, now: Date): Promise<Guaran
 /** The offer waits for the payment now, not for an answer. Pressed twice it is the same payment. */
 async function payForOffer(entry: WaitlistEntry, reservationId: string, guarantee: Guarantee, now: Date): Promise<AcceptResult> {
   const link = await db.transaction(async (tx) => {
+    if (!(await isRunning(tx, entry.restaurantId))) return "closed" as const;
     let made: PaymentLink | null = null;
     const change = await changeReservationIn(tx, {
       restaurantId: entry.restaurantId,
@@ -446,6 +501,7 @@ async function payForOffer(entry: WaitlistEntry, reservationId: string, guarante
     });
     return change.ok ? (made as PaymentLink | null) : null;
   });
+  if (link === "closed") return { ok: false, reason: "gone" };
   const [reservation] = await db.select().from(reservations).where(eq(reservations.id, reservationId));
   if (!reservation) return { ok: false, reason: "expired" };
   if (link) return { ok: true, reservation, payment: link };
