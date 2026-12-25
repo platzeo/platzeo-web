@@ -39,7 +39,8 @@ import {
 import { resolveBillingState } from "@/lib/billing/state";
 import { logStatusChange, restaurantStatusChange, type StatusCause } from "@/lib/billing/status-log";
 import { dateStrInTz, minuteOfDayInTz } from "@/lib/dates";
-import { CLOSED, heldOn } from "@/lib/vouchers/ledger";
+import { heldOn } from "@/lib/vouchers/ledger";
+import { CLOSED } from "@/lib/vouchers/rules";
 
 type RestaurantRow = typeof restaurants.$inferSelect;
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];

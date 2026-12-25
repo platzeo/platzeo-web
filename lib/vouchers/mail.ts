@@ -20,11 +20,11 @@ import { formatRestaurantAddress } from "@/lib/restaurant-address";
 import { escapeHtml as h } from "@/lib/security";
 import { sellerParts } from "@/lib/tickets/seller";
 import { shortCode, showCode } from "./code";
-import { CLOSED, balanceOf, entityOf, isFrozen, type Voucher } from "./ledger";
+import { balanceOf, entityOf, isFrozen, type Voucher } from "./ledger";
 import { noticeAsText, noticeLinkText, withdrawalFunction, withdrawalNotice } from "./legal";
 import type { VoucherSheet } from "./pdf";
 import { withdrawnByBuyer } from "./withdrawal";
-import { formatValidUntil, voucherTitle } from "./rules";
+import { CLOSED, formatValidUntil, voucherTitle } from "./rules";
 
 /** Everything on the printed sheet, as the restaurant is now. */
 export async function sheetOf(voucher: Voucher): Promise<VoucherSheet> {
