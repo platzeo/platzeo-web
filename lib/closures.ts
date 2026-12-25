@@ -5,7 +5,7 @@
 // An entry only changes what can be booked online on its days. Reservations
 // that exist stay as they are, and staff can still enter reservations by hand.
 
-import { and, eq, gte, lte, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { restaurantClosures, restaurants, shifts } from "@/lib/db/schema";
 import { stateOfRestaurant, type RestaurantPlace } from "@/lib/federal-state";
@@ -22,13 +22,24 @@ export async function loadOpening(
   from: string,
   to: string = from,
 ): Promise<Opening<ShiftRow>> {
+  return (await loadOpenings([restaurant], from, to)).get(restaurant.id)!;
+}
+
+/** The same for several restaurants, in as many queries as for one. By id. */
+export async function loadOpenings(
+  places: readonly ({ id: string } & RestaurantPlace)[],
+  from: string,
+  to: string,
+): Promise<Map<string, Opening<ShiftRow>>> {
+  const ids = places.map((place) => place.id);
   const [shiftRows, specialDays] = await Promise.all([
     db
       .select()
       .from(shifts)
-      .where(and(eq(shifts.restaurantId, restaurant.id), eq(shifts.isActive, true))),
+      .where(and(inArray(shifts.restaurantId, ids), eq(shifts.isActive, true))),
     db
       .select({
+        restaurantId: restaurantClosures.restaurantId,
         id: restaurantClosures.id,
         startDate: restaurantClosures.startDate,
         endDate: restaurantClosures.endDate,
@@ -38,7 +49,7 @@ export async function loadOpening(
       .from(restaurantClosures)
       .where(
         and(
-          eq(restaurantClosures.restaurantId, restaurant.id),
+          inArray(restaurantClosures.restaurantId, ids),
           lte(restaurantClosures.startDate, to),
           gte(restaurantClosures.endDate, from),
         ),
@@ -51,7 +62,16 @@ export async function loadOpening(
         restaurantClosures.id,
       ),
   ]);
-  return { shifts: shiftRows, specialDays, state: stateOfRestaurant(restaurant) };
+  return new Map(
+    places.map((place) => [
+      place.id,
+      {
+        shifts: shiftRows.filter((shift) => shift.restaurantId === place.id),
+        specialDays: specialDays.flatMap(({ restaurantId, ...day }) => (restaurantId === place.id ? [day] : [])),
+        state: stateOfRestaurant(place),
+      },
+    ]),
+  );
 }
 
 /** The hours of one date by the id of the restaurant, null when there is no such restaurant. */

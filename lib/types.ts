@@ -236,7 +236,7 @@ export interface Reservation {
   occasion?: string;
   notes?: string;
   customFields?: { id?: string; label: string; value: string }[];
-  source: "online" | "phone" | "walkin" | "google" | "api";
+  source: "online" | "phone" | "walkin" | "google" | "api" | "directory";
   createdAt: string;
   /** When the reservation last changed (status, time, table …). */
   updatedAt: string;

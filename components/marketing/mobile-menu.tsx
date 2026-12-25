@@ -12,9 +12,18 @@ const DESKTOP_QUERY = "(min-width: 1024px)";
 
 export function MobileMenu({
   items,
+  language = null,
+  lang = "de",
 }: {
   items: { label: string; href: string }[];
+  /** On the guests' pages: the other language, in place of trial and login. */
+  language?: { label: string; href: string } | null;
+  lang?: "de" | "en";
 }) {
+  const words =
+    lang === "en"
+      ? { open: "Open menu", close: "Close menu", menu: "Menu", main: "Main menu" }
+      : { open: "Menü öffnen", close: "Menü schließen", menu: "Menü", main: "Hauptmenü" };
   const [open, setOpen] = useState(false);
   const openButton = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -75,7 +84,7 @@ export function MobileMenu({
       <button
         ref={openButton}
         type="button"
-        aria-label="Menü öffnen"
+        aria-label={words.open}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen(true)}
@@ -89,12 +98,13 @@ export function MobileMenu({
           ref={dialog}
           role="dialog"
           aria-modal="true"
-          aria-label="Menü"
+          aria-label={words.menu}
           className="fixed inset-0 z-[60] flex flex-col overflow-y-auto bg-[var(--color-surface-container-lowest)] font-display text-[var(--color-on-surface)]"
         >
           <div className="marketing-gutter flex h-16 flex-shrink-0 items-center justify-between">
             <Link
               href="/"
+              prefetch={language ? false : undefined}
               aria-label="platzeo Startseite"
               onClick={() => setOpen(false)}
               className="flex min-h-11 items-center"
@@ -104,7 +114,7 @@ export function MobileMenu({
             <button
               ref={closeButton}
               type="button"
-              aria-label="Menü schließen"
+              aria-label={words.close}
               onClick={() => setOpen(false)}
               className="-mr-2.5 flex h-11 w-11 items-center justify-center"
             >
@@ -112,11 +122,12 @@ export function MobileMenu({
             </button>
           </div>
 
-          <nav aria-label="Hauptmenü" className="marketing-gutter flex flex-1 flex-col pt-6">
+          <nav aria-label={words.main} className="marketing-gutter flex flex-1 flex-col pt-6">
             {items.map((item) => (
               <Link
                 key={item.href}
                 href={item.href}
+                prefetch={language ? false : undefined}
                 onClick={() => setOpen(false)}
                 className="py-3 text-2xl font-bold tracking-[-0.02em]"
               >
@@ -126,17 +137,25 @@ export function MobileMenu({
           </nav>
 
           <div className="marketing-gutter flex flex-col gap-1 pb-8 pt-6">
-            <Link
-              href="/signup"
-              onClick={() => setOpen(false)}
-              className="flex min-h-14 items-center justify-center rounded-md bg-[var(--color-primary)] text-lg font-bold text-white"
-            >
-              {TRIAL_DAYS} Tage kostenlos testen
-            </Link>
-            <AccountLink
-              onClick={() => setOpen(false)}
-              className="flex min-h-12 items-center justify-center text-lg font-medium"
-            />
+            {language ? (
+              <a href={language.href} className="flex min-h-12 items-center text-lg font-medium">
+                {language.label}
+              </a>
+            ) : (
+              <>
+                <Link
+                  href="/signup"
+                  onClick={() => setOpen(false)}
+                  className="flex min-h-14 items-center justify-center rounded-md bg-[var(--color-primary)] text-lg font-bold text-white"
+                >
+                  {TRIAL_DAYS} Tage kostenlos testen
+                </Link>
+                <AccountLink
+                  onClick={() => setOpen(false)}
+                  className="flex min-h-12 items-center justify-center text-lg font-medium"
+                />
+              </>
+            )}
           </div>
         </div>
       )}

@@ -3,7 +3,7 @@
 // The forms used to take the address of a picture anywhere on the internet,
 // and every guest's browser then fetched it from that server (finding
 // V2G-604). A picture is now a file of this app:
-// public/uploads/<restaurant id>/<events|activities>/<random>.webp, served
+// public/uploads/<restaurant id>/<folder>/<random>.webp, served
 // by app/uploads/[...path]. The route answers with the address; the form
 // saves it with the event or the activity.
 //
@@ -23,7 +23,7 @@ const MAX_SIZE = 5 * 1024 * 1024;
 const MAX_WIDTH = 1200;
 const MAX_HEIGHT = 900;
 
-export type PictureFolder = "events" | "activities";
+export type PictureFolder = "events" | "activities" | "directory";
 
 /**
  * JPEG, PNG or WebP by the first bytes of the file. Everything else (SVG,

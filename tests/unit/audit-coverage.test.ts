@@ -31,6 +31,7 @@ it("every write route of the admin, the platform and billing is hooked or listed
     "POST /api/admin/webhooks/[id]/test", // sends a test request, changes nothing
     "POST /api/admin/events/image", // stores a picture; the event that takes it is logged when it is saved
     "POST /api/admin/resources/image",
+    "POST /api/admin/directory/image",
     "POST /api/admin/support/tickets", // a ticket lives in the helpdesk, which keeps its own history
     "POST /api/admin/support/tickets/[id]",
     "PATCH /api/admin/support/tickets/[id]",

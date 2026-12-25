@@ -29,6 +29,8 @@ const SITE_PATHS = [
   "wordpress-plugin",
   "support",
   "ueber-uns",
+  "restaurants",
+  "wechseln",
   "datenschutz",
   "agb",
   "impressum",
