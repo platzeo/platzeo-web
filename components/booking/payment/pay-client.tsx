@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClass } from "@/components/ui/button";
 import { api, ApiError } from "@/lib/api";
 import type { BookingLang } from "@/lib/booking-errors";
 import { formatBookingDate, getBookingStrings, translateBookingError } from "@/lib/booking-i18n";
@@ -17,8 +17,7 @@ import { TicketCode } from "./ticket-code";
 /** How often the page asks again while Stripe is still working on the payment. */
 const ASK_AGAIN_MS = 3000;
 
-const AGAIN_CLASS =
-  "gradient-primary primary-edge flex h-12 w-full items-center justify-center rounded-[6px] text-base font-medium text-[var(--color-on-primary)]";
+const AGAIN_CLASS = buttonClass("primary", "lg", "w-full");
 
 /**
  * How a payment stands, and the card fields while it is open. The payment

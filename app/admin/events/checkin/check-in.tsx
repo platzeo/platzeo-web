@@ -107,7 +107,7 @@ export function CheckIn({ code }: { code: string | null }) {
     <div className="flex-1 flex flex-col overflow-hidden">
       <AdminHeader title="Einlass" />
       <main className="flex-1 px-4 sm:px-8 py-6 overflow-y-auto">
-        <div className="max-w-md mx-auto space-y-6">
+        <div className="max-w-md space-y-6">
           <div aria-live="assertive" className={busy || shown ? "min-h-40" : undefined} data-testid="check-in-result">
             {busy ? (
               <p className="flex items-center gap-2 text-sm text-[var(--color-on-surface-variant)]">

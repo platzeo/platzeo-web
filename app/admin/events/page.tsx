@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { AdminHeader } from "@/components/admin/header";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClass } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { useAccess } from "@/components/access-provider";
 import { api, ApiError } from "@/lib/api";
@@ -385,10 +385,10 @@ export default function EventsPage() {
           {canManageSignups && events.some((ev) => ev.paymentMode === "online" && !ev.cancelledAt) && (
             <Link
               href="/admin/events/checkin"
-              className="inline-flex h-8 pointer-coarse:h-11 pointer-coarse:min-w-11 items-center justify-center gap-2 rounded-md px-3 text-sm font-medium bg-[var(--color-surface-container-high)] text-[var(--color-on-surface)]"
+              className={buttonClass("secondary", "sm", "pointer-coarse:min-w-11")}
               aria-label="Einlass"
             >
-              <ScanLine className="w-3.5 h-3.5" />
+              <ScanLine className="w-4 h-4" />
               <span className="hidden sm:inline">Einlass</span>
             </Link>
           )}

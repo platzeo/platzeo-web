@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Check, Loader2, Pencil, Plus, Printer, Trash2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClass } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { Input, Select } from "@/components/ui/input";
 import { NumberInput } from "@/components/ui/number-input";
@@ -392,9 +392,9 @@ export function SignupsDialog({
                 href={`/admin/events/${event.id}/print`}
                 target="_blank"
                 rel="noopener"
-                className="inline-flex h-8 pointer-coarse:h-11 items-center gap-2 rounded-md px-3 text-sm font-medium text-[var(--color-primary)] hover:bg-[var(--color-surface-container-low)]"
+                className={buttonClass("tertiary", "sm")}
               >
-                <Printer className="w-3.5 h-3.5" />
+                <Printer className="w-4 h-4" />
                 Liste drucken
               </a>
             )}

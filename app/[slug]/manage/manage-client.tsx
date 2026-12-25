@@ -10,7 +10,7 @@
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { Loader2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClass } from "@/components/ui/button";
 import { CalendarLinks } from "@/components/booking/calendar-links";
 import { DetailRow } from "@/components/booking/detail-row";
 import { guestTexts } from "@/components/booking/guest-texts";
@@ -697,7 +697,7 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
       {stillOpen && money?.payUrl && (
         <a
           href={money.payUrl}
-          className="gradient-primary primary-edge flex h-12 items-center justify-center rounded-md text-base font-medium text-[var(--color-on-primary)]"
+          className={buttonClass("primary", "lg", "w-full")}
         >
           {s.pay(ticket !== null)}
         </a>

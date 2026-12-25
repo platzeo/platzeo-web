@@ -6,6 +6,7 @@
  * website a window of our own opens for it, and this waits until it is done.
  */
 import { useEffect, useRef, useState } from "react";
+import { buttonClass } from "@/components/ui/button";
 import { api, ApiError } from "@/lib/api";
 import type { BookingLang } from "@/lib/booking-errors";
 import type { PaymentView } from "@/lib/payments/booking";
@@ -62,7 +63,7 @@ export function TicketCheckout({
           href={payment.url}
           target="_blank"
           rel="noopener"
-          className="gradient-primary primary-edge flex min-h-12 items-center justify-center rounded-[6px] px-4 py-2 text-base font-medium text-[var(--color-on-primary)]"
+          className={buttonClass("primary", "lg", "w-full")}
         >
           {checkoutTexts(lang).toPayment(formatCents(payment.amount, lang))}
         </a>
