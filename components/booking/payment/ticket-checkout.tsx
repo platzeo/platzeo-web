@@ -7,7 +7,8 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { buttonClass } from "@/components/ui/button";
-import { api, ApiError } from "@/lib/api";
+import { bookingApi } from "@/lib/api-booking";
+import { ApiError } from "@/lib/api-request";
 import type { BookingLang } from "@/lib/booking-errors";
 import type { PaymentView } from "@/lib/payments/booking";
 import { formatCents } from "@/lib/payments/guarantee";
@@ -45,7 +46,7 @@ export function TicketCheckout({
   useEffect(() => {
     if (!waits) return;
     const timer = setInterval(async () => {
-      const view = await api.booking.getPayment(slug, payment.token, { stored: true }).catch((err: unknown) =>
+      const view = await bookingApi.getPayment(slug, payment.token, { stored: true }).catch((err: unknown) =>
         err instanceof ApiError && err.status === 410 ? null : undefined,
       );
       if (view === undefined || view?.state === "open") return;

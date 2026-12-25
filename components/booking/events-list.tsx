@@ -5,7 +5,7 @@ import { CalendarClock, Users, Loader2, Check } from "lucide-react";
 import { browserKey, forgetBrowserKey } from "@/components/booking/payment/browser-key";
 import { paymentTexts } from "@/components/booking/payment/payment-texts";
 import { TicketCheckout } from "@/components/booking/payment/ticket-checkout";
-import { api } from "@/lib/api";
+import { bookingApi } from "@/lib/api-booking";
 import { translateBookingError } from "@/lib/booking-i18n";
 import type { PaymentView } from "@/lib/payments/booking";
 import { formatCents } from "@/lib/payments/guarantee";
@@ -230,7 +230,7 @@ export function EventsList({ slug, heading, lang = "de", privacyUrl, restaurantN
 
   /** Closed before it was paid: the places are free again at once. */
   function letGo() {
-    if (payment && !paymentOver.current && !embedded) void api.booking.leavePayment(slug, payment.token).catch(() => {});
+    if (payment && !paymentOver.current && !embedded) void bookingApi.leavePayment(slug, payment.token).catch(() => {});
     setPayment(null);
   }
   const paymentOver = useRef(false);
