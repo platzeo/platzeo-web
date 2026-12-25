@@ -23,6 +23,8 @@ import {
   notBookableParams,
   NOT_BOOKABLE_CODES,
   resolveBookableSlot,
+  shiftAt,
+  timeToMinutes,
   turnoverMinutesFor,
   type ShiftLike,
 } from "@/lib/availability";
@@ -124,8 +126,9 @@ export async function changeByGuest(
     if (!moves) {
       const reason = checkPartySize(house, wish.partySize);
       if (reason) throw new Answer(refused(NOT_BOOKABLE_CODES[reason], notBookableParams(reason, house)));
-      const start = resolveBookableSlot(house, hoursOfDay(opening, wish.date).shifts, wish.date, wish.time, wish.partySize, now, undefined, open);
-      return start.ok ? start.shift : undefined;
+      // The guests come at a time that may not be bookable any more. How many
+      // may arrive then still holds.
+      return shiftAt(hoursOfDay(opening, wish.date).shifts, timeToMinutes(wish.time)) ?? undefined;
     }
     const slot = resolveBookableSlot(
       house,
@@ -279,7 +282,7 @@ async function askRestaurant(
   });
 }
 
-/** The guest takes the wish back; the reservation stands as it is. */
+/** The guest takes the wish back; the reservation stands as it is. False: it is answered already. */
 export async function withdrawChangeRequest(restaurantId: string, reservationId: string): Promise<boolean> {
   const rows = await db
     .update(reservationChangeRequests)
@@ -361,6 +364,16 @@ export async function acceptChangeRequest(
 
   return db.transaction(async (tx): Promise<AnswerResult> => {
     await lockDays(tx, restaurant.id, wish.date);
+    // The guest may have taken it back since staff saw it, or does so right
+    // now: the wish stays locked until the reservation has moved. The
+    // reservation first, as everywhere.
+    await tx.select({ id: reservations.id }).from(reservations).where(eq(reservations.id, reservationId)).for("update");
+    const [still] = await tx
+      .select({ status: reservationChangeRequests.status })
+      .from(reservationChangeRequests)
+      .where(eq(reservationChangeRequests.id, asked.id))
+      .for("update");
+    if (still?.status !== "open") return { ok: false, reason: "gone" };
     const days = await loadBookingDays(restaurant, wish.date, wish.date, {
       conn: tx,
       now,
@@ -377,12 +390,6 @@ export async function acceptChangeRequest(
       guestAsked: true,
       patch: async (current) => {
         if (current.status !== "pending" && current.status !== "confirmed") return null;
-        // The guest may have taken it back since staff saw it.
-        const [still] = await tx
-          .select({ status: reservationChangeRequests.status })
-          .from(reservationChangeRequests)
-          .where(eq(reservationChangeRequests.id, asked.id));
-        if (still?.status !== "open") return null;
         const durationMinutes = durationFor(restaurant, current, wish.partySize);
         const seated = days.seat({ ...wish, durationMinutes, own: reservationTableIds(current) });
         full = !seated.ok || (seated.tables.length === 0 && reservationTableIds(current).length > 0);
