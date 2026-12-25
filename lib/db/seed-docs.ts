@@ -815,15 +815,14 @@ Der QR-Code führt zu Ihrer Buchungsseite, unter Ihrer eigenen Domain, wenn Sie 
       {
         slug: "gutscheine",
         title: "Gutscheine verkaufen und einlösen",
-        summary: "Im Restaurant und auf der Buchungsseite verkaufen, in Teilen einlösen, Widerrufe klären.",
+        summary: "Im Restaurant verkaufen, in Teilen einlösen, verlorene ersetzen.",
         body: `# Gutscheine verkaufen und einlösen
 
 Unter **Einstellungen → Gutscheine** schalten Sie den Verkauf ein und legen die Beträge fest. Danach steht *Gutscheine* im Menü.
 
 ## Verkaufen
 
-- **Im Restaurant:** Klicken Sie unter **Gutscheine** auf *Verkaufen*, geben Sie den Betrag ein und wählen Sie, wie bezahlt wurde. Danach drucken Sie den Gutschein aus.
-- **Auf der Buchungsseite:** Dafür brauchen Sie ein Stripe-Konto. Unter dem Formular steht dann *Gutschein verschenken*. Der Käufer bekommt den Gutschein sofort per E-Mail oder lässt ihn an einem gewählten Tag verschicken.
+Klicken Sie unter **Gutscheine** auf *Verkaufen*, geben Sie den Betrag ein und wählen Sie, wie bezahlt wurde. Danach drucken Sie den Gutschein aus.
 
 Ein Gutschein gilt bis zum Ende des dritten Jahres nach dem Kauf, in allen Restaurants Ihrer Organisation.
 
@@ -838,10 +837,6 @@ Was übrig ist, bleibt auf dem Gutschein. Bis 4 Uhr am nächsten Morgen können 
 ## Gutschein verloren
 
 Suchen Sie ihn mit der E-Mail-Adresse des Käufers und klicken Sie auf *Noch einmal senden*. Dabei können Inhaber und Manager einen neuen Code vergeben, der alte gilt dann nicht mehr.
-
-## Widerruf
-
-Einen online gekauften Gutschein kann der Käufer 14 Tage lang widerrufen. Liegt ein Widerruf vor, steht er beim Gutschein. Erstatten Sie das Geld oder klären Sie ihn mit dem Käufer, dann *Widerruf erledigt*.
 
 ## Für die Buchhaltung
 
@@ -2256,7 +2251,7 @@ Exportieren können Inhaber und Manager, löschen können nur Inhaber. Das Gäst
 
 ## Aufbewahrung
 
-platzeo anonymisiert Gästedaten automatisch ${GUEST_RETENTION_MONTHS} Monate nach dem letzten Besuch oder der letzten Buchung. Als Besuch oder Buchung zählen Reservierungen, Anmeldungen zu Veranstaltungen, Buchungen von Aktivitäten und bei der Treuekarte ihre Ausgabe, jeder Stempel, jede Punktgutschrift und jede Einlösung.
+platzeo anonymisiert Gästedaten automatisch ${GUEST_RETENTION_MONTHS} Monate nach dem letzten Besuch oder der letzten Buchung. Als Besuch oder Buchung zählen Reservierungen, Anmeldungen zu Veranstaltungen, Buchungen von Aktivitäten, ein Platz auf der Warteliste, eine regelmäßige Reservierung, ein gekaufter Gutschein und bei der Treuekarte ihre Ausgabe, jeder Stempel, jede Punktgutschrift und jede Einlösung.
 
 Dabei werden Name, E-Mail, Telefon, Notizen, der Anlass und die Antworten auf Zusatzfelder entfernt. Die Reservierungen selbst (Datum, Uhrzeit, Personenzahl, Status) bleiben ohne Personenbezug für Ihre Statistik erhalten.
 

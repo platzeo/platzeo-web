@@ -147,6 +147,10 @@ const groups = ({ noShowProtection, directory }: { noShowProtection: boolean; di
         title: "Treueprogramm",
         description: `Stempel oder Punkte, auch in Apple Wallet und Google Wallet. In der Testphase enthalten, danach als Add-on für ${LOYALTY_PRICE} im Monat ${VAT_INCLUDED_SHORT}`,
       },
+      {
+        title: "Gutscheine",
+        description: "Sie verkaufen und drucken sie im Restaurant. Eingelöst werden sie auch in Teilen.",
+      },
     ],
   },
   {
