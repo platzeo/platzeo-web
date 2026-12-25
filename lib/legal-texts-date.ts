@@ -7,7 +7,7 @@
  *
  * No imports: any page may use this file.
  */
-export const LEGAL_TEXTS_DATE = "2026-10-16";
+export const LEGAL_TEXTS_DATE = "2026-12-25";
 
 const MONTHS = [
   "Januar",

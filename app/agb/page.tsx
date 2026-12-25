@@ -8,6 +8,7 @@ import {
   PAST_DUE_GRACE_DAYS,
   PLANS,
   RESERVATION_PACK,
+  STAFF_ENTRY_GRACE_DAYS,
   VAT_PERCENT,
 } from "@/lib/billing/plans";
 import { GRACE_BY_PLAN, PLAN_NAMES } from "@/lib/billing/plan-texts";
@@ -35,8 +36,8 @@ const sections = [
           Betreiberin des Dienstes platzeo.de und ihren gewerblichen Kunden
           (nachfolgend „Kunde“) über die Nutzung der platzeo.de
           Reservierungsplattform einschließlich aller zugehörigen Dienste
-          (Webanwendung, Reservierungs-Widget, WordPress-Plugin, Staff-App
-          sowie alle APIs).
+          (Webanwendung, Reservierungs-Widget, WordPress-Plugin, Verzeichnis,
+          Team-App sowie alle APIs).
         </p>
         <p className="mt-3">
           Das Angebot richtet sich ausschließlich an Unternehmerinnen und
@@ -78,6 +79,13 @@ const sections = [
           Der Anbieter schuldet keinen bestimmten wirtschaftlichen Erfolg,
           insbesondere keine Mindestzahl an Reservierungen, Gästen oder
           Umsätzen.
+        </p>
+        <p className="mt-3">
+          Der Kunde kann sein Restaurant kostenlos im Verzeichnis unter
+          platzeo.de/restaurants zeigen lassen und die Anzeige jederzeit
+          ausschalten. Die Restaurants stehen dort in der Reihenfolge ihrer
+          Namen; eine bessere Position kann nicht gekauft werden. Gezeigt wird
+          ein Restaurant nur, solange online bei ihm reserviert werden kann.
         </p>
       </>
     ),
@@ -262,6 +270,14 @@ const sections = [
           Plattform oder aus rechtswidrigen Inhalten des Kunden resultieren.
           Dies gilt einschließlich angemessener Kosten der Rechtsverteidigung.
         </p>
+        <p className="mt-3">
+          Verkauft der Kunde über die Plattform Gutscheine, ist er allein
+          Aussteller und Verkäufer. Er löst sie ein und verantwortet die
+          Angaben zum Verkäufer und die steuerliche Behandlung. Solange auf
+          Gutscheinen noch Guthaben ist, werden die Daten des Kunden nach
+          Ziffer&nbsp;18 erst gelöscht, wenn die Guthaben eingelöst oder
+          ausgezahlt oder die Gutscheine abgelaufen sind.
+        </p>
       </>
     ),
   },
@@ -286,14 +302,19 @@ const sections = [
           Die Tarife unterscheiden sich in der Zahl der Restaurants und im
           monatlichen Kontingent an Online-Reservierungen. Auf das Kontingent
           werden Reservierungen angerechnet, die Gäste selbst online
-          vornehmen (Buchungsseite, eingebettetes Widget, WordPress-Plugin).
-          Reservierungen, die der Kunde oder seine Mitarbeiter eintragen,
-          werden nicht angerechnet. Das Kontingent gilt je Kalendermonat
+          vornehmen (Buchungsseite, Verzeichnis, eingebettetes Widget,
+          WordPress-Plugin), auch Anfragen für größere Gruppen, sowie
+          Reservierungen über die API und Tische, die Gästen von der
+          Warteliste angeboten werden. Reservierungen, die der Kunde oder
+          seine Mitarbeiter eintragen, Anmeldungen zu Veranstaltungen und
+          Buchungen von Aktivitäten werden nicht angerechnet. Das Kontingent
+          gilt je Kalendermonat
           (Zeitzone Europe/Berlin) für alle Restaurants des Kunden gemeinsam;
           maßgeblich ist der Zeitpunkt, zu dem die Reservierung eingeht. Wird
           eine Reservierung vor ihrem Beginn storniert, wird sie dem
-          Kontingent wieder gutgeschrieben. Reservierungen, zu denen der Gast
-          nicht erscheint, bleiben angerechnet.
+          Kontingent wieder gutgeschrieben, ebenso ein angebotener Tisch, den
+          der Gast nicht annimmt. Reservierungen, zu denen der Gast nicht
+          erscheint, bleiben angerechnet.
         </p>
         <p className="mt-3">
           Ist das Kontingent eines Monats ausgeschöpft, werden zunächst vom
@@ -351,6 +372,14 @@ const sections = [
           können geltend gemacht werden.
         </p>
         <p className="mt-3">
+          Wird die Online-Reservierung pausiert, weil die Testphase ohne Tarif
+          geendet hat, eine Zahlung offen geblieben ist oder der Vertrag
+          beendet ist, kann der Kunde noch {STAFF_ENTRY_GRACE_DAYS} Tage lang
+          selbst Reservierungen eintragen, danach erst wieder mit einem
+          laufenden Tarif. Bestehende Reservierungen kann er weiter
+          bearbeiten.
+        </p>
+        <p className="mt-3">
           Eine Aufrechnung mit Forderungen des Kunden gegen den Anbieter ist
           nur mit unbestrittenen oder rechtskräftig festgestellten
           Forderungen zulässig. Ein Zurückbehaltungsrecht kann der Kunde nur
@@ -396,9 +425,7 @@ const sections = [
           . Soweit der Anbieter personenbezogene Daten im Auftrag des Kunden
           (insbesondere Gäste- und Reservierungsdaten) verarbeitet, schließen
           die Parteien einen Auftragsverarbeitungsvertrag nach Art. 28 DSGVO.
-          Der AVV wird dem Kunden mit Vertragsschluss elektronisch zur
-          Verfügung gestellt und wird mit der Registrierung wirksamer
-          Bestandteil des Vertrages.
+          Der Kunde erhält ihn auf Anfrage an datenschutz@platzeo.de.
         </p>
         <p className="mt-3">
           Der Kunde ist für die rechtmäßige Erhebung, Verarbeitung und

@@ -2,12 +2,19 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  ACCOUNT_LINK_DAYS,
   AUDIT_BUSINESS_MONTHS,
   AUDIT_GUEST_MONTHS,
   AUDIT_SIGNIN_DAYS,
   BOOKING_EVENTS_MONTHS,
+  IMPORT_UNDO_DAYS,
+  KNOWN_ADDRESS_DAYS,
+  MAIL_LOG_DAYS,
   PUSH_LOG_DAYS,
+  REVIEW_PAUSE_DAYS,
   STRIPE_EVENT_DAYS,
+  UNCONFIRMED_DAYS,
+  WALLET_PASS_DAYS,
   WEBHOOK_LOG_DAYS,
 } from "@/components/marketing/privacy-facts";
 import { DEMO_SLUG, LOCAL_DEMO_SLUG, SHARE_IMAGE } from "@/components/marketing/site";
@@ -66,6 +73,16 @@ describe("the storage periods on the privacy page", () => {
     expect(BOOKING_EVENTS_MONTHS).toBe(
       numberIn(read("lib", "analytics", "booking-events-retention.ts"), "BOOKING_EVENTS_RETENTION_MONTHS"),
     );
+    expect(KNOWN_ADDRESS_DAYS).toBe(numberIn(read("lib", "api-rate-limit.ts"), "KNOWN_ADDRESS_MS"));
+    expect(MAIL_LOG_DAYS).toBe(numberIn(read("lib", "events", "mail", "drain.ts"), "MAIL_RETENTION_DAYS"));
+    expect(MAIL_LOG_DAYS).toBe(numberIn(read("lib", "events", "mail", "guest-drain.ts"), "GUEST_MAIL_RETENTION_DAYS"));
+    expect(ACCOUNT_LINK_DAYS).toBe(numberIn(read("lib", "account-retention.ts"), "ACCOUNT_TOKEN_RETENTION_DAYS"));
+    expect(UNCONFIRMED_DAYS).toBe(
+      numberIn(read("lib", "organisation", "unconfirmed-signups.ts"), "UNCONFIRMED_SIGNUP_DAYS"),
+    );
+    expect(IMPORT_UNDO_DAYS).toBe(numberIn(read("lib", "import", "job.ts"), "UNDO_DAYS"));
+    expect(WALLET_PASS_DAYS).toBe(numberIn(read("lib", "loyalty", "wallet-retire.ts"), "KEPT_MS"));
+    expect(REVIEW_PAUSE_DAYS).toBe(numberIn(read("lib", "reviews", "rules.ts"), "REVIEW_EVERY_DAYS"));
   });
 
   it("the page takes the guest retention from the constant, not from a typed number", () => {
