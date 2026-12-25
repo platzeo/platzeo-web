@@ -58,6 +58,12 @@ function aheadSentence(impact: ArchiveImpact): string | null {
   return `${list} ${total === 1 ? "liegt" : "liegen"} noch vor. Was soll damit geschehen?`;
 }
 
+/** What happens to those on the waitlist, or null. */
+function waitlistSentence({ waiting }: ArchiveImpact): string | null {
+  if (!waiting) return null;
+  return `Die Warteliste wird geschlossen. ${count(waiting, "Gast erhält", "Gäste erhalten")} dazu eine E-Mail, offene Angebote enden.`;
+}
+
 /** What guests still have on vouchers of the restaurant, or null. */
 function vouchersSentence({ openVouchers, vouchersCountElsewhere }: ArchiveImpact): string | null {
   if (openVouchers === 0) return null;
@@ -339,6 +345,7 @@ export function ArchiveAction({
           <>
             <p>{teamSentence(impact)}</p>
             {vouchersSentence(impact) && <p className="text-[var(--color-on-surface)]">{vouchersSentence(impact)}</p>}
+            {waitlistSentence(impact) && <p className="text-[var(--color-on-surface)]">{waitlistSentence(impact)}</p>}
             {aheadText && (
               <fieldset className="min-w-0 pt-1">
                 <legend className="text-[var(--color-on-surface)]">{aheadText}</legend>
