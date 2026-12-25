@@ -28,7 +28,7 @@ export function formatValidUntil(day: string, lang: PaymentLang): string {
 /** Above the button that pays, and stored with the payment. */
 export function voucherTerms(until: string, lang: PaymentLang): string {
   const day = formatValidUntil(until, lang);
-  return lang === "en" ? `Valid until ${day}, also in several parts.` : `Gültig bis ${day}, auch in mehreren Teilen einlösbar.`;
+  return lang === "en" ? `Valid until ${day}, can be used in several parts.` : `Gültig bis ${day}, auch in mehreren Teilen einlösbar.`;
 }
 
 export const voucherTitle = (cents: number, lang: PaymentLang): string =>
