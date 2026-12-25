@@ -338,7 +338,7 @@ export function BookingsTab({
         {loading ? "Buchungen werden geladen …" : error ? "" : plural(total, "Buchung", "Buchungen")}
         {openRequests > 0 && status !== "pending" && (
           <>
-            {" · "}
+            {", "}
             <button
               type="button"
               className="inline-flex items-center min-h-11 pointer-fine:min-h-0 font-medium text-[var(--color-status-pending)] underline underline-offset-2"
@@ -415,7 +415,7 @@ export function BookingsTab({
                   <p className="font-medium text-[var(--color-on-surface)]">
                     {guestName(b.guest)}
                     <span className="text-[var(--color-on-surface-variant)] font-normal text-sm">
-                      {" · "}
+                      {", "}
                       {b.resource?.name ?? "Aktivität"}
                     </span>
                   </p>
@@ -432,7 +432,7 @@ export function BookingsTab({
                   </p>
                   {(b.guest?.email || b.guest?.phone) && (
                     <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">
-                      {[b.guest.email, b.guest.phone].filter(Boolean).join(" · ")}
+                      {[b.guest.email, b.guest.phone].filter(Boolean).join(", ")}
                     </p>
                   )}
                   {b.notes && <p className="text-xs text-[var(--color-on-surface-variant)] mt-1 italic">{b.notes}</p>}

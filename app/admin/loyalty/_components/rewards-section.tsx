@@ -58,7 +58,7 @@ function rewardSummary(r: Reward, unitPlural: string, now: number): string {
   else if (r.validFrom && new Date(r.validFrom).getTime() > now) parts.push(`gilt ab ${dayLabel(r.validFrom)}`);
   else if (r.validUntil && new Date(r.validUntil).getTime() < now) parts.push(`abgelaufen am ${dayLabel(r.validUntil)}`);
   else if (r.validUntil) parts.push(`gilt bis ${dayLabel(r.validUntil)}`);
-  return parts.join(" · ");
+  return parts.join(", ");
 }
 
 /** Further rewards next to the main one: tiers, things to buy with points, coupons. */

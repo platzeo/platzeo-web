@@ -68,7 +68,7 @@ export function Rows({
   );
 }
 
-/** One row; rows are told apart by a light stripe, not by lines. */
+/** One row, with a thin line above it. */
 export function Row({
   children,
   className,
@@ -84,7 +84,7 @@ export function Row({
       role="row"
       id={id}
       className={cn(
-        "flex flex-wrap gap-x-4 gap-y-0.5 rounded-md px-2 py-2 odd:bg-[var(--color-surface-container-low)]",
+        "flex flex-wrap gap-x-4 gap-y-0.5 px-2 py-2.5 border-t border-[var(--color-surface-container)]",
         LAYOUT[wide].row,
         className,
       )}

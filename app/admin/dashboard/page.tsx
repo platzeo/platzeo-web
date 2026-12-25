@@ -74,14 +74,14 @@ function ReservationRow({
         <p className="text-sm font-medium text-[var(--color-on-surface)] truncate">
           {guestName(reservation)}
           {reservation.occasion && (
-            <span className="font-normal text-[var(--color-on-surface-variant)]"> · {reservation.occasion}</span>
+            <span className="font-normal text-[var(--color-on-surface-variant)]">, {reservation.occasion}</span>
           )}
         </p>
         <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">
           <span className="whitespace-nowrap">{personsLabel(reservation.partySize)}</span>
-          {" · "}
+          {", "}
           <span className="whitespace-nowrap">{table || "kein Tisch"}</span>
-          {" · "}
+          {", "}
           <span className="whitespace-nowrap">{SOURCE_LABELS[reservation.source] ?? reservation.source}</span>
         </p>
         {late && (

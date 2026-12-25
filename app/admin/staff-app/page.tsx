@@ -787,7 +787,7 @@ export default function StaffAppPage() {
                                 <div>
                                   {[d.platform, d.model, d.appVersion && `v${d.appVersion}`]
                                     .filter(Boolean)
-                                    .join(" · ") || "Keine Geräteinfo"}
+                                    .join(", ") || "Keine Geräteinfo"}
                                 </div>
                                 <div>
                                   {d.locked
@@ -795,7 +795,7 @@ export default function StaffAppPage() {
                                     : d.activeSessions > 0
                                       ? "Angemeldet"
                                       : "Nicht angemeldet"}
-                                  {" · "}zuletzt aktiv: {relativeTime(d.lastSeenAt)} · {d.activeSessions} aktive
+                                  {", "}zuletzt aktiv: {relativeTime(d.lastSeenAt)}, {d.activeSessions} aktive
                                   Sitzung{d.activeSessions === 1 ? "" : "en"}
                                 </div>
                                 {d.locked && d.lockedReason && (
@@ -991,12 +991,12 @@ export default function StaffAppPage() {
                           Angemeldet: {new Date(s.createdAt).toLocaleString("de-DE")}
                         </div>
                         <div className="text-xs text-[var(--color-on-surface-variant)]">
-                          Letzte Aktivität: {relativeTime(s.lastSeenAt)} · Läuft ab:{" "}
+                          Letzte Aktivität: {relativeTime(s.lastSeenAt)}, Läuft ab:{" "}
                           {new Date(s.expiresAt).toLocaleDateString("de-DE")}
                           {s.revokedAt && (
                             <>
-                              {" "}
-                              · Widerrufen: {new Date(s.revokedAt).toLocaleString("de-DE")}
+                              
+                             , Widerrufen: {new Date(s.revokedAt).toLocaleString("de-DE")}
                             </>
                           )}
                         </div>

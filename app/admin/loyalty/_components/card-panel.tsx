@@ -190,8 +190,8 @@ export function CardPanel({
         )}
         <p className="text-sm text-[var(--color-on-surface-variant)] mt-2">
           {card.redeemedCount === 0 ? "Noch nichts eingelöst" : `${num(card.redeemedCount)}-mal eingelöst`}
-          {card.lastUsedAt && ` · zuletzt genutzt am ${dayLabel(card.lastUsedAt)}`}
-          {card.expiresAt && status !== "expired" && ` · gültig bis ${dayLabel(card.expiresAt)}`}
+          {card.lastUsedAt && `, zuletzt genutzt am ${dayLabel(card.lastUsedAt)}`}
+          {card.expiresAt && status !== "expired" && `, gültig bis ${dayLabel(card.expiresAt)}`}
         </p>
       </div>
 
@@ -221,7 +221,7 @@ export function CardPanel({
                   <p className="font-medium break-words">{r.title}</p>
                   <p className="text-sm text-[var(--color-on-surface-variant)]">
                     {rewardTerms(r, program)}
-                    {!r.available && r.reason ? ` · ${r.reason}` : ""}
+                    {!r.available && r.reason ? `, ${r.reason}` : ""}
                   </p>
                 </div>
                 {can("loyalty.redeem") &&

@@ -92,7 +92,7 @@ export function ResourceInfoPanel({ resource, onClose }: { resource: Resource | 
             <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: status.color }} />
             {status.label}
             <span className="font-normal text-[var(--color-on-surface-variant)]">
-              · {resource.quantity > 1 ? `${resource.quantity}× · ` : ""}höchstens {resource.maxPartySize} Personen
+             , {resource.quantity > 1 ? `${resource.quantity}×, ` : ""}höchstens {resource.maxPartySize} Personen
             </span>
           </p>
 
@@ -125,7 +125,7 @@ export function ResourceInfoPanel({ resource, onClose }: { resource: Resource | 
                         {b.guest ? `${b.guest.firstName} ${b.guest.lastName}`.trim() : "Gast"}
                       </p>
                       <p className="text-xs text-[var(--color-on-surface-variant)]">
-                        {b.partySize} {b.partySize === 1 ? "Person" : "Personen"} · {STATUS_LABEL[b.status]}
+                        {b.partySize} {b.partySize === 1 ? "Person" : "Personen"}, {STATUS_LABEL[b.status]}
                       </p>
                     </li>
                   ))}

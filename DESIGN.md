@@ -12,7 +12,7 @@ and mails. One product, drawn once.
   no boxes in boxes, no callouts with a coloured edge, no icons in boxes.
 - Everything is flat: no gradients, glow, glass or soft shadows.
 - No text in capitals above a heading, no pills, no decorative numbers, no
-  middle dots between words. No drawn screens on the public site, only pictures
+  middle dots between words: facts in one line are separated by commas. No drawn screens on the public site, only pictures
   of the real product.
 - Usable at first sight. The primary action comes first, rare things are tucked
   away.

@@ -306,7 +306,7 @@ export function WalkInModal() {
                 hint={
                   presetFits
                     ? presetTable.hasWarning
-                      ? `Ausgewählter Tisch · Folge-Res. ${presetTable.warningTime}`
+                      ? `Ausgewählter Tisch, Folge-Res. ${presetTable.warningTime}`
                       : "Ausgewählter Tisch"
                     : `Nicht für ${displayedPartySize} ${displayedPartySize === 1 ? "Person" : "Personen"} vorgesehen`
                 }

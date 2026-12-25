@@ -50,8 +50,7 @@ export default async function SettingsPage() {
 
   return (
     <div className="max-w-lg mx-auto px-4 sm:px-6 py-8">
-      <h1 className="text-2xl font-display font-semibold mb-1">{t.settingsTitle}</h1>
-      <p className="text-sm text-[var(--color-on-surface-variant)] mb-8">{t.settingsSubtitle}</p>
+      <h1 className="text-2xl font-display font-semibold mb-6">{t.settingsTitle}</h1>
       {/* Keyed by language: after a change the form starts again in the new one. */}
       <SettingsForm key={lang} account={{ ...profile, locale: lang }} />
       <PasswordSection lang={lang} email={account.email} hasPassword={passwordHash !== null} />

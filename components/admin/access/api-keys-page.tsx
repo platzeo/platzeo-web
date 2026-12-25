@@ -267,7 +267,7 @@ function KeyRow({
         {apiKey.name}
       </p>
       <p className="mt-0.5 text-sm leading-relaxed text-[var(--color-on-surface-variant)]">
-        {facts.join(" · ")}
+        {facts.join(", ")}
       </p>
       {usable.length === 0 ? (
         <p className="mt-1 text-sm text-[var(--color-on-surface-variant)]">Darf nichts abrufen.</p>

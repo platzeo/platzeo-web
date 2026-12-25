@@ -257,7 +257,7 @@ export function TablePicker({
         .filter(Boolean);
       if (names.length > 0) return names.join(" + ");
     }
-    if (selectedTable) return selectedTable.area ? `${selectedTable.name} · ${selectedTable.area}` : selectedTable.name;
+    if (selectedTable) return selectedTable.area ? `${selectedTable.name}, ${selectedTable.area}` : selectedTable.name;
     return emptyLabel;
   }
 
@@ -488,7 +488,7 @@ export function TablePicker({
                             </span>
                             {c.areas.length > 0 && (
                               <span className="text-[var(--color-on-surface-variant)]">
-                                {" "} · {c.areas.join(", ")}
+                                , {c.areas.join(", ")}
                               </span>
                             )}
                           </span>
@@ -574,7 +574,7 @@ function TableRow({
         <span className="flex-1 truncate">
           <span className="font-medium">{t.name}</span>
           {t.area && (
-            <span className="text-[var(--color-on-surface-variant)]"> · {t.area}</span>
+            <span className="text-[var(--color-on-surface-variant)]">, {t.area}</span>
           )}
         </span>
 

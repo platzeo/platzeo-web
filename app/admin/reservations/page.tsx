@@ -17,7 +17,7 @@ import { api } from "@/lib/api";
 import { adminErrorMessage } from "@/lib/admin-errors";
 import { matchesSearch, parseSearch } from "@/lib/search";
 import { addDaysStr, todayStr } from "@/lib/dates";
-import { formatShortDate, cn } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 import type { Reservation, ReservationStatus } from "@/lib/types";
 import { paymentShort } from "@/lib/payments/words";
 import { specialStatusLabel } from "@/lib/reservation-status";
@@ -148,7 +148,6 @@ export default function ReservationsPage() {
     openReservationDetail(wanted.reservationId);
   }, [reservations, reservationsLoaded, selectedDate, openReservationDetail]);
 
-  const selectedDateObj = new Date(selectedDate + "T00:00:00");
   const query = useMemo(() => parseSearch(search), [search]);
   const searchingAllDays = scope === "all" && !query.empty;
   const areaNames = useMemo(() => new Map(areas.map((a) => [a.id, a.name])), [areas]);
@@ -254,7 +253,6 @@ export default function ReservationsPage() {
     <div className="flex-1 flex flex-col overflow-hidden">
       <AdminHeader
         title="Reservierungen"
-        subtitle={formatShortDate(selectedDateObj)}
         action={
           canCreate ? (
             // The shared header buttons: finger-sized on touch screens.
@@ -477,11 +475,11 @@ export default function ReservationsPage() {
                                 {name}
                               </p>
                               <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5 break-words">
-                                {acrossDays && `${germanDate(r.date)} · `}
-                                {earlier && `Am Tisch, Reservierung ${earlier} · `}
-                                {r.partySize} Pers. · {table || "kein Tisch"}
-                                {r.occasion ? ` · ${r.occasion}` : ""}
-                                {` · ${SOURCE_LABELS[r.source] ?? r.source}`}
+                                {acrossDays && `${germanDate(r.date)}, `}
+                                {earlier && `Am Tisch, Reservierung ${earlier}, `}
+                                {r.partySize} Pers., {table || "kein Tisch"}
+                                {r.occasion ? `, ${r.occasion}` : ""}
+                                {`, ${SOURCE_LABELS[r.source] ?? r.source}`}
                               </p>
                               <GuestFacts guest={r.guest} className="mt-1" />
                               {r.payment && paymentShort(r.payment) && (
@@ -505,7 +503,7 @@ export default function ReservationsPage() {
                           <p className="text-sm font-medium text-[var(--color-on-surface)] truncate">
                             {name}
                             {r.occasion && (
-                              <span className="font-normal text-[var(--color-on-surface-variant)]"> · {r.occasion}</span>
+                              <span className="font-normal text-[var(--color-on-surface-variant)]">, {r.occasion}</span>
                             )}
                           </p>
                           {(email || (r.payment && paymentShort(r.payment))) && (

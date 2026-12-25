@@ -171,7 +171,7 @@ function ApplicationRow({
           ? `KI-Assistent${app.site ? ` über ${app.site}` : ""}`
           : (app.site ?? app.host ?? "Website nicht bekannt (vor Oktober 2026 verbunden)")}
       </p>
-      <p className="mt-0.5 text-sm leading-relaxed text-[var(--color-on-surface-variant)]">{facts.join(" · ")}</p>
+      <p className="mt-0.5 text-sm leading-relaxed text-[var(--color-on-surface-variant)]">{facts.join(", ")}</p>
       <p className="mt-1 break-words text-sm leading-relaxed text-[var(--color-on-surface)]">
         {app.scopes.length > 0 ? `Darf: ${app.scopes.join("; ")}` : "Darf nichts abrufen."}
       </p>

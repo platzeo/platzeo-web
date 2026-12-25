@@ -407,7 +407,7 @@ function DeleteTableDialog({
               {blocked.reservations.map((r) => (
                 <li key={r.id} className="py-2 flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
                   <span className="tabular-nums font-medium whitespace-nowrap">
-                    {shortDate(r.date)} · {r.time} Uhr
+                    {shortDate(r.date)}, {r.time} Uhr
                   </span>
                   <span className="flex-1 min-w-[8rem] break-words">
                     {r.guestName || "Ohne Namen"}, {r.partySize} {r.partySize === 1 ? "Person" : "Personen"}

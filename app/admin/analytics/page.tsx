@@ -548,7 +548,7 @@ function HBarList({
                   <>
                     {formatNumber(r.value)}
                     <span className="text-[var(--color-outline)] ml-1.5">
-                      · {formatPercent(pct, 0)}
+                    {formatPercent(pct, 0)}
                     </span>
                   </>
                 ) : (
@@ -556,7 +556,7 @@ function HBarList({
                     {formatNumber(r.value)}
                     {r.sub && (
                       <span className="text-[var(--color-outline)] ml-1.5">
-                        · {r.sub}
+                      {r.sub}
                       </span>
                     )}
                   </>
@@ -704,7 +704,7 @@ function FunnelStages({ funnel }: { funnel: FunnelResponse["funnel"] }) {
               <span className="text-[var(--color-on-surface-variant)] tabular-nums">
                 {formatNumber(value)}
                 <span className="text-[var(--color-outline)] ml-1.5">
-                  · {formatPercent(totalPct, 0)}
+                {formatPercent(totalPct, 0)}
                 </span>
                 {stepDrop !== null && stepDrop > 0 && (
                   <span className="text-[var(--color-error)] ml-1.5">
@@ -869,7 +869,7 @@ function ReservationsView({ data }: { data: AnalyticsResponse }) {
                       <span className="text-[var(--color-on-surface-variant)] tabular-nums">
                         {formatNumber(r.value)}
                         <span className="text-[var(--color-outline)] ml-1.5">
-                          · {formatPercent(pct, 0)}
+                        {formatPercent(pct, 0)}
                         </span>
                       </span>
                     </div>

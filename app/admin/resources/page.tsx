@@ -160,7 +160,7 @@ export default function ResourcesPage() {
     { id: "resources", label: "Aktivitäten" },
     { id: "categories", label: "Kategorien" },
     ...(canReadBookings
-      ? [{ id: "bookings" as Tab, label: openRequests > 0 ? `Buchungen · ${openRequests} offen` : "Buchungen" }]
+      ? [{ id: "bookings" as Tab, label: openRequests > 0 ? `Buchungen (${openRequests} offen)` : "Buchungen" }]
       : []),
   ];
   const inCategory = (id: string) => resources.filter((r) => r.categoryId === id).length;
@@ -196,7 +196,7 @@ export default function ResourcesPage() {
           ) : null
         }
       />
-      <div className="px-2 sm:px-8 pt-2 border-b border-[var(--color-surface-container)]">
+      <div className="px-1 sm:px-4 border-b border-[var(--color-surface-container)]">
         <div role="tablist" aria-label="Bereiche" className="flex items-center gap-1 overflow-x-auto">
           {tabs.map((t) => (
             <button
@@ -275,7 +275,7 @@ export default function ResourcesPage() {
                             {r.name}
                           </h3>
                           <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">
-                            {cat ? cat.name : "Ohne Kategorie"} · {r.quantity > 1 ? `${r.quantity}× · ` : ""}
+                            {cat ? cat.name : "Ohne Kategorie"}, {r.quantity > 1 ? `${r.quantity}×, ` : ""}
                             höchstens {r.maxPartySize} Personen
                           </p>
                         </div>
@@ -298,26 +298,23 @@ export default function ResourcesPage() {
                           </span>
                           {(r.comingBookings ?? 0) > 0 && (
                             <span className="text-[var(--color-on-surface-variant)]">
-                              · {plural(r.comingBookings ?? 0, "kommende Buchung", "kommende Buchungen")}
+                             , {plural(r.comingBookings ?? 0, "kommende Buchung", "kommende Buchungen")}
                             </span>
                           )}
                         </p>
-                        <p className="flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-[var(--color-on-surface-variant)] mb-3">
+                        <p className="flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-[var(--color-on-surface-variant)] mb-3">
                           <span className="inline-flex items-center gap-1">
                             <Clock className="w-3 h-3" aria-hidden="true" />
                             {r.minDurationMinutes === r.maxDurationMinutes
                               ? `${r.minDurationMinutes} Min.`
                               : `${r.minDurationMinutes} bis ${r.maxDurationMinutes} Min.`}
                           </span>
-                          <span aria-hidden="true">·</span>
                           <span>Beginn alle {r.slotIntervalMinutes} Min.</span>
                           {priceLbl && (
                             <>
-                              <span aria-hidden="true">·</span>
-                              <span className="font-medium text-[var(--color-on-surface)]">{priceLbl}</span>
+                                  <span className="font-medium text-[var(--color-on-surface)]">{priceLbl}</span>
                             </>
                           )}
-                          <span aria-hidden="true">·</span>
                           <span>{r.confirmationMode === "request" ? "Auf Anfrage" : "Sofort bestätigt"}</span>
                         </p>
                         {r.description && (
@@ -379,8 +376,8 @@ export default function ResourcesPage() {
                             <p className="font-medium text-[var(--color-on-surface)] [overflow-wrap:anywhere]">{c.name}</p>
                             <p className="text-xs text-[var(--color-on-surface-variant)] [overflow-wrap:anywhere]">
                               {plural(count, "Aktivität", "Aktivitäten")}
-                              {c.isActive ? "" : " · Inaktiv, nicht auf der Buchungsseite"}
-                              {c.description ? ` · ${c.description}` : ""}
+                              {c.isActive ? "" : ", Inaktiv, nicht auf der Buchungsseite"}
+                              {c.description ? `, ${c.description}` : ""}
                             </p>
                           </div>
                         </div>

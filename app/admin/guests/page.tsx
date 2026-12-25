@@ -837,7 +837,7 @@ export default function GuestsPage() {
                               <span className="block text-[11px] mt-0.5 text-[var(--color-on-surface-variant)] truncate">
                                 {progress.label}
                                 {guest.loyaltyCard.redeemedCount > 0
-                                  ? ` · ${guest.loyaltyCard.redeemedCount}× eingelöst`
+                                  ? `, ${guest.loyaltyCard.redeemedCount}× eingelöst`
                                   : ""}
                               </span>
                             </span>
@@ -1206,7 +1206,7 @@ export default function GuestsPage() {
                           </p>
                           <p className="text-xs text-[var(--color-on-surface-variant)]">
                             {personsLabel(r.partySize)}
-                            {r.table ? ` · ${r.table.name}` : ""}
+                            {r.table ? `, ${r.table.name}` : ""}
                           </p>
                         </div>
                         <DotLabel color={STATUS_COLORS[r.status] ?? "var(--color-outline)"}>

@@ -143,7 +143,7 @@ test("the switcher works by keyboard, reloads into the other restaurant and keep
   await expect(list.getByRole("button", { name: /Erstes Haus/ })).toHaveAttribute("aria-current", "true");
   await page.keyboard.press("ArrowDown");
   await expect(list.getByRole("button", { name: /Zweites Haus/ })).toBeFocused();
-  await expect(list.getByRole("button", { name: /Zweites Haus/ })).toContainText("Wiesbaden · Empfang");
+  await expect(list.getByRole("button", { name: /Zweites Haus/ })).toContainText("Wiesbaden, Empfang");
   await expect(page).toHaveURL(/\/admin\/guests$/);
   await expect(page.getByTestId("sidebar-role")).toHaveText("Inhaber");
   await expectNoHorizontalOverflow(page);

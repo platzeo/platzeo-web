@@ -109,7 +109,7 @@ const STRINGS = {
       "Keine freien Zeiten – bitte anderes Datum oder kürzere Dauer wählen.",
     next: "Weiter",
     summary: (date: string, time: string, persons: number, duration: string) =>
-      `${date}, ${time} Uhr · ${persons} ${persons === 1 ? "Person" : "Personen"} · ${duration}`,
+      `${date}, ${time} Uhr, ${persons} ${persons === 1 ? "Person" : "Personen"}, ${duration}`,
     firstName: "Vorname",
     lastName: "Nachname",
     email: "E-Mail",
@@ -150,7 +150,7 @@ const STRINGS = {
       "No free times – please choose another date or a shorter duration.",
     next: "Next",
     summary: (date: string, time: string, persons: number, duration: string) =>
-      `${date}, ${time} · ${persons} ${persons === 1 ? "guest" : "guests"} · ${duration}`,
+      `${date}, ${time}, ${persons} ${persons === 1 ? "guest" : "guests"}, ${duration}`,
     firstName: "First name",
     lastName: "Last name",
     email: "Email",
