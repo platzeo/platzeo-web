@@ -32,7 +32,7 @@ export function TimeLinks({
           <li key={time}>
             <a
               href={bookingLink(origin, { date, time, partySize, lang })}
-              className="flex min-h-11 min-w-[4.75rem] items-center justify-center rounded-md bg-[var(--color-primary)] px-4 font-bold tabular-nums text-white transition-colors hover:bg-[var(--color-primary-hover)]"
+              className="flex min-h-11 min-w-[4.75rem] items-center justify-center rounded-md bg-[var(--color-primary)] px-3 font-bold tabular-nums text-white transition-colors hover:bg-[var(--color-primary-hover)]"
             >
               {time}
             </a>
