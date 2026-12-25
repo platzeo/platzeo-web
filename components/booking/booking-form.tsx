@@ -1171,7 +1171,7 @@ export function BookingForm({
               <button
                 type="button"
                 onClick={() => setAside("group")}
-                className="mt-2 inline-flex items-center pointer-coarse:min-h-11 text-sm text-[var(--color-primary-text)] hover:underline"
+                className="mt-2 flex items-center pointer-coarse:min-h-11 text-sm text-[var(--color-primary-text)] hover:underline"
               >
                 {g.groupLink(maxPartySize)}
               </button>

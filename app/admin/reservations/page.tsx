@@ -9,6 +9,7 @@ import { PrintDay } from "@/components/admin/print-day";
 import { WaitlistDay } from "@/components/admin/waitlist-day";
 import { GuestFacts } from "@/components/admin/guest-facts";
 import { Button } from "@/components/ui/button";
+import { SectionSelect } from "@/components/ui/section-select";
 import { StatusLabel } from "@/components/ui/status-label";
 import { useAdminStore, mapApiReservation } from "@/lib/store";
 import { useAccess } from "@/components/access-provider";
@@ -354,7 +355,20 @@ export default function ReservationsPage() {
               )}
             </div>
 
-            <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label="Nach Status filtern">
+            <SectionSelect
+              label="Status"
+              className="sm:hidden"
+              value={filterStatus}
+              options={[
+                { id: "all", label: "Alle Status" },
+                ...ALL_STATUSES.map((s) => ({
+                  id: s,
+                  label: `${statusFilterLabel[s]}${s === "pending" && openRequests?.length ? ` (${openRequests.length})` : ""}`,
+                })),
+              ]}
+              onChange={setFilterStatus}
+            />
+            <div className="hidden sm:flex items-center gap-1.5 flex-wrap" role="group" aria-label="Nach Status filtern">
               <button
                 type="button"
                 aria-pressed={filterStatus === "all"}

@@ -10,6 +10,8 @@ interface FileUploadProps {
   onUpload: (file: File) => Promise<string>;
   onRemove: () => Promise<void>;
   recommendation?: string;
+  /** Show the picture whole, for a logo. Otherwise it fills the frame. */
+  whole?: boolean;
   accept?: string;
   maxSizeMB?: number;
   className?: string;
@@ -22,6 +24,7 @@ export function FileUpload({
   onUpload,
   onRemove,
   recommendation,
+  whole = false,
   accept = "image/jpeg,image/png,image/webp",
   maxSizeMB = 5,
   className,
@@ -99,7 +102,7 @@ export function FileUpload({
           <img
             src={preview}
             alt="Vorschau"
-            className="w-full h-40 object-cover"
+            className={`w-full h-40 ${whole ? "object-contain p-4" : "object-cover"}`}
           />
         </div>
         <div className="absolute top-2 right-2 flex gap-1.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-100 transition-opacity">

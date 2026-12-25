@@ -81,7 +81,11 @@ test("the sidebar and the settings offer what the role may open and nothing else
   await snap(page, "sidebar-accountant");
 
   await page.goto("/admin/settings?tab=account");
-  await expect(page.getByRole("navigation", { name: "Bereiche der Einstellungen" }).locator("a, button")).toHaveText(["Mein Konto"]);
+  const sections =
+    test.info().project.name === "phone"
+      ? page.getByLabel("Bereich der Einstellungen").locator("option")
+      : page.getByRole("navigation", { name: "Bereiche der Einstellungen" }).locator("a, button");
+  await expect(sections).toHaveText(["Mein Konto"]);
   await expect(page.getByTestId("account-role")).toHaveText(`Rolle in ${restaurant.name}: Buchhaltung`);
   await expectNoHorizontalOverflow(page);
   await snap(page, "account-accountant");

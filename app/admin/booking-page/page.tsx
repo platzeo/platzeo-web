@@ -12,6 +12,7 @@ import { Modal } from "@/components/ui/modal";
 import { FileUpload } from "@/components/ui/file-upload";
 import { api, ApiError } from "@/lib/api";
 import type { AdminRestaurant } from "@/lib/api-types";
+import { SectionSelect } from "@/components/ui/section-select";
 import { cn } from "@/lib/utils";
 import { isValidHex } from "@/lib/booking-styling";
 import {
@@ -524,8 +525,8 @@ function BookingPageEditor() {
         {/* Tab navigation. A column beside the editor only from `xl` up:
             below that the width goes to preview and settings, and status
             and tabs form a row above them. */}
-        <aside className="flex flex-wrap items-center gap-x-3 xl:block xl:w-48 bg-[var(--color-surface-container-low)] xl:py-6 px-3 flex-shrink-0 border-b xl:border-b-0 xl:border-r border-[var(--color-surface-container)]">
-          <div className="w-full sm:w-auto px-3 py-3 xl:pt-0 xl:pb-5 xl:mb-4 xl:border-b border-[var(--color-surface-container)]">
+        <aside className="flex flex-wrap items-center gap-x-3 xl:block xl:w-56 px-4 md:px-5 xl:py-6 flex-shrink-0 md:border-b xl:border-b-0 xl:border-r border-[var(--color-surface-container)]">
+          <div className="w-full md:w-auto md:px-3 py-3 xl:pt-0 xl:pb-5">
             <label className="flex items-center justify-between gap-3 cursor-pointer">
               <span className="text-sm text-[var(--color-on-surface)]">
                 {isActive ? "Online buchbar" : "Nicht buchbar"}
@@ -543,9 +544,17 @@ function BookingPageEditor() {
             </label>
           </div>
 
-          {/* All four tabs stay on screen: they wrap on a phone instead of
-              running out to the right. */}
-          <nav aria-label="Bereiche der Buchungsseite" className="flex flex-wrap xl:flex-col gap-0.5 pb-2 sm:py-2 xl:py-0 xl:space-y-0.5">
+          <SectionSelect
+            label="Bereich der Buchungsseite"
+            className="md:hidden mb-1"
+            value={activeTab}
+            options={TABS.map(({ id, label }) => ({
+              id,
+              label: errorTabs.has(id) ? `${label} (enthält Fehler)` : dirtyTabs.has(id) ? `${label} (nicht gespeichert)` : label,
+            }))}
+            onChange={setActiveTab}
+          />
+          <nav aria-label="Bereiche der Buchungsseite" className="hidden md:flex flex-wrap xl:flex-col gap-0.5 py-2 xl:py-0">
             {TABS.map(({ id, label }) => {
               const dirty = dirtyTabs.has(id);
               const invalid = errorTabs.has(id);
@@ -558,8 +567,8 @@ function BookingPageEditor() {
                   className={cn(
                     "flex items-center gap-2 whitespace-nowrap text-left px-3 py-2.5 xl:py-2 pointer-coarse:min-h-11 rounded-md text-sm transition-colors cursor-pointer",
                     activeTab === id
-                      ? "bg-[var(--color-surface-container-lowest)] font-medium text-[var(--color-primary)]"
-                      : "text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)]"
+                      ? "bg-[var(--color-surface-container)] font-medium text-[var(--color-on-surface)]"
+                      : "text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-low)]"
                   )}
                 >
                   <span>{label}</span>
@@ -653,7 +662,7 @@ function BookingPageEditor() {
                       aria-label="Primärfarbe wählen"
                       value={isValidHex(r.primaryColor) ? r.primaryColor : "#14422b"}
                       onChange={e => setField("primaryColor", e.target.value)}
-                      className="w-10 h-10 rounded-md cursor-pointer border-none"
+                      className="w-10 h-10 pointer-coarse:w-11 pointer-coarse:h-11 rounded-md cursor-pointer border-none"
                     />
                     <Input
                       id="primary-color-text"
@@ -676,6 +685,7 @@ function BookingPageEditor() {
                   <FileUpload
                     currentUrl={picture(r.logoUrl)}
                     {...upload("logo")}
+                    whole
                     recommendation="Empfohlen: 200 × 200 px"
                   />
                 </div>

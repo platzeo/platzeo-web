@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { AdminHeader } from "@/components/admin/header";
 import { useAccess } from "@/components/access-provider";
 import { ADMIN_SETTINGS_TABS } from "@/lib/permissions/navigation";
+import { SectionSelect } from "@/components/ui/section-select";
 import { cn } from "@/lib/utils";
 
 /**
@@ -39,9 +40,9 @@ export function isSettingsTab(value: unknown): value is SettingsTabId {
 }
 
 /**
- * The section list of the settings area: a column on desktop, a row that
- * scrolls sideways on a phone. On the settings page `onSelect` switches the
- * tab in place; on the pages below it every entry is a link.
+ * The section list of the settings area: a column on desktop, one field on a
+ * phone. On the settings page `onSelect` switches the tab in place; on the
+ * pages below it every entry is a link.
  */
 export function SettingsNav({
   active,
@@ -56,27 +57,27 @@ export function SettingsNav({
     return needed.length === 0 || canAny(needed);
   });
 
-  // On a phone the list scrolls sideways: bring the current section into view.
   const nav = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const list = nav.current;
-    const current = list?.querySelector<HTMLElement>("[aria-current='page']");
-    if (!list || !current || list.scrollWidth <= list.clientWidth) return;
-    const left = current.getBoundingClientRect().left - list.getBoundingClientRect().left + list.scrollLeft;
-    list.scrollLeft = left - (list.clientWidth - current.offsetWidth) / 2;
-  }, [active]);
 
   const base = "flex items-center whitespace-nowrap text-left px-3 py-2 pointer-coarse:min-h-11 rounded-md text-sm transition-colors";
-  const on = "bg-[var(--color-surface-container-lowest)] font-medium text-[var(--color-primary)]";
-  const off = "text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)]";
+  const on = "bg-[var(--color-surface-container)] font-medium text-[var(--color-on-surface)]";
+  const off = "text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-low)]";
 
   return (
-    <aside className="md:w-52 bg-[var(--color-surface-container-low)] md:py-6 px-3 flex-shrink-0 border-b md:border-b-0 md:border-r border-[var(--color-surface-container)]">
+    <aside className="md:w-56 px-4 pt-4 md:px-5 md:py-6 flex-shrink-0 md:border-r border-[var(--color-surface-container)]">
+      <SectionSelect
+        label="Bereich der Einstellungen"
+        className="md:hidden"
+        value={active}
+        options={visible}
+        // Through the entry itself, which is only hidden here: a form with
+        // unsaved changes holds the click on a link and asks first.
+        onChange={(id) => nav.current?.querySelector<HTMLElement>(`[data-section="${id}"]`)?.click()}
+      />
       <nav
         ref={nav}
         aria-label="Bereiche der Einstellungen"
-        // On a phone the row scrolls sideways.
-        className="flex md:flex-col gap-0.5 overflow-x-auto p-1 md:py-0"
+        className="hidden md:flex flex-col gap-0.5"
       >
         {visible.map((section) => {
           const current = section.id === active;
@@ -84,6 +85,7 @@ export function SettingsNav({
             return (
               <Link
                 key={section.id}
+                data-section={section.id}
                 href={section.href}
                 aria-current={current ? "page" : undefined}
                 className={cn(base, "flex items-center justify-between gap-2", current ? on : off)}
@@ -97,6 +99,7 @@ export function SettingsNav({
             return (
               <button
                 key={section.id}
+                data-section={section.id}
                 type="button"
                 onClick={() => onSelect(section.id)}
                 aria-current={current ? "page" : undefined}
@@ -109,6 +112,7 @@ export function SettingsNav({
           return (
             <Link
               key={section.id}
+              data-section={section.id}
               href={`/admin/settings?tab=${section.id}`}
               className={cn(base, off)}
             >

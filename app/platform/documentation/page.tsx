@@ -339,7 +339,7 @@ export default function PlatformDocumentationPage() {
                         <div className="flex-1 min-w-0">
                           <Link
                             href={`/platform/documentation/${a.id}`}
-                            className="text-sm text-[var(--color-on-surface)] hover:text-[var(--color-primary)] truncate block"
+                            className="text-sm text-[var(--color-on-surface)] hover:text-[var(--color-primary)] truncate block pointer-coarse:py-3"
                           >
                             {a.title}
                             {!a.published && (

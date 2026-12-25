@@ -119,10 +119,6 @@ function fullName(g: { firstName: string; lastName: string }) {
   return `${g.firstName} ${g.lastName}`.trim() || "Gast";
 }
 
-function initials(g: { firstName: string; lastName: string }) {
-  return `${g.firstName.trim().charAt(0)}${g.lastName.trim().charAt(0)}`.toUpperCase() || "?";
-}
-
 function loyaltyProgress(card: LoyaltyCardSummary | LoyaltyCardDetail | null) {
   if (!card) return null;
   const program =
@@ -780,12 +776,6 @@ export default function GuestsPage() {
                     >
                       {/* Who it is: always there, at every width */}
                       <span className="flex items-center gap-3 min-w-0 flex-1">
-                        <span
-                          aria-hidden
-                          className="w-8 h-8 rounded-full bg-[var(--color-primary)]/10 flex items-center justify-center flex-shrink-0 text-xs font-bold text-[var(--color-primary)]"
-                        >
-                          {initials(guest)}
-                        </span>
                         <span className="min-w-0 flex-1">
                           <span className="flex items-center gap-2 min-w-0">
                             <span
