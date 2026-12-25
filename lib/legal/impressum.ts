@@ -210,6 +210,34 @@ export function compactImpressum(data: ImpressumData | null | undefined): Impres
   return Object.keys(out).length > 0 ? (out as ImpressumData) : null;
 }
 
+type Profile = { address?: string | null; city?: string | null; phone?: string | null; email?: string | null };
+
+/** What the profile says about the Impressum's fields. Its address is free text, often with postcode and town. */
+export function impressumFromProfile(profile: Profile): ImpressumData {
+  const address = (profile.address ?? "").trim();
+  const [, street, postalCode, town] = /^(.+?)[,\s]+(\d{5})(?:\s+(.+))?$/.exec(address) ?? [];
+  return {
+    street: (street ?? address).replace(/,\s*$/, ""),
+    postalCode: postalCode ?? "",
+    city: (town ?? profile.city ?? "").trim(),
+    phone: (profile.phone ?? "").trim(),
+    email: (profile.email ?? "").trim(),
+  };
+}
+
+/** The other way round: values for the fields of the profile that are still empty. */
+export function profileFromImpressum(data: ImpressumData, profile: Profile): Profile {
+  const { street, postalCode, city, phone, email } = compactImpressum(data) ?? {};
+  const out: Profile = {};
+  if (street && !filled(profile.address)) {
+    out.address = postalCode && city ? `${street}, ${postalCode} ${city}` : street;
+  }
+  if (city && !filled(profile.city)) out.city = city;
+  if (phone && !filled(profile.phone)) out.phone = phone;
+  if (email && !filled(profile.email)) out.email = email;
+  return out;
+}
+
 /** "Name, Rechtsform und Telefon" for a sentence about what is missing. */
 export function missingSentence(fields: ImpressumField[]): string {
   const names = fields.map((f) => IMPRESSUM_LABELS[f]);

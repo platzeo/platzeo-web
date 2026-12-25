@@ -23,6 +23,7 @@ import {
 import { relations, sql } from "drizzle-orm";
 import type { ImpressumData } from "../legal/impressum";
 import type { SpecialHours } from "../calendar-closures";
+import type { ReminderSendAt } from "../reminder-time";
 import type { AcceptedTerms, PaymentKind, PaymentMode, PaymentSubject } from "../payments/guarantee";
 
 // ─── Enums ──────────────────────────────────────────────────────────
@@ -275,6 +276,8 @@ export const restaurants = pgTable(
     noShowAsksFirst: boolean("no_show_asks_first").notNull().default(false),
     /** So long after the booked time an untouched reservation becomes a no-show; NULL: never. */
     autoNoShowMinutes: smallint("auto_no_show_minutes"),
+    /** When guests are reminded of their visit (0094, lib/reminder-time.ts). */
+    reminderSendAt: varchar("reminder_send_at", { length: 20 }).$type<ReminderSendAt>().notNull().default("day_before"),
     /** When that was switched on: earlier visits are left alone. */
     autoNoShowSince: timestamp("auto_no_show_since", { withTimezone: true }),
     floorPlanElements: jsonb("floor_plan_elements").$type<FloorPlanElement[]>().notNull().default([]),
@@ -318,6 +321,8 @@ export const restaurants = pgTable(
     bookingLanguage: varchar("booking_language", { length: 5 }).default("de"),
     // Form Fields
     phoneVisible: boolean("phone_visible").notNull().default(true),
+    /** Only counts while the field is shown (0094). */
+    phoneRequired: boolean("phone_required").notNull().default(false),
     notesVisible: boolean("notes_visible").notNull().default(true),
     occasionVisible: boolean("occasion_visible").notNull().default(false),
     occasionOptions: jsonb("occasion_options").$type<string[]>(),

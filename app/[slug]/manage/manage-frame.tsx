@@ -40,7 +40,7 @@ export function ManageFrame({
     documentBackground: "surface",
     themeMode: vars.themeMode,
   });
-  const title: string = r.pageTitle || r.name || "Restaurant";
+  const title: string = r.name || "Restaurant";
   return (
     <div
       className={`${SCOPE} min-h-screen bg-[var(--color-surface)] text-[var(--color-on-surface)]`}

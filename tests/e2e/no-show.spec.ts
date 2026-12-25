@@ -55,9 +55,10 @@ test("from the setting to the paid fee: a card, a no-show, the fee and its row u
 
   // The owner switches it on.
   await page.goto(`${TEST_ORIGIN}/admin/settings?tab=booking`);
+  await page.getByRole("button", { name: "Mehr", exact: true }).click();
   await page.getByLabel("No-Show-Schutz").selectOption("card");
   await page.getByLabel("Betrag pro Person (€)").fill("25");
-  await page.getByLabel("Ab … Personen").fill("2");
+  await page.getByLabel("Ab … Personen", { exact: true }).fill("2");
   await expectNoHorizontalOverflow(page);
   await page.getByRole("button", { name: "Speichern" }).click();
   await expect(page.getByText("Gespeichert")).toBeVisible();

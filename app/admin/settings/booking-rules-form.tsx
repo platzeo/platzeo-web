@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { NumberInput } from "@/components/ui/number-input";
 import { parseNumberInput } from "@/lib/number-input";
+import { More } from "@/components/ui/more";
 import { Modal } from "@/components/ui/modal";
 import { api, ApiError } from "@/lib/api";
 import type { AdminRestaurant } from "@/lib/api-types";
@@ -73,6 +74,9 @@ const GUARANTEE_FIELDS: typeof NUMBER_FIELDS = [
   { key: "guaranteeDeadlineHours", label: "Kostenlos stornierbar bis … Std. vorher" },
   { key: "guaranteePayHours", label: "Zeit für Karte oder Anzahlung nach Ihrer Zusage (Std.)" },
 ];
+
+/** Fields that do not stand behind "Mehr". */
+const ALWAYS_SHOWN = ["maxPartySize", "defaultTurnoverMinutes", "minAdvanceHours", "maxAdvanceDays", "waitlistOfferMinutes"];
 
 type StayRow = { key: number; size: string; minutes: string };
 
@@ -213,6 +217,15 @@ function toPayload(s: FormState): { data: Record<string, unknown>; errors: Recor
   return { data, errors };
 }
 
+function Group({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="space-y-5">
+      <h4 className="font-display text-sm font-semibold text-[var(--color-on-surface)]">{title}</h4>
+      {children}
+    </div>
+  );
+}
+
 /** Booking rules tab of the settings. */
 export function BookingRulesForm({
   restaurant,
@@ -284,9 +297,19 @@ export function BookingRulesForm({
     );
   };
 
-  // What few restaurants change. Open when something in it is set or wrong.
-  const [moreOpened, setMoreOpened] = useState(restaurant.minPartySize > 1);
-  const more = moreOpened || !!(errors.minPartySize || errors.bufferMinutes || errors.tableWarningMinutes);
+  const toggle = (key: "waitlistEnabled" | "groupRequestsEnabled" | "areaChoiceEnabled", title: string, note: string) => (
+    <div className="flex items-center justify-between gap-4">
+      <div>
+        <p className="text-sm font-medium text-[var(--color-on-surface)]">{title}</p>
+        <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">{note}</p>
+      </div>
+      <Switch checked={form[key]} disabled={!canEdit} label={title} onChange={(on) => patch({ [key]: on })} />
+    </div>
+  );
+
+  // Behind "Mehr", which opens for an error in it and for the owner who comes back from Stripe.
+  const moreWrong = Object.keys(errors).some((key) => !ALWAYS_SHOWN.includes(key));
+  const [fromStripe] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).has("stripe"));
 
   const maxParty = wholeNumber(form.numbers.maxPartySize) ?? restaurant.maxPartySize;
   const requestAbove = wholeNumber(form.requestAbove);
@@ -301,287 +324,255 @@ export function BookingRulesForm({
       {!canEdit && <ReadOnlyNote what="die Buchungseinstellungen" />}
       <div className="space-y-5">
         <div className="grid grid-cols-1 @md:grid-cols-2 gap-4">
-          {number("minAdvanceHours")}
-          <Input
-            label="Für heute buchbar bis (Uhrzeit)"
-            type="time"
-            disabled={!canEdit}
-            value={form.sameDayCutoff}
-            onChange={(e) => patch({ sameDayCutoff: e.target.value }, "sameDayCutoff")}
-            error={errors.sameDayCutoff}
-          />
-        </div>
-        <div className="grid grid-cols-1 @md:grid-cols-2 gap-4">
-          {number("maxAdvanceDays")}
-          {number("slotIntervalMinutes")}
-        </div>
-        <div className="grid grid-cols-1 @md:grid-cols-2 gap-4">
           {number("maxPartySize")}
           {number("defaultTurnoverMinutes")}
+          {number("minAdvanceHours")}
+          {number("maxAdvanceDays")}
         </div>
-        <div className="grid grid-cols-1 @md:grid-cols-2 gap-4">{number("guestChangeHours")}</div>
-
-        {/* Stay per party size */}
-        <div>
-          <p className="text-sm font-medium text-[var(--color-on-surface-variant)] mb-1">
-            Aufenthaltsdauer nach Personenzahl
-          </p>
-          <p className="text-xs text-[var(--color-on-surface-variant)] mb-3">
-            Größere Runden bleiben länger. Tragen Sie hier ein, für welche Personenzahl eine andere Dauer als die
-            Aufenthaltsdauer oben gilt. Davon hängt ab, wie lange ein Tisch belegt ist und welche Uhrzeit die letzte buchbare ist.
-          </p>
-          <div className="space-y-2">
-            {form.stays.map((row, index) => (
-              <div key={row.key} className="flex items-end gap-3">
-                <div className="flex-1 min-w-0">
-                  <NumberInput
-                    id={`stay-size-${row.key}`}
-                    label={index === 0 ? "Personen" : undefined}
-                    aria-label={index === 0 ? undefined : `Personen, Zeile ${index + 1}`}
-                    min={1}
-                    max={BOOKING_RULE_BOUNDS.maxPartySize.max}
-                    disabled={!canEdit}
-                    text={row.size}
-                    onText={(text) =>
-                      patch({ stays: form.stays.map((s) => (s.key === row.key ? { ...s, size: text } : s)) }, "turnoverByPartySize")
-                    }
-                  />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <NumberInput
-                    id={`stay-minutes-${row.key}`}
-                    label={index === 0 ? "Dauer (Min.)" : undefined}
-                    aria-label={index === 0 ? undefined : `Dauer in Minuten, Zeile ${index + 1}`}
-                    min={BOOKING_RULE_BOUNDS.defaultTurnoverMinutes.min}
-                    max={BOOKING_RULE_BOUNDS.defaultTurnoverMinutes.max}
-                    disabled={!canEdit}
-                    text={row.minutes}
-                    onText={(text) =>
-                      patch({ stays: form.stays.map((s) => (s.key === row.key ? { ...s, minutes: text } : s)) }, "turnoverByPartySize")
-                    }
-                  />
-                </div>
-                <button
-                  type="button"
-                  aria-label={`Zeile ${index + 1} entfernen`}
-                  title="Zeile entfernen"
-                  disabled={!canEdit}
-                  onClick={() => patch({ stays: form.stays.filter((s) => s.key !== row.key) }, "turnoverByPartySize")}
-                  className="w-10 h-10 pointer-coarse:w-11 pointer-coarse:h-11 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors cursor-pointer flex-shrink-0 disabled:opacity-50"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            ))}
-            {errors.turnoverByPartySize && (
-              <p className="text-xs text-[var(--color-error)]" role="alert">{errors.turnoverByPartySize}</p>
-            )}
-            {canEdit && (
-              <button
-                type="button"
-                onClick={() => patch({ stays: [...form.stays, { key: nextRowKey++, size: "", minutes: "" }] })}
-                className="flex items-center gap-1.5 min-h-10 pointer-coarse:min-h-11 text-sm text-[var(--color-primary)] hover:underline cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Personenzahl hinzufügen
-              </button>
-            )}
-          </div>
-        </div>
-
-
         <Select
-          label="Bestätigungsmodus"
+          label="Bestätigung"
           value={form.confirmationMode}
           disabled={!canEdit}
           onChange={(e) => patch({ confirmationMode: e.target.value as FormState["confirmationMode"] })}
           options={[
-            { value: "instant", label: "Sofortbestätigung" },
-            { value: "request", label: "Anfragemodus (manuelle Freigabe)" },
+            { value: "instant", label: "Sofort bestätigen" },
+            { value: "request", label: "Auf Anfrage" },
           ]}
         />
-
-        {/* Request mode above a party size */}
-        <div className="py-3 border-t border-[var(--color-surface-container)]">
-          <div className="flex items-center justify-between gap-4">
-            <div>
-              <p className="text-sm font-medium text-[var(--color-on-surface)]">
-                Große Gruppen nur auf Anfrage
-              </p>
-              <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">
-                Reservierungen über einer Personenzahl werden nicht sofort bestätigt, sondern warten auf Ihre Freigabe.
-              </p>
-            </div>
-            <Switch
-              checked={form.requestLarge}
-              disabled={!canEdit}
-              label="Große Gruppen nur auf Anfrage"
-              onChange={(on) =>
-                patch(
-                  { requestLarge: on, requestAbove: on && form.requestAbove === "" ? String(Math.max(1, Math.min(8, maxParty - 1))) : form.requestAbove },
-                  "requestModeAbovePartySize",
-                )
-              }
-            />
-          </div>
-          {form.requestLarge && (
-            <div className="mt-3 max-w-[14rem]">
-              <NumberInput
-                label="Auf Anfrage ab mehr als … Personen"
-                required
-                min={1}
-                max={BOOKING_RULE_BOUNDS.maxPartySize.max}
-                disabled={!canEdit}
-                text={form.requestAbove}
-                onText={(text) => patch({ requestAbove: text }, "requestModeAbovePartySize")}
-                error={errors.requestModeAbovePartySize}
-              />
-            </div>
-          )}
-          {form.requestLarge && requestAbove !== null && (
-            <p className="text-xs text-[var(--color-on-surface-variant)] mt-2">
-              {form.confirmationMode === "request"
-                ? "Im Anfragemodus warten ohnehin alle Reservierungen auf Ihre Freigabe."
-                : requestAbove >= maxParty
-                  ? `Online sind höchstens ${maxParty} Personen buchbar, die Regel greift also nie.`
-                  : `Bis ${requestAbove} Personen wird sofort bestätigt, ab ${requestAbove + 1} Personen geht eine Anfrage ein.`}
-            </p>
-          )}
+        <div>
+          {toggle("waitlistEnabled", "Warteliste", "Ist ein Tag oder eine Uhrzeit voll, können sich Gäste eintragen. Wird ein passender Tisch frei, sagen wir Ihnen Bescheid und Sie bieten ihn an.")}
+          {form.waitlistEnabled && <div className="mt-3 max-w-[14rem]">{number("waitlistOfferMinutes")}</div>}
         </div>
 
-        <div className="flex items-center justify-between gap-4 py-3 border-t border-[var(--color-surface-container)]">
-          <div>
-            <p className="text-sm font-medium text-[var(--color-on-surface)]">
-              E-Mail-Verifizierung für Buchungen
-            </p>
-            <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">
-              Gäste müssen ihre E-Mail bestätigen, bevor die Reservierung abgeschlossen wird.
-              {form.guaranteeMode !== null && form.guaranteeMode !== "off" && " Das gilt nicht für Reservierungen mit Karte oder Anzahlung."}
-            </p>
-          </div>
-          <Switch
-            checked={form.requireEmailVerification}
-            disabled={!canEdit}
-            label="E-Mail-Verifizierung für Buchungen"
-            onChange={(on) => patch({ requireEmailVerification: on })}
-          />
-        </div>
-
-        {(
-          [
-            {
-              key: "waitlistEnabled",
-              title: "Warteliste",
-              note: "Ist ein Tag oder eine Uhrzeit voll, können sich Gäste eintragen. Wird ein passender Tisch frei, sagen wir Ihnen Bescheid und Sie bieten ihn an.",
-            },
-            {
-              key: "groupRequestsEnabled",
-              title: "Anfragen größerer Gruppen",
-              note: `Gruppen über ${maxParty} Personen können online mit einer Nachricht anfragen.`,
-            },
-            {
-              key: "areaChoiceEnabled",
-              title: "Gäste wählen den Bereich",
-              note: "Zum Beispiel Terrasse oder Gastraum, sobald es mehrere Bereiche mit online buchbaren Tischen gibt.",
-            },
-          ] as const
-        ).map(({ key, title, note }) => (
-          <div key={key} className="py-3 border-t border-[var(--color-surface-container)]">
-            <div className="flex items-center justify-between gap-4">
-              <div>
-                <p className="text-sm font-medium text-[var(--color-on-surface)]">{title}</p>
-                <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">{note}</p>
+        <More force={moreWrong || fromStripe}>
+          <div className="mt-4 space-y-10">
+            <Group title="Uhrzeiten">
+              <div className="grid grid-cols-1 @md:grid-cols-2 gap-4">
+                <Input
+                  label="Für heute buchbar bis (Uhrzeit)"
+                  type="time"
+                  disabled={!canEdit}
+                  value={form.sameDayCutoff}
+                  onChange={(e) => patch({ sameDayCutoff: e.target.value }, "sameDayCutoff")}
+                  error={errors.sameDayCutoff}
+                />
+                {number("slotIntervalMinutes")}
               </div>
-              <Switch checked={form[key]} disabled={!canEdit} label={title} onChange={(on) => patch({ [key]: on })} />
-            </div>
-            {key === "waitlistEnabled" && form.waitlistEnabled && (
-              <div className="mt-3 max-w-[14rem]">{number("waitlistOfferMinutes")}</div>
-            )}
-          </div>
-        ))}
-        <div className="space-y-4 py-3 border-t border-[var(--color-surface-container)]">
-          <div className="max-w-[14rem]">{number("noShowWarnAfter")}</div>
-          <div className="flex items-center justify-between gap-4">
-            <p className="text-sm font-medium text-[var(--color-on-surface)]">Online-Buchungen danach erst anfragen</p>
-            <Switch
-              checked={form.noShowAsksFirst}
-              disabled={!canEdit}
-              label="Online-Buchungen danach erst anfragen"
-              onChange={(on) => patch({ noShowAsksFirst: on })}
-            />
-          </div>
-          <div className="flex items-center justify-between gap-4">
-            <p className="text-sm font-medium text-[var(--color-on-surface)]">No-Shows von selbst markieren</p>
-            <Switch
-              checked={form.autoNoShow}
-              disabled={!canEdit}
-              label="No-Shows von selbst markieren"
-              onChange={(on) => patch({ autoNoShow: on }, "autoNoShowMinutes")}
-            />
-          </div>
-          {form.autoNoShow && <div className="max-w-[14rem]">{number("autoNoShowMinutes")}</div>}
-        </div>
-
-        {form.guaranteeMode !== null && (
-          <div className="py-3 border-t border-[var(--color-surface-container)] space-y-4">
-            {restaurant.guestPayments === "ready" || form.guaranteeMode !== "off" ? (
-              <Select
-                label="No-Show-Schutz"
-                value={form.guaranteeMode}
-                disabled={!canEdit}
-                onChange={(e) => patch({ guaranteeMode: e.target.value as GuaranteeMode }, "guaranteeMode")}
-                options={[
-                  { value: "off", label: "Aus" },
-                  { value: "card", label: "Karte hinterlegen" },
-                  { value: "deposit", label: "Anzahlung" },
-                ]}
-                error={errors.guaranteeMode}
-              />
-            ) : (
-              <p className="text-sm font-medium text-[var(--color-on-surface)]">No-Show-Schutz</p>
-            )}
-            {form.guaranteeMode !== "off" && (
-              <>
-                <div className="grid grid-cols-1 @md:grid-cols-2 gap-4">
-                  <Input
-                    label="Betrag pro Person (€)"
-                    inputMode="decimal"
+            </Group>
+            <Group title="Gruppen">
+              <div className="grid grid-cols-1 @md:grid-cols-2 gap-4">{number("minPartySize")}</div>
+              {/* Request mode above a party size */}
+              <div>
+                <div className="flex items-center justify-between gap-4">
+                  <div>
+                    <p className="text-sm font-medium text-[var(--color-on-surface)]">
+                      Große Gruppen nur auf Anfrage
+                    </p>
+                    <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">
+                      Reservierungen über einer Personenzahl werden nicht sofort bestätigt, sondern warten auf Ihre Zusage.
+                    </p>
+                  </div>
+                  <Switch
+                    checked={form.requestLarge}
                     disabled={!canEdit}
-                    value={form.guaranteeAmount}
-                    onChange={(e) => patch({ guaranteeAmount: e.target.value }, "guaranteeCentsPerPerson")}
-                    error={errors.guaranteeCentsPerPerson}
+                    label="Große Gruppen nur auf Anfrage"
+                    onChange={(on) =>
+                      patch(
+                        { requestLarge: on, requestAbove: on && form.requestAbove === "" ? String(Math.max(1, Math.min(8, maxParty - 1))) : form.requestAbove },
+                        "requestModeAbovePartySize",
+                      )
+                    }
                   />
-                  {number("guaranteeFromPartySize")}
-                  {number("guaranteeDeadlineHours")}
-                  {/* Groups ask first, and leave their card after the yes. */}
-                  {form.groupRequestsEnabled && number("guaranteePayHours")}
                 </div>
-                <p className="text-xs text-[var(--color-on-surface-variant)]">
-                  Eine hinterlegte Karte kostet nichts. Auf eingezogene Beträge fallen 1,5 % Platzeo-Gebühr und die Gebühren von Stripe an.
-                  Stripe behält seine Gebühr in der Regel auch bei einer Erstattung.
+                {form.requestLarge && (
+                  <div className="mt-3 max-w-[14rem]">
+                    <NumberInput
+                      label="Auf Anfrage ab mehr als … Personen"
+                      required
+                      min={1}
+                      max={BOOKING_RULE_BOUNDS.maxPartySize.max}
+                      disabled={!canEdit}
+                      text={form.requestAbove}
+                      onText={(text) => patch({ requestAbove: text }, "requestModeAbovePartySize")}
+                      error={errors.requestModeAbovePartySize}
+                    />
+                  </div>
+                )}
+                {form.requestLarge && requestAbove !== null && (
+                  <p className="text-xs text-[var(--color-on-surface-variant)] mt-2">
+                    {form.confirmationMode === "request"
+                      ? "Alle Reservierungen warten ohnehin auf Ihre Zusage."
+                      : requestAbove >= maxParty
+                        ? `Online sind höchstens ${maxParty} Personen buchbar, die Regel greift also nie.`
+                        : `Bis ${requestAbove} Personen wird sofort bestätigt, ab ${requestAbove + 1} Personen geht eine Anfrage ein.`}
+                  </p>
+                )}
+              </div>
+              {toggle("groupRequestsEnabled", "Anfragen größerer Gruppen", `Gruppen über ${maxParty} Personen können online mit einer Nachricht anfragen.`)}
+              {/* Stay per party size */}
+              <div>
+                <p className="text-sm font-medium text-[var(--color-on-surface-variant)] mb-1">
+                  Aufenthaltsdauer nach Personenzahl
                 </p>
-              </>
-            )}
-            <PaymentAccount state={restaurant.guestPayments} />
+                <p className="text-xs text-[var(--color-on-surface-variant)] mb-3">
+                  Größere Runden bleiben länger. Tragen Sie hier ein, für welche Personenzahl eine andere Dauer als die
+                  Aufenthaltsdauer oben gilt. Davon hängt ab, wie lange ein Tisch belegt ist und welche Uhrzeit die letzte buchbare ist.
+                </p>
+                <div className="space-y-2">
+                  {form.stays.map((row, index) => (
+                    <div key={row.key} className="flex items-end gap-3">
+                      <div className="flex-1 min-w-0">
+                        <NumberInput
+                          id={`stay-size-${row.key}`}
+                          label={index === 0 ? "Personen" : undefined}
+                          aria-label={index === 0 ? undefined : `Personen, Zeile ${index + 1}`}
+                          min={1}
+                          max={BOOKING_RULE_BOUNDS.maxPartySize.max}
+                          disabled={!canEdit}
+                          text={row.size}
+                          onText={(text) =>
+                            patch({ stays: form.stays.map((s) => (s.key === row.key ? { ...s, size: text } : s)) }, "turnoverByPartySize")
+                          }
+                        />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <NumberInput
+                          id={`stay-minutes-${row.key}`}
+                          label={index === 0 ? "Dauer (Min.)" : undefined}
+                          aria-label={index === 0 ? undefined : `Dauer in Minuten, Zeile ${index + 1}`}
+                          min={BOOKING_RULE_BOUNDS.defaultTurnoverMinutes.min}
+                          max={BOOKING_RULE_BOUNDS.defaultTurnoverMinutes.max}
+                          disabled={!canEdit}
+                          text={row.minutes}
+                          onText={(text) =>
+                            patch({ stays: form.stays.map((s) => (s.key === row.key ? { ...s, minutes: text } : s)) }, "turnoverByPartySize")
+                          }
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        aria-label={`Zeile ${index + 1} entfernen`}
+                        title="Zeile entfernen"
+                        disabled={!canEdit}
+                        onClick={() => patch({ stays: form.stays.filter((s) => s.key !== row.key) }, "turnoverByPartySize")}
+                        className="w-10 h-10 pointer-coarse:w-11 pointer-coarse:h-11 rounded-md flex items-center justify-center text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] transition-colors cursor-pointer flex-shrink-0 disabled:opacity-50"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ))}
+                  {errors.turnoverByPartySize && (
+                    <p className="text-xs text-[var(--color-error)]" role="alert">{errors.turnoverByPartySize}</p>
+                  )}
+                  {canEdit && (
+                    <button
+                      type="button"
+                      onClick={() => patch({ stays: [...form.stays, { key: nextRowKey++, size: "", minutes: "" }] })}
+                      className="flex items-center gap-1.5 min-h-10 pointer-coarse:min-h-11 text-sm text-[var(--color-primary)] hover:underline cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Personenzahl hinzufügen
+                    </button>
+                  )}
+                </div>
+              </div>
+            </Group>
+            <Group title="Gäste">
+              <div className="grid grid-cols-1 @md:grid-cols-2 gap-4">{number("guestChangeHours")}</div>
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <p className="text-sm font-medium text-[var(--color-on-surface)]">
+                    E-Mail bestätigen lassen
+                  </p>
+                  <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">
+                    Die Reservierung gilt erst, wenn der Gast den Link in der E-Mail geöffnet hat.
+                    {form.guaranteeMode !== null && form.guaranteeMode !== "off" && " Das gilt nicht für Reservierungen mit Karte oder Anzahlung."}
+                  </p>
+                </div>
+                <Switch
+                  checked={form.requireEmailVerification}
+                  disabled={!canEdit}
+                  label="E-Mail bestätigen lassen"
+                  onChange={(on) => patch({ requireEmailVerification: on })}
+                />
+              </div>
+              {toggle("areaChoiceEnabled", "Gäste wählen den Bereich", "Zum Beispiel Terrasse oder Gastraum, sobald es mehrere Bereiche mit online buchbaren Tischen gibt.")}
+            </Group>
+            <Group title="No-Shows">
+              <div className="space-y-4">
+                <div className="max-w-[14rem]">{number("noShowWarnAfter")}</div>
+                <div className="flex items-center justify-between gap-4">
+                  <p className="text-sm font-medium text-[var(--color-on-surface)]">Online-Buchungen danach erst anfragen</p>
+                  <Switch
+                    checked={form.noShowAsksFirst}
+                    disabled={!canEdit}
+                    label="Online-Buchungen danach erst anfragen"
+                    onChange={(on) => patch({ noShowAsksFirst: on })}
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-4">
+                  <p className="text-sm font-medium text-[var(--color-on-surface)]">No-Shows von selbst markieren</p>
+                  <Switch
+                    checked={form.autoNoShow}
+                    disabled={!canEdit}
+                    label="No-Shows von selbst markieren"
+                    onChange={(on) => patch({ autoNoShow: on }, "autoNoShowMinutes")}
+                  />
+                </div>
+                {form.autoNoShow && <div className="max-w-[14rem]">{number("autoNoShowMinutes")}</div>}
+              </div>
+              {form.guaranteeMode !== null && (
+                <div className="space-y-4">
+                  {restaurant.guestPayments === "ready" || form.guaranteeMode !== "off" ? (
+                    <Select
+                      label="No-Show-Schutz"
+                      value={form.guaranteeMode}
+                      disabled={!canEdit}
+                      onChange={(e) => patch({ guaranteeMode: e.target.value as GuaranteeMode }, "guaranteeMode")}
+                      options={[
+                        { value: "off", label: "Aus" },
+                        { value: "card", label: "Karte hinterlegen" },
+                        { value: "deposit", label: "Anzahlung" },
+                      ]}
+                      error={errors.guaranteeMode}
+                    />
+                  ) : (
+                    <p className="text-sm font-medium text-[var(--color-on-surface)]">No-Show-Schutz</p>
+                  )}
+                  {form.guaranteeMode !== "off" && (
+                    <>
+                      <div className="grid grid-cols-1 @md:grid-cols-2 gap-4">
+                        <Input
+                          label="Betrag pro Person (€)"
+                          inputMode="decimal"
+                          disabled={!canEdit}
+                          value={form.guaranteeAmount}
+                          onChange={(e) => patch({ guaranteeAmount: e.target.value }, "guaranteeCentsPerPerson")}
+                          error={errors.guaranteeCentsPerPerson}
+                        />
+                        {number("guaranteeFromPartySize")}
+                        {number("guaranteeDeadlineHours")}
+                        {/* Groups ask first, and leave their card after the yes. */}
+                        {form.groupRequestsEnabled && number("guaranteePayHours")}
+                      </div>
+                      <p className="text-xs text-[var(--color-on-surface-variant)]">
+                        Eine hinterlegte Karte kostet nichts. Auf eingezogene Beträge fallen 1,5 % Platzeo-Gebühr und die Gebühren von Stripe an.
+                        Stripe behält seine Gebühr in der Regel auch bei einer Erstattung.
+                      </p>
+                    </>
+                  )}
+                  <PaymentAccount state={restaurant.guestPayments} />
+                </div>
+              )}
+            </Group>
+            <Group title="Tische">
+              <div className="grid grid-cols-1 @md:grid-cols-2 gap-4">
+                {number("bufferMinutes")}
+                {number("tableWarningMinutes")}
+              </div>
+            </Group>
           </div>
-        )}
-
-        {more ? (
-          <div className="grid grid-cols-1 @md:grid-cols-2 gap-4">
-            {number("minPartySize")}
-            {number("bufferMinutes")}
-            {number("tableWarningMinutes")}
-          </div>
-        ) : (
-          <button
-            type="button"
-            aria-expanded={false}
-            onClick={() => setMoreOpened(true)}
-            className="min-h-10 pointer-coarse:min-h-11 text-sm text-[var(--color-primary)] hover:underline cursor-pointer"
-          >
-            Mehr
-          </button>
-        )}
+        </More>
       </div>
 
       <SaveRow

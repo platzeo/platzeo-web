@@ -7,6 +7,7 @@ import { parseEmbedOptions, resolveEmbedLook, usablePrimary, type EmbedSearchPar
 import { normalizeThemeMode } from "@/lib/booking-styling";
 import { getBookingStrings } from "@/lib/booking-i18n";
 import { closedPanelEmail, getPublicRestaurant } from "@/lib/public-restaurant";
+import { guestOrigin } from "@/lib/custom-domain/active";
 import { redirectOldSlugOrNotFound } from "@/lib/slug-redirects";
 
 /*
@@ -102,6 +103,7 @@ export default async function EmbedPage({ params, searchParams }: Props) {
       themeOverride={theme}
       primaryOverride={usablePrimary(opts.primary, theme ?? normalizeThemeMode(r.themeMode))}
       langOverride={opts.lang}
+      manageHref={`${await guestOrigin(slug)}/manage`}
       // A card is entered in a window of our own, never in a frame.
       formProps={{ paymentPlace: "window", ...(opts.selection ? { initialSelection: opts.selection } : {}) }}
     >

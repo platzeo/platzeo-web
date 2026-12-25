@@ -13,7 +13,7 @@ import { VAT_INCLUDED_SHORT } from "@/lib/billing/plans";
 export const metadata = marketingMetadata({
   title: "Funktionen: Reservierungen, Tische, Buchungsseite | platzeo.de",
   description:
-    "Was platzeo.de kann: Online-Reservierungen mit Schichten und Tischlogik, eine eigene Buchungsseite, Treueprogramm mit Wallet-Pässen, Rollen, Webhooks und API.",
+    "Was platzeo.de kann: Online-Reservierungen, Tischplan, Warteliste, eine eigene Buchungsseite, Treueprogramm mit Wallet-Pässen, Rollen und eine API.",
   path: "/features",
 });
 
@@ -22,9 +22,9 @@ const groups = [
     title: "Reservierungen",
     items: [
       {
-        title: "Intelligente Zeitslot-Logik",
+        title: "Freie Zeiten, die stimmen",
         description:
-          "Schichten, Kapazitäten und Turnover-Zeiten nach Personenanzahl, konfigurierbar pro Restaurant und pro Wochentag.",
+          "Was Gäste buchen können, ergibt sich aus Ihren Öffnungszeiten, den Tischen und der Personenzahl.",
       },
       {
         title: "Tischmanagement und Grundriss",

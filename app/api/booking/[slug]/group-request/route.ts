@@ -23,6 +23,7 @@ import {
   bookingFieldErrors,
   requestedBookingLang,
   resolveBookingLang,
+  phoneMissing,
 } from "@/lib/booking-errors";
 import { loadOpening } from "@/lib/closures";
 import { recordReservationCreated } from "@/lib/events";
@@ -60,6 +61,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const lang = formLang ?? houseLang;
   const { date, time, partySize, firstName, lastName } = input;
   const phone = input.phone ?? "";
+  const noPhone = phoneMissing(restaurant, phone, lang);
+  if (noPhone) return bookingErrorResponse("VALIDATION_FAILED", 400, lang, undefined, undefined, noPhone);
   const email = input.email.trim().toLowerCase();
 
   // A party that can book online books, one the house has no seats for calls.

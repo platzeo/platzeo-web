@@ -19,6 +19,7 @@ import { customCssProblem, isBookingFont } from "@/lib/booking-styling";
 import { FOREIGN_IMAGE_MESSAGE, isOwnImagePath } from "@/lib/own-image";
 import { signupDeadlineError } from "@/lib/event-signup-deadline";
 import { impressumSchema } from "@/lib/legal/impressum";
+import { REMINDER_SEND_AT_KEYS } from "@/lib/reminder-time";
 import { REVIEW_NOTICES } from "@/lib/reviews/rules";
 import {
   EVENT_CAPACITY_MESSAGE,
@@ -317,6 +318,7 @@ export const restaurantUpdateSchema = z.object({
   noShowWarnAfter: boundedRule("noShowWarnAfter").optional(),
   noShowAsksFirst: z.boolean().optional(),
   autoNoShowMinutes: boundedRule("autoNoShowMinutes").nullable().optional(),
+  reminderSendAt: z.enum(REMINDER_SEND_AT_KEYS, "Bitte wählen Sie eine der Möglichkeiten.").optional(),
   floorPlanElements: z.array(
     z.union([
       // Polyline (wall)
@@ -427,6 +429,7 @@ export const restaurantUpdateSchema = z.object({
   bookingLanguage: z.enum(["de", "en"]).optional(),
   // Form Fields
   phoneVisible: z.boolean().optional(),
+  phoneRequired: z.boolean().optional(),
   notesVisible: z.boolean().optional(),
   occasionVisible: z.boolean().optional(),
   // Same limits as the guest route (lib/booking-fields.ts): a chosen occasion

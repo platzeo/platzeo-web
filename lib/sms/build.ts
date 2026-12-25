@@ -13,7 +13,7 @@ import { eq } from "drizzle-orm";
 import { guestOrigin } from "@/lib/custom-domain/active";
 import { db } from "@/lib/db";
 import { organisations, reservationManageTokens, restaurants } from "@/lib/db/schema";
-import { dateStrInTz } from "@/lib/dates";
+import { visitDay } from "@/lib/reminder-time";
 import {
   earlierMessages,
   inQuestion,
@@ -103,7 +103,7 @@ export async function buildGuestText(row: GuestMailRow, now: Date): Promise<Buil
     date: reservation.date,
     time: reservation.time.slice(0, 5),
     partySize: reservation.partySize,
-    today: reservation.date === dateStrInTz(now),
+    day: visitDay(reservation.date, now),
     url,
   });
   return {

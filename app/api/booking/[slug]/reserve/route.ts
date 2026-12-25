@@ -53,6 +53,7 @@ import {
   bookingFieldErrors,
   requestedBookingLang,
   resolveBookingLang,
+  phoneMissing,
 } from "@/lib/booking-errors";
 // Which reservations hold a table, and when a table is not free right now,
 // is one rule for the whole product: lib/table-state.ts.
@@ -170,6 +171,8 @@ export async function POST(
   const { date, time, partySize, firstName, lastName } = parsed.data;
   const email = parsed.data.email.trim().toLowerCase();
   const phone = parsed.data.phone ?? "";
+  const noPhone = phoneMissing(restaurant, phone, lang);
+  if (noPhone) return bookingErrorResponse("VALIDATION_FAILED", 400, lang, undefined, CORS, noPhone);
 
   // Validate party size
   const partyReason = checkPartySize(restaurant, partySize);

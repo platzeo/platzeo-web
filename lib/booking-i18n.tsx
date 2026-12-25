@@ -44,6 +44,7 @@ export interface BookingStrings {
   lastName: string;
   email: string;
   phoneOptional: string;
+  phoneLabel: string;
   occasionOptional: string;
   pleaseSelect: string;
   notesLabel: string;
@@ -82,6 +83,7 @@ export interface BookingStrings {
   requiredFirstName: string;
   requiredLastName: string;
   requiredEmail: string;
+  requiredPhone: string;
   invalidEmail: string;
   /** Line under a restaurant's own confirmation text: where the mail went. */
   mailSentTo: (email: string) => string;
@@ -116,6 +118,7 @@ export interface BookingStrings {
   requestNow: string;
   /** Link under the booking form to the loyalty sign-up page. */
   loyaltyLink: string;
+  manageLink: string;
   statistics: string;
   /** `ads`: one of the services measures ads too, which the guest has to know. */
   statisticsAsk: (services: string, ads: boolean) => string;
@@ -165,6 +168,7 @@ const STRINGS: Record<"de" | "en", BookingStrings> = {
     lastName: "Nachname",
     email: "E-Mail",
     phoneOptional: "Telefon (optional)",
+    phoneLabel: "Telefon",
     occasionOptional: "Anlass (optional)",
     pleaseSelect: "Bitte wählen",
     notesLabel: "Besondere Wünsche",
@@ -211,6 +215,7 @@ const STRINGS: Record<"de" | "en", BookingStrings> = {
     requiredFirstName: "Vorname ist erforderlich",
     requiredLastName: "Nachname ist erforderlich",
     requiredEmail: "E-Mail ist erforderlich",
+    requiredPhone: "Telefon ist erforderlich",
     invalidEmail: "E-Mail-Adresse ist ungültig",
     mailSentTo: (email: string) => `Eine E-Mail dazu geht an ${email}.`,
     stepDateTime: "Datum & Zeit",
@@ -236,6 +241,7 @@ const STRINGS: Record<"de" | "en", BookingStrings> = {
       "Für diese Reservierung senden Sie eine Anfrage. Das Restaurant prüft sie und bestätigt Ihnen den Tisch per E-Mail.",
     requestNow: "Anfrage senden",
     loyaltyLink: "Treuekarte anfordern",
+    manageLink: "Reservierung ändern oder absagen",
     statistics: "Statistik",
     statisticsAsk: (services, ads) =>
       `Dürfen wir mit ${services} zählen, wie diese Seite genutzt wird${ads ? " und ob Anzeigen bei Facebook und Instagram zu Reservierungen führen" : ""}?`,
@@ -272,6 +278,7 @@ const STRINGS: Record<"de" | "en", BookingStrings> = {
     lastName: "Last name",
     email: "Email",
     phoneOptional: "Phone (optional)",
+    phoneLabel: "Phone",
     occasionOptional: "Occasion (optional)",
     pleaseSelect: "Please select",
     notesLabel: "Special requests",
@@ -318,6 +325,7 @@ const STRINGS: Record<"de" | "en", BookingStrings> = {
     requiredFirstName: "First name is required",
     requiredLastName: "Last name is required",
     requiredEmail: "E-mail is required",
+    requiredPhone: "Phone is required",
     invalidEmail: "This e-mail address is not valid",
     mailSentTo: (email: string) => `An e-mail about it goes to ${email}.`,
     stepDateTime: "Date & Time",
@@ -343,6 +351,7 @@ const STRINGS: Record<"de" | "en", BookingStrings> = {
       "For this reservation you send a request. The restaurant will check it and confirm your table by e-mail.",
     requestNow: "Send request",
     loyaltyLink: "Get a loyalty card",
+    manageLink: "Change or cancel a reservation",
     statistics: "Statistics",
     statisticsAsk: (services, ads) =>
       `May we use ${services} to count how this page is used${ads ? " and whether ads on Facebook and Instagram lead to reservations" : ""}?`,

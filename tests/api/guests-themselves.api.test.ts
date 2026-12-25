@@ -5,7 +5,7 @@
  */
 import { createHash, randomBytes } from "node:crypto";
 import { and, eq } from "drizzle-orm";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { addDaysStr, todayStr } from "@/lib/dates";
 import "../helpers/billing";
 import { login } from "../helpers/auth";
@@ -13,7 +13,7 @@ import { db, resetDb, schema, sql } from "../helpers/db";
 import { uniqueEmail } from "../helpers/env";
 import { createOwnedRestaurant, type OwnedRestaurant } from "../helpers/fixtures";
 import { CookieJar, request } from "../helpers/http";
-import { mailLink, waitForMail } from "../helpers/mailpit";
+import { mailLink, mailsTo, waitForMail } from "../helpers/mailpit";
 
 const { checkWaitlists } = await import("@/lib/waitlist");
 
@@ -349,5 +349,54 @@ describe("the guest account", () => {
     expect(foreign.location).toBe("/my");
     const page = await request("/my", { jar });
     expect(page.body).toContain(home.restaurant.name);
+  });
+});
+
+describe("a guest who lost the mail", () => {
+  const ask = (email: string) => request(`${base}/links`, { json: { email } });
+
+  it("gets a working link to what lies ahead, and a stranger learns nothing", async () => {
+    const mine = await reservation();
+    const past = await reservation({ date: addDaysStr(todayStr(), -3), tableId: T2 });
+    const cancelled = await reservation({ status: "cancelled", tableId: T2 });
+
+    const known = await ask(mine.email.toUpperCase());
+    const others = [await ask(uniqueEmail("niemand")), await ask(past.email), await ask(cancelled.email)];
+    expect(known.status, known.body).toBe(200);
+    for (const other of others) expect([other.status, other.body]).toEqual([known.status, known.body]);
+
+    const mail = await waitForMail({ to: mine.email, subject: "Ihre Links" });
+    const token = new URL(mail.links.find((l) => l.includes("/manage?token="))!).searchParams.get("token")!;
+    const opened = await request(`${base}/manage?token=${token}`);
+    expect(opened.json<Json>().reservation).toMatchObject({ date: DATE, partySize: 2 });
+    for (const email of [past.email, cancelled.email]) expect(await mailsTo(email)).toEqual([]);
+  });
+
+  it("is limited per address, whether or not it is known", async () => {
+    const mine = await reservation();
+    for (const email of [mine.email, uniqueEmail("niemand")]) {
+      const answers: number[] = [];
+      // From many connections, so only the limit of the address can refuse.
+      for (let i = 0; i < 10; i++) answers.push((await ask(email)).status);
+      expect(answers).toEqual([...Array(9).fill(200), 429]);
+    }
+  });
+});
+
+describe("the phone number", () => {
+  afterEach(() => db.update(schema.restaurants).set({ phoneVisible: true, phoneRequired: false }).where(eq(schema.restaurants.id, home.restaurant.id)));
+
+  it("is asked for where the restaurant requires it, and only there", async () => {
+    const set = (values: { phoneVisible: boolean; phoneRequired: boolean }) =>
+      db.update(schema.restaurants).set(values).where(eq(schema.restaurants.id, home.restaurant.id));
+    await set({ phoneVisible: true, phoneRequired: true });
+    const refused = await book({ phone: " " });
+    expect(refused.status).toBe(400);
+    expect(refused.json<Json>().fieldErrors.phone).toEqual({ code: "REQUIRED" });
+    expect(await active()).toHaveLength(0);
+    expect((await book({ phone: "+49 30 555000" })).status).toBe(201);
+    // Not shown to guests: nothing to require.
+    await set({ phoneVisible: false, phoneRequired: true });
+    expect((await book({ time: "20:00" })).status).toBe(201);
   });
 });

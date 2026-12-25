@@ -22,7 +22,7 @@ import { mayStorePicture } from "@/lib/restaurant-image";
 import { FOREIGN_IMAGE_MESSAGE } from "@/lib/own-image";
 import { shownConnections } from "@/lib/integrations/connections";
 import { isNewsletterKind } from "@/lib/integrations/services";
-import { compactImpressum, hasImprint } from "@/lib/legal/impressum";
+import { compactImpressum, hasImprint, profileFromImpressum } from "@/lib/legal/impressum";
 import { accountForPayment, paymentAccountOf } from "@/lib/payments/account";
 import { canCharge } from "@/lib/payments/account-state";
 import { paymentsConfigured } from "@/lib/payments/config";
@@ -65,6 +65,8 @@ const PERMISSION_BY_FIELD: Record<keyof RestaurantUpdate, RestaurantPermission> 
   noShowWarnAfter: "settings.booking_rules",
   noShowAsksFirst: "settings.booking_rules",
   autoNoShowMinutes: "settings.booking_rules",
+  // Set next to the texts for guests
+  reminderSendAt: "settings.profile",
   guaranteeMode: "settings.booking_rules",
   guaranteeCentsPerPerson: "settings.booking_rules",
   guaranteeFromPartySize: "settings.booking_rules",
@@ -95,6 +97,7 @@ const PERMISSION_BY_FIELD: Record<keyof RestaurantUpdate, RestaurantPermission> 
   footerText: "settings.booking_page",
   bookingLanguage: "settings.booking_page",
   phoneVisible: "settings.booking_page",
+  phoneRequired: "settings.booking_page",
   notesVisible: "settings.booking_page",
   occasionVisible: "settings.booking_page",
   occasionOptions: "settings.booking_page",
@@ -317,6 +320,12 @@ export async function PUT(request: NextRequest) {
   if (parsed.data.autoNoShowMinutes && before?.autoNoShowMinutes == null) updates.autoNoShowSince = new Date();
   // Empty fields are not stored; an emptied form clears the column.
   if (parsed.data.impressum !== undefined) updates.impressum = compactImpressum(parsed.data.impressum);
+  // What the Impressum says fills the empty fields of the profile.
+  const fromImpressum =
+    parsed.data.impressum && before && ctx.can("settings.profile")
+      ? profileFromImpressum(parsed.data.impressum, { ...before, ...parsed.data })
+      : {};
+  Object.assign(updates, fromImpressum);
 
   // Switching the booking page on is the same step as the last one of the
   // first-steps guide (POST /api/admin/setup), whichever screen it comes
@@ -431,7 +440,7 @@ export async function PUT(request: NextRequest) {
     });
   }
 
-  const sentFields = Object.keys(parsed.data) as (keyof RestaurantUpdate)[];
+  const sentFields = Object.keys({ ...parsed.data, ...fromImpressum }) as (keyof RestaurantUpdate)[];
   for (const [permission, action] of AUDIT_ACTION_BY_PERMISSION) {
     const fields = sentFields.filter((f) => PERMISSION_BY_FIELD[f] === permission);
     if (fields.length === 0) continue;

@@ -157,7 +157,7 @@ function Settings() {
           {activeTab === "notifications" && <NotificationsForm />}
 
           {/* ── What guests are sent, and in whose words ── */}
-          {activeTab === "messages" && <GuestMessages />}
+          {activeTab === "messages" && <GuestMessages restaurant={r} onSaved={setRestaurant} />}
 
           {/* ── Own account (name, login e-mail, password) ── */}
           {activeTab === "account" && <AccountSettings />}

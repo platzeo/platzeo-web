@@ -39,7 +39,7 @@ describe("the text", () => {
     date: "2027-01-15",
     time: "19:00",
     partySize: 4,
-    today: false,
+    day: "tomorrow",
     url: "https://rosmarin.platzeo.de/r/0123456789abcdefghijkl",
   };
 

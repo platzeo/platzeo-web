@@ -55,7 +55,7 @@ export type SetupStep = "hours" | "tables" | "imprint" | "bookingPage";
  * the booking page off. It goes live through one step only, `goLiveColumns`
  * after `goLiveProblem` said nothing is missing.
  */
-export const NEW_RESTAURANT = { status: "setup", bookingPageActive: false } as const;
+export const NEW_RESTAURANT = { status: "setup", bookingPageActive: false, phoneRequired: true } as const;
 
 /**
  * Is the booking page switched on, as guests experience it? A restaurant in

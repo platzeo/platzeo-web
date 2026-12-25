@@ -7,6 +7,7 @@ import { Check, Loader2, Plus, X, Copy, ClipboardCheck, ExternalLink, Monitor, S
 import { AdminHeader } from "@/components/admin/header";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
+import { More } from "@/components/ui/more";
 import { NumberInput } from "@/components/ui/number-input";
 import { Modal } from "@/components/ui/modal";
 import { FileUpload } from "@/components/ui/file-upload";
@@ -57,7 +58,7 @@ const TABS = [
   {
     id: "fields",
     label: "Formularfelder",
-    keys: ["phoneVisible", "notesVisible", "occasionVisible", "occasionOptions", "termsEnabled", "termsUrl", "newsletterEnabled", "newsletterLabel", "guestCountStyle", "timeSlotStyle", "customFields"],
+    keys: ["phoneVisible", "phoneRequired", "notesVisible", "occasionVisible", "occasionOptions", "termsEnabled", "termsUrl", "newsletterEnabled", "newsletterLabel", "guestCountStyle", "timeSlotStyle", "customFields"],
   },
   {
     id: "widgets",
@@ -396,11 +397,9 @@ function BookingPageEditor() {
   const ownDomain = customDomain?.domain ?? null;
   const bookingUrl =
     ownDomain?.state === "active" && !ownDomain.trouble ? ownNameOrigin(ownDomain.host) : restaurantOrigin(slug);
-  const widgetScriptTag = `<script async src="${rootOrigin()}/widget.js"></script>`;
-  // The embed keeps the platzeo address: visitors do not see it, and the form
+  // The form keeps the platzeo address: visitors do not see it, and the form
   // on the website outlives a change of the restaurant's domain.
-  const embedCode = `<iframe data-platzeo-embed src="${restaurantOrigin(slug)}/embed?id=platzeo-1" width="100%" height="720" style="border:none;width:100%;display:block;" title="Reservierung"></iframe>\n${widgetScriptTag}`;
-  const jsEmbedCode = `<div data-platzeo-booking="${slug}"></div>\n${widgetScriptTag}`;
+  const embedCode = `<div data-platzeo-booking="${slug}"></div>\n<script async src="${rootOrigin()}/widget.js"></script>`;
   const primaryInvalid = typeof r.primaryColor === "string" && r.primaryColor !== "" && !isValidHex(r.primaryColor);
   // Pictures as the booking page shows them: uploads of this restaurant or
   // pictures the app ships, never another restaurant's upload (S2LP-1).
@@ -701,34 +700,6 @@ function BookingPageEditor() {
                   />
                 </div>
 
-                <Select
-                  label="Kopfbereich"
-                  value={r.heroStyle ?? "gradient"}
-                  onChange={e => setField("heroStyle", e.target.value)}
-                  options={[
-                    { value: "gradient",   label: "Farbe" },
-                    { value: "fullwidth",  label: "Vollbreite" },
-                    { value: "compact",    label: "Kompakt" },
-                    { value: "sidebyside", label: "Nebeneinander" },
-                  ]}
-                />
-                {sidebysideWithoutImage && (
-                  <p className="text-xs text-[var(--color-on-surface-variant)] -mt-3">
-                    „Nebeneinander“ braucht ein Bild. Ohne Bild erscheint „Farbe“.
-                  </p>
-                )}
-
-                <Select
-                  label="Farbmodus"
-                  value={r.themeMode ?? "light"}
-                  onChange={e => setField("themeMode", e.target.value)}
-                  options={[
-                    { value: "light", label: "Hell" },
-                    { value: "dark",  label: "Dunkel" },
-                    { value: "auto",  label: "Automatisch" },
-                  ]}
-                />
-
                 <div>
                   <Select
                     label="Schriftart"
@@ -747,51 +718,83 @@ function BookingPageEditor() {
                   </p>
                 </div>
 
-                <NumberInput
-                  key={discards}
-                  label="Eckenradius (px)"
-                  value={r.cornerRadius ?? 8}
-                  min={0}
-                  max={24}
-                  required
-                  onChange={(n) => setField("cornerRadius", n)}
-                  onProblem={setRadiusProblem}
-                  error={fieldErrors.cornerRadius}
-                />
+                <More force={radiusProblem !== null || ["heroStyle", "themeMode", "cornerRadius", "buttonStyle", "customCss"].some((k) => k in fieldErrors)}>
+                  <div className="mt-3 space-y-5">
+                    <Select
+                      label="Kopfbereich"
+                      value={r.heroStyle ?? "gradient"}
+                      onChange={e => setField("heroStyle", e.target.value)}
+                      options={[
+                        { value: "gradient",   label: "Farbe" },
+                        { value: "fullwidth",  label: "Vollbreite" },
+                        { value: "compact",    label: "Kompakt" },
+                        { value: "sidebyside", label: "Nebeneinander" },
+                      ]}
+                    />
+                    {sidebysideWithoutImage && (
+                      <p className="text-xs text-[var(--color-on-surface-variant)] -mt-3">
+                        „Nebeneinander“ braucht ein Bild. Ohne Bild erscheint „Farbe“.
+                      </p>
+                    )}
 
-                <Select
-                  label="Schaltflächen"
-                  value={r.buttonStyle ?? "filled"}
-                  onChange={e => setField("buttonStyle", e.target.value)}
-                  options={[
-                    { value: "filled",   label: "Ausgefüllt" },
-                    { value: "outlined", label: "Umrandet" },
-                    { value: "soft",     label: "Sanft" },
-                  ]}
-                />
+                    <Select
+                      label="Farbmodus"
+                      value={r.themeMode ?? "light"}
+                      onChange={e => setField("themeMode", e.target.value)}
+                      options={[
+                        { value: "light", label: "Hell" },
+                        { value: "dark",  label: "Dunkel" },
+                        { value: "auto",  label: "Automatisch" },
+                      ]}
+                    />
 
-                <div className="flex flex-col gap-1">
-                  <label htmlFor="custom-css" className="text-sm font-medium text-[var(--color-on-surface-variant)]">
-                    Eigenes CSS
-                  </label>
-                  <p className="text-xs text-[var(--color-on-surface-variant)] mb-1">
-                    Fortgeschritten: Der Code wird in <code>.platzeo-booking-page {"{"} … {"}"}</code> eingebettet. Erlaubt sind daher
-                    CSS-Deklarationen (z.&nbsp;B. <code>letter-spacing: 0.02em;</code>) oder verschachtelte Regeln
-                    (CSS Nesting, z.&nbsp;B. <code>h1 {"{"} text-transform: uppercase; {"}"}</code>). Ganze Selektoren auf oberster Ebene funktionieren nicht.
-                    Bilder in <code>url(…)</code> müssen von Platzeo kommen (z.&nbsp;B. Ihr hochgeladenes Titelbild), nicht von anderen Servern.
-                  </p>
-                  <textarea
-                    id="custom-css"
-                    value={r.customCss ?? ""}
-                    onChange={e => setField("customCss", e.target.value)}
-                    rows={4}
-                    placeholder="letter-spacing: 0.02em;"
-                    spellCheck={false}
-                    aria-invalid={fieldErrors.customCss ? true : undefined}
-                    className="input-underline w-full py-2 text-xs pointer-coarse:text-base font-mono text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent resize-none"
-                  />
-                  <FieldError message={fieldErrors.customCss} />
-                </div>
+                    <NumberInput
+                      key={discards}
+                      label="Eckenradius (px)"
+                      value={r.cornerRadius ?? 8}
+                      min={0}
+                      max={24}
+                      required
+                      onChange={(n) => setField("cornerRadius", n)}
+                      onProblem={setRadiusProblem}
+                      error={fieldErrors.cornerRadius}
+                    />
+
+                    <Select
+                      label="Schaltflächen"
+                      value={r.buttonStyle ?? "filled"}
+                      onChange={e => setField("buttonStyle", e.target.value)}
+                      options={[
+                        { value: "filled",   label: "Ausgefüllt" },
+                        { value: "outlined", label: "Umrandet" },
+                        { value: "soft",     label: "Sanft" },
+                      ]}
+                    />
+
+                    <div className="flex flex-col gap-1">
+                      <label htmlFor="custom-css" className="text-sm font-medium text-[var(--color-on-surface-variant)]">
+                        Eigenes CSS
+                      </label>
+                      <p className="text-xs text-[var(--color-on-surface-variant)] mb-1">
+                        Fortgeschritten: Der Code wird in <code>.platzeo-booking-page {"{"} … {"}"}</code> eingebettet. Erlaubt sind daher
+                        CSS-Deklarationen (z.&nbsp;B. <code>letter-spacing: 0.02em;</code>) oder verschachtelte Regeln
+                        (CSS Nesting, z.&nbsp;B. <code>h1 {"{"} text-transform: uppercase; {"}"}</code>). Ganze Selektoren auf oberster Ebene funktionieren nicht.
+                        Bilder in <code>url(…)</code> müssen von Platzeo kommen (z.&nbsp;B. Ihr hochgeladenes Titelbild), nicht von anderen Servern.
+                      </p>
+                      <textarea
+                        id="custom-css"
+                        value={r.customCss ?? ""}
+                        onChange={e => setField("customCss", e.target.value)}
+                        rows={4}
+                        placeholder="letter-spacing: 0.02em;"
+                        spellCheck={false}
+                        aria-invalid={fieldErrors.customCss ? true : undefined}
+                        className="input-underline w-full py-2 text-xs pointer-coarse:text-base font-mono text-[var(--color-on-surface)] placeholder:text-[var(--color-outline)] bg-transparent resize-none"
+                      />
+                      <FieldError message={fieldErrors.customCss} />
+                    </div>
+                  </div>
+                </More>
               </div>
             </section>
           )}
@@ -823,38 +826,6 @@ function BookingPageEditor() {
                   error={fieldErrors.welcomeText}
                 />
 
-                <Input
-                  label="Formular-Überschrift"
-                  value={r.formHeading ?? ""}
-                  placeholder="Tisch reservieren"
-                  maxLength={BOOKING_TEXT_LIMITS.formHeading}
-                  onChange={e => setField("formHeading", e.target.value)}
-                  error={fieldErrors.formHeading}
-                />
-
-                <div>
-                  <p className="text-sm font-medium text-[var(--color-on-surface-variant)] mb-2">
-                    Schritt-Bezeichnungen
-                  </p>
-                  <div className="space-y-3">
-                    <Input
-                      label="Schritt 1"
-                      value={r.stepLabels?.step1 ?? ""}
-                      placeholder="Datum & Uhrzeit"
-                      maxLength={BOOKING_TEXT_LIMITS.stepLabel}
-                      onChange={e => setField("stepLabels", { ...(r.stepLabels ?? {}), step1: e.target.value })}
-                    />
-                    <Input
-                      label="Schritt 2"
-                      value={r.stepLabels?.step2 ?? ""}
-                      placeholder="Ihre Daten"
-                      maxLength={BOOKING_TEXT_LIMITS.stepLabel}
-                      onChange={e => setField("stepLabels", { ...(r.stepLabels ?? {}), step2: e.target.value })}
-                    />
-                  </div>
-                  <FieldError message={fieldErrors.stepLabels} />
-                </div>
-
                 <TextArea
                   id="confirmation-msg"
                   label="Bestätigungsnachricht"
@@ -875,16 +846,6 @@ function BookingPageEditor() {
                   maxLength={BOOKING_TEXT_LIMITS.pendingMsg}
                   placeholder="Ihre Anfrage wird geprüft. Sie erhalten eine Bestätigung per E-Mail."
                   error={fieldErrors.pendingMsg}
-                />
-
-                <TextArea
-                  id="footer-text"
-                  label="Footer-Text"
-                  value={r.footerText ?? ""}
-                  onChange={v => setField("footerText", v)}
-                  rows={2}
-                  maxLength={BOOKING_TEXT_LIMITS.footerText}
-                  error={fieldErrors.footerText}
                 />
 
                 <div className="space-y-3">
@@ -922,6 +883,52 @@ function BookingPageEditor() {
                     { value: "en", label: "Englisch" },
                   ]}
                 />
+
+                <More force={["formHeading", "stepLabels", "footerText"].some((k) => k in fieldErrors)}>
+                  <div className="mt-3 space-y-5">
+                    <Input
+                      label="Formular-Überschrift"
+                      value={r.formHeading ?? ""}
+                      placeholder="Tisch reservieren"
+                      maxLength={BOOKING_TEXT_LIMITS.formHeading}
+                      onChange={e => setField("formHeading", e.target.value)}
+                      error={fieldErrors.formHeading}
+                    />
+
+                    <div>
+                      <p className="text-sm font-medium text-[var(--color-on-surface-variant)] mb-2">
+                        Schritt-Bezeichnungen
+                      </p>
+                      <div className="space-y-3">
+                        <Input
+                          label="Schritt 1"
+                          value={r.stepLabels?.step1 ?? ""}
+                          placeholder="Datum & Uhrzeit"
+                          maxLength={BOOKING_TEXT_LIMITS.stepLabel}
+                          onChange={e => setField("stepLabels", { ...(r.stepLabels ?? {}), step1: e.target.value })}
+                        />
+                        <Input
+                          label="Schritt 2"
+                          value={r.stepLabels?.step2 ?? ""}
+                          placeholder="Ihre Daten"
+                          maxLength={BOOKING_TEXT_LIMITS.stepLabel}
+                          onChange={e => setField("stepLabels", { ...(r.stepLabels ?? {}), step2: e.target.value })}
+                        />
+                      </div>
+                      <FieldError message={fieldErrors.stepLabels} />
+                    </div>
+
+                    <TextArea
+                      id="footer-text"
+                      label="Footer-Text"
+                      value={r.footerText ?? ""}
+                      onChange={v => setField("footerText", v)}
+                      rows={2}
+                      maxLength={BOOKING_TEXT_LIMITS.footerText}
+                      error={fieldErrors.footerText}
+                    />
+                  </div>
+                </More>
               </div>
             </section>
           )}
@@ -933,11 +940,21 @@ function BookingPageEditor() {
                 Formularfelder
               </h3>
               <div className="space-y-1">
-                <ToggleRow
-                  label="Telefonnummer anzeigen"
-                  checked={r.phoneVisible ?? true}
-                  onChange={v => setField("phoneVisible", v)}
-                />
+                <div className="pb-3">
+                  <Select
+                    label="Telefonnummer"
+                    value={r.phoneVisible === false ? "off" : r.phoneRequired ? "required" : "optional"}
+                    onChange={e => {
+                      setField("phoneVisible", e.target.value !== "off");
+                      setField("phoneRequired", e.target.value === "required");
+                    }}
+                    options={[
+                      { value: "off",      label: "Nicht fragen" },
+                      { value: "optional", label: "Freiwillig" },
+                      { value: "required", label: "Pflichtfeld" },
+                    ]}
+                  />
+                </div>
 
                 <ToggleRow
                   label="Notizen anzeigen"
@@ -1063,12 +1080,12 @@ function BookingPageEditor() {
           {activeTab === "widgets" && (
             <section className="max-w-lg space-y-6">
               <h3 className="font-display text-base font-semibold text-[var(--color-on-surface)] mb-4">
-                Widgets & Integration
+                Widgets
               </h3>
               <div className="space-y-6">
                 <div>
                   <label htmlFor="booking-link" className="text-sm font-medium text-[var(--color-on-surface-variant)] block mb-2">
-                    Direkter Buchungslink
+                    Link zur Buchungsseite
                   </label>
                   <div className="flex items-center gap-2">
                     <input
@@ -1093,102 +1110,69 @@ function BookingPageEditor() {
 
                 <div>
                   <label htmlFor="embed-code" className="text-sm font-medium text-[var(--color-on-surface-variant)] block mb-2">
-                    Embed-Code (iFrame)
+                    Formular auf Ihrer Website
                   </label>
-                  <p className="text-xs text-[var(--color-on-surface-variant)] leading-relaxed mb-3">
-                    Das Script passt die Höhe des iFrames automatisch an den Inhalt an – kein Scrollen im Formular.
-                  </p>
                   <textarea
                     id="embed-code"
                     readOnly
                     value={embedCode}
-                    rows={5}
-                    className="input-underline pointer-coarse:min-h-11 w-full py-2 text-sm text-[var(--color-on-surface)] bg-transparent resize-none [field-sizing:content] font-mono text-xs pointer-coarse:text-base"
-                  />
-                  <p className="text-xs text-[var(--color-on-surface-variant)] leading-relaxed mt-2">
-                    Optionen als URL-Parameter, z.&nbsp;B. <code>/embed?id=platzeo-1&amp;compact=1</code>:
-                    {" "}<code>compact=1</code> (ohne Kopfbereich, nur Formular),
-                    {" "}<code>theme=dark</code> oder <code>theme=auto</code> (Farbmodus),
-                    {" "}<code>lang=en</code> (Sprache),
-                    {" "}<code>primary=1a73e8</code> (Primärfarbe),
-                    {" "}<code>seamless=1</code> (ohne eigenen Hintergrund, der Ihrer Seite scheint durch).
-                    Mit <code>seamless=1</code> richtet sich der Farbmodus nach dem Hintergrund Ihrer Seite, solange
-                    das Script mit eingebunden ist. Ohne das Script, bei einem Hintergrundbild oder einem Verlauf von
-                    hell nach dunkel geben Sie <code>theme=light</code> oder <code>theme=dark</code> selbst an. Fehlt
-                    die Angabe, ist das Formular hell, oder es behält seinen eigenen Hintergrund.
-                    Bei mehreren iFrames auf einer Seite jedem eine eigene <code>id</code> geben.
-                  </p>
-                  <div className="mt-2">
-                    <CopyButton copied={copied === "embed"} label="Code kopieren" onClick={() => copyToClipboard(embedCode, "embed")} />
-                  </div>
-                </div>
-
-                <div>
-                  <label htmlFor="js-embed-code" className="text-sm font-medium text-[var(--color-on-surface-variant)] block mb-2">
-                    JavaScript Widget
-                  </label>
-                  <p className="text-xs text-[var(--color-on-surface-variant)] leading-relaxed mb-3">
-                    Die kürzeste Variante: Das Script setzt das Buchungsformular an die Stelle des <code>div</code> und
-                    passt die Höhe automatisch an. Technisch ist auch das ein iFrame, das CSS Ihrer Website wirkt
-                    darin also nicht; Farben, Schrift und eigenes CSS stellen Sie hier unter „Design & Layout“ ein.
-                  </p>
-                  <textarea
-                    id="js-embed-code"
-                    readOnly
-                    value={jsEmbedCode}
                     rows={3}
                     className="input-underline pointer-coarse:min-h-11 w-full py-2 text-sm text-[var(--color-on-surface)] bg-transparent resize-none [field-sizing:content] font-mono text-xs pointer-coarse:text-base"
                   />
-                  <div className="mt-2">
-                    <CopyButton copied={copied === "jsEmbed"} label="Code kopieren" onClick={() => copyToClipboard(jsEmbedCode, "jsEmbed")} />
+                  <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1">
+                    <CopyButton copied={copied === "embed"} label="Code kopieren" onClick={() => copyToClipboard(embedCode, "embed")} />
+                    <a
+                      href="/dokumentation/js-widget"
+                      target="_blank"
+                      rel="noopener"
+                      className="inline-flex min-h-10 pointer-coarse:min-h-11 items-center text-sm text-[var(--color-primary)] hover:underline"
+                    >
+                      Anleitung
+                    </a>
                   </div>
                 </div>
 
-                {/* Social / SEO (Open Graph) */}
-                <div className="pt-6 border-t border-[var(--color-surface-container)] space-y-5">
-                  <div>
-                    <h4 className="font-display text-sm font-semibold text-[var(--color-on-surface)]">
-                      Soziale Medien & SEO
-                    </h4>
-                    <p className="text-xs text-[var(--color-on-surface-variant)] mt-1">
+                <More label="Soziale Medien & Suche" force={"ogTitle" in fieldErrors || "ogDescription" in fieldErrors}>
+                  <div className="mt-3 space-y-5">
+                    <p className="text-xs text-[var(--color-on-surface-variant)]">
                       Wie die Buchungsseite beim Teilen (z.&nbsp;B. WhatsApp, Facebook) und in Suchmaschinen erscheint.
                     </p>
-                  </div>
 
-                  <Input
-                    label="Titel beim Teilen"
-                    value={r.ogTitle ?? ""}
-                    placeholder={r.pageTitle || r.name || "Tisch reservieren"}
-                    maxLength={BOOKING_TEXT_LIMITS.ogTitle}
-                    onChange={e => setField("ogTitle", e.target.value)}
-                    error={fieldErrors.ogTitle}
-                  />
-
-                  <TextArea
-                    id="og-description"
-                    label="Beschreibung beim Teilen"
-                    value={r.ogDescription ?? ""}
-                    onChange={v => setField("ogDescription", v)}
-                    rows={2}
-                    maxLength={BOOKING_TEXT_LIMITS.ogDescription}
-                    placeholder={r.welcomeText || "Reservieren Sie ganz einfach online einen Tisch."}
-                    error={fieldErrors.ogDescription}
-                  />
-
-                  <div>
-                    <p className="text-sm font-medium text-[var(--color-on-surface-variant)] mb-2">
-                      Vorschaubild
-                    </p>
-                    <FileUpload
-                      currentUrl={picture(r.ogImageUrl)}
-                      {...upload("og")}
-                      recommendation="Empfohlen: 1200 × 630 px"
+                    <Input
+                      label="Titel beim Teilen"
+                      value={r.ogTitle ?? ""}
+                      placeholder={r.pageTitle || r.name || "Tisch reservieren"}
+                      maxLength={BOOKING_TEXT_LIMITS.ogTitle}
+                      onChange={e => setField("ogTitle", e.target.value)}
+                      error={fieldErrors.ogTitle}
                     />
-                    <p className="text-xs text-[var(--color-on-surface-variant)] mt-1">
-                      Ohne eigenes Bild wird das Titelbild verwendet.
-                    </p>
+
+                    <TextArea
+                      id="og-description"
+                      label="Beschreibung beim Teilen"
+                      value={r.ogDescription ?? ""}
+                      onChange={v => setField("ogDescription", v)}
+                      rows={2}
+                      maxLength={BOOKING_TEXT_LIMITS.ogDescription}
+                      placeholder={r.welcomeText || "Reservieren Sie ganz einfach online einen Tisch."}
+                      error={fieldErrors.ogDescription}
+                    />
+
+                    <div>
+                      <p className="text-sm font-medium text-[var(--color-on-surface-variant)] mb-2">
+                        Vorschaubild
+                      </p>
+                      <FileUpload
+                        currentUrl={picture(r.ogImageUrl)}
+                        {...upload("og")}
+                        recommendation="Empfohlen: 1200 × 630 px"
+                      />
+                      <p className="text-xs text-[var(--color-on-surface-variant)] mt-1">
+                        Ohne eigenes Bild wird das Titelbild verwendet.
+                      </p>
+                    </div>
                   </div>
-                </div>
+                </More>
               </div>
             </section>
           )}

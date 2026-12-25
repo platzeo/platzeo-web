@@ -1,4 +1,5 @@
 import { escapeHtml, escapeUrl } from "@/lib/security";
+import { VISIT_DAY, type VisitDay } from "@/lib/reminder-time";
 import { getLoyaltyStrings } from "@/lib/loyalty/guest-i18n";
 import { checkoutTexts } from "@/lib/tickets/terms";
 import { ownTextParts, type OwnTexts } from "@/lib/events/mail/guest-texts/rules";
@@ -22,8 +23,8 @@ export interface ReservationEmailData {
   customFields?: { label: string; value: string }[] | null;
   /** What became of a card or a deposit, or its terms. */
   payment?: string | null;
-  /** The visit is today: a reminder that got through late must not say "tomorrow". */
-  today?: boolean;
+  /** How far away the visit is: a reminder that got through late must not say "tomorrow". */
+  day?: VisitDay;
   /** Pages that take the visit over into a calendar. */
   calendarLinks?: { google: string; outlook: string; file: string };
   /** The reminder: the page where one tap says "we are coming". */
@@ -126,9 +127,9 @@ const COPY = {
     },
     reminder: {
       kicker: "Erinnerung",
-      title: (today?: boolean) => (today ? "Wir freuen uns auf heute" : "Wir freuen uns auf morgen"),
-      intro: (r: string, today?: boolean) =>
-        `eine kurze Erinnerung an Ihre Reservierung <strong>${today ? "heute" : "morgen"}</strong> bei <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong>. Das Team freut sich auf Ihren Besuch.`,
+      title: (day: VisitDay = "tomorrow") => `Wir freuen uns auf ${h(VISIT_DAY.de[day])}`,
+      intro: (r: string, day: VisitDay = "tomorrow") =>
+        `eine kurze Erinnerung an Ihre Reservierung <strong>${h(VISIT_DAY.de[day])}</strong> bei <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong>. Das Team freut sich auf Ihren Besuch.`,
       contact: "Bei Fragen erreichen Sie",
       coming: "Wir kommen",
       other: "Ändern oder absagen",
@@ -141,9 +142,9 @@ const COPY = {
     },
     unanswered: {
       kicker: "Anfrage noch offen",
-      title: (today?: boolean) => `Ihre Anfrage f&uuml;r ${today ? "heute" : "morgen"} ist noch nicht best&auml;tigt`,
-      intro: (r: string, today?: boolean) =>
-        `<strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> hat Ihre Reservierungsanfrage f&uuml;r <strong>${today ? "heute" : "morgen"}</strong> noch nicht beantwortet. Sie ist deshalb noch <strong>keine best&auml;tigte Reservierung</strong>. Wir haben das Restaurant gerade noch einmal an Ihre Anfrage erinnert. Sobald es antwortet, erhalten Sie eine E-Mail.`,
+      title: (day: VisitDay = "tomorrow") => `Ihre Anfrage f&uuml;r ${h(VISIT_DAY.de[day])} ist noch nicht best&auml;tigt`,
+      intro: (r: string, day: VisitDay = "tomorrow") =>
+        `<strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> hat Ihre Reservierungsanfrage f&uuml;r <strong>${h(VISIT_DAY.de[day])}</strong> noch nicht beantwortet. Sie ist deshalb noch <strong>keine best&auml;tigte Reservierung</strong>. Wir haben das Restaurant gerade noch einmal an Ihre Anfrage erinnert. Sobald es antwortet, erhalten Sie eine E-Mail.`,
       contact: "Wenn Sie vorher Gewissheit brauchen, erreichen Sie",
     },
     expired: {
@@ -287,9 +288,9 @@ const COPY = {
     },
     reminder: {
       kicker: "Reminder",
-      title: (today?: boolean) => (today ? "See you today" : "See you tomorrow"),
-      intro: (r: string, today?: boolean) =>
-        `a quick reminder of your reservation <strong>${today ? "today" : "tomorrow"}</strong> at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong>. The team looks forward to your visit.`,
+      title: (day: VisitDay = "tomorrow") => `See you ${VISIT_DAY.en[day]}`,
+      intro: (r: string, day: VisitDay = "tomorrow") =>
+        `a quick reminder of your reservation <strong>${VISIT_DAY.en[day]}</strong> at <strong style="color:${TEXT_PRIMARY};">${h(r)}</strong>. The team looks forward to your visit.`,
       contact: "For questions, please contact",
       coming: "We are coming",
       other: "Change or cancel",
@@ -302,9 +303,9 @@ const COPY = {
     },
     unanswered: {
       kicker: "Request still open",
-      title: (today?: boolean) => `Your request for ${today ? "today" : "tomorrow"} is not confirmed yet`,
-      intro: (r: string, today?: boolean) =>
-        `<strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> has not answered your reservation request for <strong>${today ? "today" : "tomorrow"}</strong> yet. It is therefore <strong>not a confirmed reservation</strong>. We have just reminded the restaurant of your request. You will receive an e-mail as soon as it answers.`,
+      title: (day: VisitDay = "tomorrow") => `Your request for ${VISIT_DAY.en[day]} is not confirmed yet`,
+      intro: (r: string, day: VisitDay = "tomorrow") =>
+        `<strong style="color:${TEXT_PRIMARY};">${h(r)}</strong> has not answered your reservation request for <strong>${VISIT_DAY.en[day]}</strong> yet. It is therefore <strong>not a confirmed reservation</strong>. We have just reminded the restaurant of your request. You will receive an e-mail as soon as it answers.`,
       contact: "If you need to be sure before that, please contact",
     },
     expired: {
@@ -786,9 +787,9 @@ export function bookingUnansweredHtml(data: ReservationEmailData): string {
   const c = copy(data.lang);
   return layout(`
     ${kicker(c.unanswered.kicker, "#b8860b")}
-    ${headline(c.unanswered.title(data.today))}
+    ${headline(c.unanswered.title(data.day))}
     ${paragraph(c.greeting(data.guestName))}
-    ${paragraph(c.unanswered.intro(data.restaurantName, data.today))}
+    ${paragraph(c.unanswered.intro(data.restaurantName, data.day))}
     ${detailsBlock(data)}
     ${manageBlock(data.manageUrl, data.lang)}
     ${restaurantContactLine(data, c.unanswered.contact)}
@@ -817,9 +818,9 @@ export function bookingReminderHtml(data: ReservationEmailData): string {
   const c = copy(data.lang);
   return layout(`
     ${kicker(c.reminder.kicker)}
-    ${headline(c.reminder.title(data.today))}
+    ${headline(c.reminder.title(data.day))}
     ${paragraph(c.greeting(data.guestName))}
-    ${paragraph(c.reminder.intro(data.restaurantName, data.today))}
+    ${paragraph(c.reminder.intro(data.restaurantName, data.day))}
     ${ownText(data, "above")}
     ${detailsBlock(data)}
     ${data.comingUrl ? primaryButton(data.comingUrl, c.reminder.coming) : ""}

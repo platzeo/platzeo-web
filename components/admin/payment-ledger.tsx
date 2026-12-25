@@ -95,7 +95,7 @@ export function PaymentLedger() {
         <p className="text-sm text-[var(--color-on-surface)]">
           Es ist kein Stripe-Konto verbunden.{" "}
           {can("settings.booking_rules") && (
-            <Link href="/admin/settings?tab=booking" className="text-[var(--color-primary)] underline underline-offset-4">Zu den Buchungseinstellungen</Link>
+            <Link href="/admin/settings?tab=booking&stripe=account" className="text-[var(--color-primary)] underline underline-offset-4">Zu den Buchungseinstellungen</Link>
           )}
         </p>
       ) : (

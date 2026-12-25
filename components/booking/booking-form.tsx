@@ -267,6 +267,7 @@ export interface BookingFormProps {
   minPartySize?: number;
   maxPartySize: number;
   phoneVisible?: boolean;
+  phoneRequired?: boolean;
   notesVisible?: boolean;
   occasionVisible?: boolean;
   occasionOptions?: string[] | null;
@@ -347,6 +348,7 @@ export function BookingForm({
   minPartySize = 1,
   maxPartySize,
   phoneVisible = true,
+  phoneRequired = false,
   notesVisible = true,
   occasionVisible = false,
   occasionOptions,
@@ -588,6 +590,7 @@ export function BookingForm({
       if (!v) return t.requiredEmail;
       return isEmail(v) ? null : t.invalidEmail;
     }
+    if (field === "phone" && phoneVisible && phoneRequired) return v ? null : t.requiredPhone;
     return null;
   }
 
@@ -603,7 +606,7 @@ export function BookingForm({
 
   function validateGuestStep(): boolean {
     const filtered: Record<string, string> = {};
-    for (const f of ["firstName", "lastName", "email"] as const) {
+    for (const f of ["firstName", "lastName", "email", "phone"] as const) {
       const message = guestFieldError(f, booking[f]);
       if (message) filtered[f] = message;
     }
@@ -1070,7 +1073,7 @@ export function BookingForm({
 
   const contact = { firstName: booking.firstName, lastName: booking.lastName, email: booking.email, phone: booking.phone };
   const asideProps = {
-    house: { slug, lang, phoneVisible, restaurantName, privacyUrl, asksForReview },
+    house: { slug, lang, phoneVisible, phoneRequired, restaurantName, privacyUrl, asksForReview },
     contact,
     onContact: (next: typeof contact) => setBooking((b) => ({ ...b, ...next })),
     onBack: () => setAside(null),
@@ -1381,10 +1384,11 @@ export function BookingForm({
               name="phone"
               autoComplete="tel"
               inputMode="tel"
-              label={t.phoneOptional}
+              label={phoneRequired ? t.phoneLabel : t.phoneOptional}
               type="tel"
               value={booking.phone}
               onChange={(e) => setBooking((b) => ({ ...b, phone: e.target.value }))}
+              onBlur={(e) => validateField("phone", e.target.value)}
               placeholder="+49 151 …"
               error={errors.phone}
             />

@@ -20,6 +20,7 @@ import {
   bookingFieldErrors,
   requestedBookingLang,
   resolveBookingLang,
+  phoneMissing,
 } from "@/lib/booking-errors";
 import { clientIp } from "@/lib/security";
 import { waitlistJoinSchema } from "@/lib/validations";
@@ -51,6 +52,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const input = parsed.data;
   const formLang = input.lang ?? requested ?? null;
   const lang = formLang ?? houseLang;
+
+  const noPhone = phoneMissing(restaurant, input.phone, lang);
+  if (noPhone) return bookingErrorResponse("VALIDATION_FAILED", 400, lang, undefined, undefined, noPhone);
 
   const now = new Date();
   if (!restaurant.waitlistEnabled) return bookingErrorResponse("WAITLIST_DISABLED", 403, lang);

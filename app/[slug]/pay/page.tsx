@@ -31,7 +31,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   if (!r) return {};
   const query = await searchParams;
   const lang = storedGuestLang(query.lang) ?? resolveBookingLang(r.bookingLanguage);
-  return { title: `${headingOf(query, lang)} – ${r.pageTitle || r.name}` };
+  return { title: `${headingOf(query, lang)} – ${r.name}` };
 }
 
 /** `for=fee`: the link of the mail about a declined fee. `for=ticket`: an event or an activity. */
@@ -57,7 +57,7 @@ export default async function PayPage({ params, searchParams }: Props) {
     documentBackground: "surface",
     themeMode: vars.themeMode,
   });
-  const title: string = r.pageTitle || r.name || "Restaurant";
+  const title: string = r.name || "Restaurant";
 
   return (
     <div

@@ -302,7 +302,7 @@ function BillingContent({
                   {portal.pending ? "Einen Moment …" : "Zahlungsmittel prüfen"}
                 </Button>
               )}
-            {!o.subscription.exists && (
+            {!o.subscription.exists && !payLater && (
               <Button
                 variant={o.status === "trialing" ? "secondary" : "primary"}
                 onClick={() => document.getElementById("plans")?.scrollIntoView({ block: "start" })}

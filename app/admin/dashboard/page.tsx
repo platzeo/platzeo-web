@@ -6,6 +6,7 @@ import { ExternalLink, Copy, Check, Loader2 } from "lucide-react";
 import { AdminHeader, QuickAddButton, QuickWalkInButton } from "@/components/admin/header";
 import { StatusLabel, StatusDot } from "@/components/ui/status-label";
 import { Button } from "@/components/ui/button";
+import { More } from "@/components/ui/more";
 import { useAdminStore, mapApiReservation } from "@/lib/store";
 import { adminErrorMessage } from "@/lib/admin-errors";
 import type { Reservation, Table } from "@/lib/types";
@@ -263,13 +264,40 @@ export default function DashboardPage() {
         ? "für heute, warten auf Bestätigung"
         : `${openToday} für heute, ${openLater} für später`;
 
-  // The parties still at their tables from the evening before come first: a
+  // The parties still at their tables from the evening before are here too: a
   // service that runs past midnight has not ended because the date changed.
-  const sorted = [
+  const byTime = [...reservations].sort((a, b) => a.time.localeCompare(b.time));
+  const isDone = (r: Reservation) => ["completed", "cancelled", "no_show"].includes(r.status);
+  const done = byTime.filter(isDone);
+  // Who is still to come, then who sits at a table.
+  const current = [
+    ...byTime.filter((r) => !isDone(r) && r.status !== "seated"),
     ...seatedNow(stillSeated, now),
-    ...[...reservations].sort((a, b) => a.time.localeCompare(b.time)),
+    ...byTime.filter((r) => r.status === "seated"),
   ];
   const yesterday = addDaysStr(todayStr(), -1);
+
+  const todayRow = (reservation: Reservation) => (
+    <li key={reservation.id} className="border-b border-[var(--color-surface-container-low)] last:border-0">
+      <ReservationRow
+        reservation={reservation}
+        when={
+          <>
+            <span className="block font-display text-sm font-semibold text-[var(--color-on-surface)]">{reservation.time}</span>
+            {reservation.date < todayStr() && (
+              <span className="block text-xs text-[var(--color-on-surface-variant)]">
+                {reservation.date === yesterday ? "gestern" : germanDayMonth(reservation.date)}
+              </span>
+            )}
+          </>
+        }
+        whenWidth="w-12"
+        tables={tables}
+        now={now}
+        onOpen={openReservationDetail}
+      />
+    </li>
+  );
 
   // A day whose list did not arrive is not a day with 0 reservations: the
   // figures say so instead of counting an empty list.
@@ -344,7 +372,7 @@ export default function DashboardPage() {
               </h2>
               {!reservationsError && (
                 <span className="text-xs text-[var(--color-outline)]">
-                  {sorted.length} {sorted.length === 1 ? "Eintrag" : "Einträge"}
+                  {current.length} {current.length === 1 ? "Eintrag" : "Einträge"}
                 </span>
               )}
             </div>
@@ -361,34 +389,21 @@ export default function DashboardPage() {
                 <Loader2 className="w-4 h-4 animate-spin" />
                 Reservierungen werden geladen…
               </div>
-            ) : sorted.length === 0 ? (
-              <p className="text-sm text-[var(--color-on-surface-variant)] py-12 text-center">
-                Für heute gibt es keine Reservierungen.
-              </p>
             ) : (
-              <ul className="-mx-4">
-                {sorted.map((reservation) => (
-                  <li key={reservation.id} className="border-b border-[var(--color-surface-container-low)] last:border-0">
-                    <ReservationRow
-                      reservation={reservation}
-                      when={
-                        <>
-                          <span className="block font-display text-sm font-semibold text-[var(--color-on-surface)]">{reservation.time}</span>
-                          {reservation.date < todayStr() && (
-                            <span className="block text-xs text-[var(--color-on-surface-variant)]">
-                              {reservation.date === yesterday ? "gestern" : germanDayMonth(reservation.date)}
-                            </span>
-                          )}
-                        </>
-                      }
-                      whenWidth="w-12"
-                      tables={tables}
-                      now={now}
-                      onOpen={openReservationDetail}
-                    />
-                  </li>
-                ))}
-              </ul>
+              <>
+                {current.length === 0 ? (
+                  <p className="text-sm text-[var(--color-on-surface-variant)] py-12 text-center">
+                    {done.length === 0 ? "Für heute gibt es keine Reservierungen." : "Heute kommt niemand mehr."}
+                  </p>
+                ) : (
+                  <ul className="-mx-4">{current.map(todayRow)}</ul>
+                )}
+                {done.length > 0 && (
+                  <More label={`Erledigt (${done.length})`}>
+                    <ul className="-mx-4">{done.map(todayRow)}</ul>
+                  </More>
+                )}
+              </>
             )}
 
             {/* ── Upcoming reservations ──────────────────────────────── */}

@@ -8,10 +8,12 @@
 
 import { useState } from "react";
 import { Input, Select } from "@/components/ui/input";
+import { More } from "@/components/ui/more";
 import {
   IMPRESSUM_LABELS,
   LEGAL_FORMS,
   hasImprint,
+  impressumFromProfile,
   impressumMissing,
   impressumSchema,
   missingSentence,
@@ -29,6 +31,10 @@ type Draft = {
   impressumUrl?: string | null;
   privacyUrl?: string | null;
   impressum?: unknown;
+  address?: string | null;
+  city?: string | null;
+  phone?: string | null;
+  email?: string | null;
 };
 
 const LINK = "font-medium text-[var(--color-primary)] hover:underline [overflow-wrap:anywhere]";
@@ -80,8 +86,11 @@ export function ImpressumFields({
   /** The server's or the page check's message for the setting, if any. */
   error?: string;
 }) {
-  const value: ImpressumData =
-    draft.impressum && typeof draft.impressum === "object" ? (draft.impressum as ImpressumData) : {};
+  // The profile fills what was never typed here; a field emptied by hand stays empty.
+  const value: ImpressumData = {
+    ...impressumFromProfile(draft),
+    ...(draft.impressum && typeof draft.impressum === "object" ? (draft.impressum as ImpressumData) : {}),
+  };
   const [touched, setTouched] = useState<Set<ImpressumField>>(new Set());
   const problems = formatErrors(value);
   const ownLink = usableLegalUrl(draft.impressumUrl);
@@ -94,14 +103,25 @@ export function ImpressumFields({
     onChange({ ...value, [field]: v });
   }
 
-  function field(name: ImpressumField, props: { type?: string; inputMode?: "email" | "tel" | "text"; autoComplete?: string; hint?: string } = {}) {
+  function setForm(legalForm: string) {
+    const chosen = LEGAL_FORMS[legalForm as LegalForm] as (typeof LEGAL_FORMS)[LegalForm] | undefined;
+    onChange({
+      ...value,
+      legalForm: legalForm as LegalForm,
+      // A field this form does not have must not stay filled out of sight.
+      ...(chosen?.person ? { representative: "" } : {}),
+      ...(legalForm === "einzelunternehmen" ? { registerCourt: "", registerNumber: "" } : {}),
+    });
+  }
+
+  function field(name: ImpressumField, props: { label?: string; type?: string; inputMode?: "email" | "tel" | "text"; autoComplete?: string; hint?: string } = {}) {
     const id = impressumFieldId(name);
     const shownError = touched.has(name) || error ? problems[name] : undefined;
     return (
       <div className={["legalName", "representative", "street", "email", "vatId", "economicId", "authority"].includes(name) ? "sm:col-span-2" : undefined}>
         <Input
           id={id}
-          label={IMPRESSUM_LABELS[name]}
+          label={props.label ?? IMPRESSUM_LABELS[name]}
           type={props.type ?? "text"}
           inputMode={props.inputMode}
           autoComplete={props.autoComplete ?? "off"}
@@ -135,13 +155,12 @@ export function ImpressumFields({
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        {field("legalName", { autoComplete: "organization", hint: "Bei einem Einzelunternehmen Vor- und Nachname, bei einer Gesellschaft die Firma wie im Register." })}
         <div className="sm:col-span-2">
           <Select
             id={impressumFieldId("legalForm")}
             label={IMPRESSUM_LABELS.legalForm}
             value={value.legalForm ?? ""}
-            onChange={(e) => set("legalForm", e.target.value)}
+            onChange={(e) => setForm(e.target.value)}
             options={[
               { value: "", label: "Bitte wählen" },
               ...(Object.keys(LEGAL_FORMS) as LegalForm[]).map((key) => ({ value: key, label: LEGAL_FORMS[key].label })),
@@ -149,26 +168,42 @@ export function ImpressumFields({
             error={error ? problems.legalForm : undefined}
           />
         </div>
-        {!form?.person && field("representative", { hint: "Wer die Gesellschaft vertritt, z. B. Geschäftsführung oder alle Gesellschafter." })}
-        {field("street", { autoComplete: "street-address" })}
-        {field("postalCode", { autoComplete: "postal-code" })}
-        {field("city", { autoComplete: "address-level2" })}
-        {field("country", { autoComplete: "country-name" })}
-        {field("phone", { type: "tel", inputMode: "tel", autoComplete: "tel" })}
-        {field("email", { type: "email", inputMode: "email", autoComplete: "email" })}
-        {field("registerCourt")}
-        {field("registerNumber")}
-        {field("vatId")}
-        {field("economicId")}
-        {field("authority", { hint: "Nur wenn Ihr Betrieb eine behördliche Erlaubnis braucht, etwa eine Gaststättenerlaubnis: die Behörde, die sie erteilt hat." })}
+        {form && (
+          <>
+            {field("legalName", {
+              label: value.legalForm === "einzelunternehmen" ? "Vor- und Nachname" : form.register ? "Name der Firma, wie im Register" : "Name der Gesellschaft",
+              autoComplete: value.legalForm === "einzelunternehmen" ? "name" : "organization",
+            })}
+            {!form.person && field("representative")}
+            {field("street", { autoComplete: "street-address" })}
+            {field("postalCode", { autoComplete: "postal-code" })}
+            {field("city", { autoComplete: "address-level2" })}
+            {field("phone", { type: "tel", inputMode: "tel", autoComplete: "tel" })}
+            {field("email", { type: "email", inputMode: "email", autoComplete: "email" })}
+            {form.register && field("registerCourt")}
+            {form.register && field("registerNumber")}
+            {field("vatId", { hint: "Nur, wenn Sie eine haben." })}
+          </>
+        )}
       </div>
+      {form && (
+        <More force={["registerCourt", "registerNumber", "country", "economicId", "authority"].some((f) => problems[f as ImpressumField])}>
+          <div className="mt-2 grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {field("economicId", { hint: "Statt der Umsatzsteuer-Nummer, wenn Sie nur diese haben." })}
+            {field("authority", { hint: "Nur wenn Ihr Betrieb eine Erlaubnis braucht, etwa eine Gaststättenerlaubnis: die Behörde, die sie erteilt hat." })}
+            {!form.register && !form.person && field("registerCourt")}
+            {!form.register && !form.person && field("registerNumber")}
+            {field("country", { autoComplete: "country-name" })}
+          </div>
+        </More>
+      )}
 
       {error && !Object.keys(problems).length && (
         <p role="alert" className="text-xs text-[var(--color-error)]">{error}</p>
       )}
 
       <p className="text-sm text-[var(--color-on-surface)]" data-testid="impressum-status">
-        {missing.length > 0 ? (
+        {!form ? null : missing.length > 0 ? (
           <>Für ein vollständiges Impressum fehlen noch: {missingSentence(missing)}.</>
         ) : savedComplete ? (
           <>

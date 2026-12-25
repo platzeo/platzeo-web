@@ -70,6 +70,9 @@ export const GUEST_MAIL_KINDS = {
 
   "loyalty.card": "Treuekarte",
 
+  /** A guest who lost the mail asked for the links again. */
+  "links.requested": "Links zum Ändern oder Absagen",
+
   /** A sign-in link, or the link that confirms the address of an account. */
   "account.link": "Anmeldelink",
   /** The link for setting a password. */
@@ -94,7 +97,7 @@ export const CONFIRM_WITHIN_MS = 30 * MINUTE;
 export const LINK_GIVEN_UP_AFTER_MS = 24 * HOUR;
 
 /** A link somebody waits for at the screen: late is as good as never. */
-const AT_ONCE = new Set<GuestMailKind>(["account.link", "account.password", "reservation.pay", "signup.pay"]);
+const AT_ONCE = new Set<GuestMailKind>(["account.link", "account.password", "links.requested", "reservation.pay", "signup.pay"]);
 const ABOUT_MONEY = new Set<GuestMailKind>(["reservation.fee", "reservation.charged", "reservation.refund", "signup.refund", "activity.refund"]);
 /** Pointless once the visit has begun. */
 const BEFORE_THE_VISIT = new Set<GuestMailKind>(["reservation.reminder", "reservation.unanswered"]);
@@ -102,7 +105,7 @@ const BEFORE_THE_VISIT = new Set<GuestMailKind>(["reservation.reminder", "reserv
 /**
  * When a mail is given up. `visit` is the start of what it is about.
  *
- *  - sign-in and password links, and the link to a table that is held for
+ *  - sign-in and password links, links asked for again, and the link to a table that is held for
  *    a payment: after a quarter of an hour;
  *  - the reminder: when the visit begins;
  *  - the request for a review: after a day;
