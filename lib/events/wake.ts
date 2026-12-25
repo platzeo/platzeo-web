@@ -7,14 +7,17 @@
  * is no stream to serve, and a listening connection would keep the worker
  * alive. The drains are called by the tests themselves.
  */
-import { scheduleMailDrain } from "./mail/schedule";
+import { scheduleMailDrain, scheduleTextDrain } from "./mail/schedule";
 import { scheduleDrain } from "./push/drain";
 import { ensureListening, onMailQueued, onPaymentWork, onPushQueued } from "./realtime";
 
 export function listenForQueues(): void {
   if (process.env.VITEST) return;
   onPushQueued(scheduleDrain);
-  onMailQueued(scheduleMailDrain);
+  onMailQueued(() => {
+    scheduleMailDrain();
+    scheduleTextDrain();
+  });
   // Loaded when there is something to do: it brings the Stripe client along.
   onPaymentWork(() => void import("@/lib/payments/work").then((work) => work.schedulePaymentWork()));
   void ensureListening();

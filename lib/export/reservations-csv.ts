@@ -3,7 +3,7 @@ import type { guests, reservations } from "@/lib/db/schema";
 import { DEFAULT_TIMEZONE } from "@/lib/dates";
 import { displayEmail } from "@/lib/guest-placeholder";
 import { reservationTableIds } from "@/lib/table-state";
-import { germanDateTime, germanDay } from "@/app/api/admin/guests/_lib/export-format";
+import { BOOKING_PHONE, germanDateTime, germanDay } from "@/app/api/admin/guests/_lib/export-format";
 import type { CsvValue } from "./csv";
 
 const STATUS: Record<string, string> = {
@@ -34,6 +34,7 @@ const HEADER = [
   "Nachname",
   "E-Mail",
   "Telefon",
+  BOOKING_PHONE,
   "Anlass",
   "Notizen",
   "Zusatzangaben",
@@ -63,6 +64,7 @@ export function reservationRows(
       g?.lastName ?? "",
       displayEmail(g?.email),
       g?.phone ?? "",
+      r.phone ?? "",
       r.occasion ?? "",
       r.notes ?? "",
       (r.customFields ?? []).map((f) => `${f.label}: ${f.value}`).join(" | "),

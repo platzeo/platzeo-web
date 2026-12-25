@@ -50,7 +50,7 @@ export type FollowingChange = {
   notifyGuest: boolean;
   /** Cancels instead of changing. */
   cancel?: boolean;
-  patch: Pick<ReservationPatch, "date" | "time" | "partySize" | "durationMinutes" | "tableId" | "combinedTableIds" | "notes" | "occasion">;
+  patch: Pick<ReservationPatch, "date" | "time" | "partySize" | "durationMinutes" | "tableId" | "combinedTableIds" | "notes" | "occasion" | "phone">;
   now?: Date;
 };
 
@@ -245,6 +245,7 @@ async function run(tx: Tx, input: FollowingChange, isOpen: IsOpen): Promise<Foll
       ...(patch.tableId !== undefined ? { tableId: patch.tableId, combinedTableIds: patch.combinedTableIds ?? [] } : {}),
       ...(patch.notes !== undefined ? { notes: patch.notes } : {}),
       ...(patch.occasion !== undefined ? { occasion: patch.occasion } : {}),
+      ...(patch.phone !== undefined ? { phone: patch.phone } : {}),
       updatedAt: now,
     })
     .where(eq(reservationSeries.id, seriesId))

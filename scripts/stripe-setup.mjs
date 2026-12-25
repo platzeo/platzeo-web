@@ -28,6 +28,7 @@
  *   --dry-run                 print what would be created, call nothing
  *   --live                    allow a live key
  *   --portal                  also create a customer portal configuration
+ *   --sms                     also the pack of 100 text messages
  *
  * VAT: every price is created with tax_behavior "inclusive". The amounts are
  * gross prices that include German VAT (19 %), as the pricing page says
@@ -78,6 +79,13 @@ const CATALOGUE = [
   },
 ];
 
+/** Only with --sms: nothing is for sale before texts can be sent (SEVEN_API_KEY). */
+const SMS_PACK = {
+  product: { id: "platzeo_pack_sms_100", name: "100 SMS", description: "Paket mit 100 SMS an Gäste, verfällt nicht" },
+  price: { lookupKey: "pack_sms_100", amount: 1500, recurring: false, env: "STRIPE_PRICE_PACK_SMS" },
+  metadata: { kind: "pack", size: "100" },
+};
+
 // Keep in step with STRIPE_WEBHOOK_EVENTS in lib/billing/webhook.ts.
 const WEBHOOK_EVENTS = [
   "checkout.session.completed",
@@ -106,6 +114,7 @@ const option = (name) => args.find((a) => a.startsWith(`--${name}=`))?.split("="
 const dryRun = flag("dry-run");
 const allowLive = flag("live");
 const withPortal = flag("portal");
+if (flag("sms")) CATALOGUE.push(SMS_PACK);
 // Gross prices (decision M-024). Not an option on purpose.
 const TAX_BEHAVIOR = "inclusive";
 

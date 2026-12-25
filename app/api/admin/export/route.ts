@@ -13,6 +13,7 @@ import { authorize, notFound, type RestaurantContext } from "@/lib/permissions/a
 import { sessionIdentity } from "@/lib/permissions/identity";
 import { readSelection } from "@/lib/permissions/selection";
 import { tenantGate, tenantLocked } from "@/lib/permissions/tenant";
+import { smsConfigured } from "@/lib/sms/seven";
 import { buildZip, type ZipEntry } from "@/lib/zip";
 
 /** Five exports per person and hour: enough to retry, too few to scrape. */
@@ -162,6 +163,7 @@ export async function GET(request: NextRequest) {
               foundingPartner: org.foundingPartner,
               addonLoyalty: org.addonLoyalty,
               packCredits: org.packCredits,
+              ...(smsConfigured() ? { smsCredits: org.smsCredits } : {}),
               createdAt: org.createdAt,
             },
             restaurants: done.map((r) => ({ id: r.id, name: r.name, ordner: r.slug })),

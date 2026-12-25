@@ -40,7 +40,7 @@ import { recordBillingStateChanged } from "@/lib/events/billing";
 import { PermanentBillingError } from "./errors";
 import { sendBillingMail, sendPlatformAlert } from "./notify";
 import { handleDispute, handleDisputeStatus, handlePackPurchase, handleRefund, handleRefundStatus } from "./packs";
-import { PAST_DUE_GRACE_DAYS } from "./plans";
+import { PAST_DUE_GRACE_DAYS, packUnitOf } from "./plans";
 import type { Tx } from "./state";
 import { logStatusChange, organisationStatusChange } from "./status-log";
 import {
@@ -289,7 +289,7 @@ async function orgIdOfSession(tx: Tx, session: Stripe.Checkout.Session): Promise
 }
 
 async function handleCheckoutSession(tx: Tx, session: Stripe.Checkout.Session): Promise<Handled> {
-  if (session.mode !== "subscription" && session.metadata?.kind !== "pack") {
+  if (session.mode !== "subscription" && !packUnitOf(session.metadata?.kind)) {
     return ignored(`checkout session in mode ${session.mode} without a known purpose`);
   }
   const orgId = await orgIdOfSession(tx, session);

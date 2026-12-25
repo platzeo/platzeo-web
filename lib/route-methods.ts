@@ -3,6 +3,7 @@
 // method. tests/unit/route-methods.test.ts fails when this is out of step.
 export const ROUTE_METHODS: Readonly<Record<string, readonly string[]>> = {
   "/[slug]/manage/calendar": ["GET"],
+  "/[slug]/r/[token]": ["GET"],
   "/admin/booking-page/print": ["GET"],
   "/admin/loyalty/cards/[id]/print": ["GET"],
   "/admin/open": ["GET"],
@@ -91,6 +92,7 @@ export const ROUTE_METHODS: Readonly<Record<string, readonly string[]>> = {
   "/api/admin/settings/guest-texts/preview": ["POST"],
   "/api/admin/settings/notifications": ["GET", "PUT"],
   "/api/admin/settings/reviews": ["GET", "PUT"],
+  "/api/admin/settings/sms": ["GET", "PUT"],
   "/api/admin/setup": ["GET", "POST"],
   "/api/admin/shifts": ["GET", "PUT"],
   "/api/admin/shifts/closures": ["GET", "POST", "PUT", "DELETE"],
@@ -149,6 +151,7 @@ export const ROUTE_METHODS: Readonly<Record<string, readonly string[]>> = {
   "/api/billing/plan/preview": ["POST"],
   "/api/billing/portal": ["POST"],
   "/api/billing/reactivate": ["POST"],
+  "/api/billing/sms-pack": ["POST"],
   "/api/billing/status": ["GET"],
   "/api/billing/sync": ["POST"],
   "/api/billing/webhook": ["POST"],
@@ -255,6 +258,7 @@ export const ROUTE_METHODS: Readonly<Record<string, readonly string[]>> = {
   "/api/platform/users/[id]/restaurants/[restaurantId]": ["PATCH", "DELETE"],
   "/api/platform/users/invite": ["POST"],
   "/api/signup": ["GET", "POST"],
+  "/api/sms/report": ["POST"],
   "/api/sso/.well-known/openid-configuration": ["GET"],
   "/api/sso/authorize": ["GET"],
   "/api/sso/jwks": ["GET"],

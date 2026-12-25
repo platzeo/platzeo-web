@@ -12,7 +12,7 @@ import { authorize, forbidden, notFound, type RestaurantContext } from "@/lib/pe
 import { apiError, isUuid, readJson, validationError } from "@/lib/api-errors";
 import type { RestaurantPermission } from "@/lib/permissions/catalogue";
 import { canSeeReservationDate } from "@/lib/permissions/day-plan";
-import { guestShown } from "@/lib/guests/shown";
+import { reservationAnswer, reservationFields } from "@/lib/reservation-answer";
 import { statusMoments } from "@/lib/reservation-moments";
 import { queueMailForChange, type GuestNotified } from "@/lib/events/mail/guest-queue";
 import { dispatchReservationChange } from "@/lib/webhooks";
@@ -69,12 +69,11 @@ async function loadForAnswer(ctx: RestaurantContext, id: string) {
     row.reservation.status === "cancelled" ? await cancelledRequestKind(restaurantId, row.reservation.id) : null;
   const [{ payment }] = await withPayments([{ id }]);
   return {
-    ...row.reservation,
+    ...(await reservationAnswer(ctx, row.reservation, row.guest)),
     declined: requestKind === "declined",
     withdrawn: requestKind === "withdrawn",
     changeRequest: (await openChangeRequests([row.reservation.id])).get(row.reservation.id) ?? null,
     payment,
-    guest: await guestShown(ctx, row.guest),
     table: row.table,
   };
 }
@@ -119,6 +118,8 @@ const patchSchema = z
     partySize: z.number().int().min(1).max(200).optional(),
     durationMinutes: z.number().int().min(15).max(MAX_VISIT_MINUTES).optional(),
     occasion: z.string().max(100).nullable().optional(),
+    /** The number of this booking; texts go there. Needs `guests.read` as well. */
+    phone: z.string().trim().max(50).nullable().optional(),
     /** false: no mail to the guest about a changed date or time. */
     notifyGuest: z.boolean().optional(),
     /**
@@ -188,10 +189,13 @@ export async function PATCH(
     data.date !== undefined ||
     data.partySize !== undefined ||
     data.durationMinutes !== undefined ||
-    data.occasion !== undefined
+    data.occasion !== undefined ||
+    data.phone !== undefined
   ) {
     needed.add("reservations.update");
   }
+  // Nobody overwrites a number they cannot see.
+  if (data.phone !== undefined) needed.add("guests.read");
   // Seating a guest at a table is part of the status flow, so a table change
   // is covered by either reservations.status or reservations.update.
   if (
@@ -228,6 +232,7 @@ export async function PATCH(
     if (data.partySize !== undefined) next.partySize = data.partySize;
     if (data.durationMinutes !== undefined) next.durationMinutes = data.durationMinutes;
     if (data.occasion !== undefined) next.occasion = data.occasion;
+    if (data.phone !== undefined) next.phone = data.phone || null;
     return next;
   };
 
@@ -315,7 +320,7 @@ export async function PATCH(
   if (result.changed) dispatchReservationChange(existing, updated);
 
   return Response.json({
-    ...updated,
+    ...reservationFields(ctx, updated),
     // Cancelled out of a request by the restaurant: a declined request.
     declined: updated.status === "cancelled" && (statusChanged ? existing.status === "pending" : wasDeclined),
     withdrawn: updated.status === "cancelled" && !statusChanged && wasWithdrawn,

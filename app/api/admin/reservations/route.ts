@@ -6,7 +6,6 @@ import { authorize, notFound, type RestaurantContext } from "@/lib/permissions/a
 import { withPayments } from "@/lib/payments/summary";
 import { apiError, fieldErrors, readJson, validationError } from "@/lib/api-errors";
 import { canSeeReservationDate, reservationWindow } from "@/lib/permissions/day-plan";
-import { guestShown, guestsShown } from "@/lib/guests/shown";
 import { adminReservationApiSchema } from "@/lib/validations";
 import { recordEvent } from "@/lib/events";
 import { BookingConflictError } from "@/lib/availability";
@@ -18,6 +17,7 @@ import {
   type ReservationCreated,
 } from "@/lib/reservation-create";
 import { dispatchCreated } from "@/lib/reservation-webhooks";
+import { reservationAnswer, reservationAnswers } from "@/lib/reservation-answer";
 import { cancelledRequestKinds } from "@/lib/reservation-declined";
 import { isPlaceholderEmail } from "@/lib/guest-placeholder";
 import { matchesSearch, parseSearch } from "@/lib/search";
@@ -94,14 +94,13 @@ async function searchReservations(ctx: RestaurantContext, rawQuery: string) {
 
   const found = [...upcoming, ...past];
   const requestKinds = await cancelledRequestsAmong(restaurantId, found.map((r) => r.reservation));
-  const shown = await guestsShown(ctx, found.map((r) => r.guest));
+  const answer = await reservationAnswers(ctx, found.map((r) => r.guest));
   return Response.json(
     await withPayments(
       found.map((r) => ({
-        ...r.reservation,
+        ...answer(r.reservation, r.guest),
         declined: requestKinds.get(r.reservation.id) === "declined",
         withdrawn: requestKinds.get(r.reservation.id) === "withdrawn",
-        guest: shown(r.guest),
         table: r.table,
       })),
     ),
@@ -131,15 +130,14 @@ async function openRequests(ctx: RestaurantContext, withChanges: boolean) {
     .orderBy(reservations.date, reservations.time, reservations.createdAt, reservations.id)
     .limit(OPEN_REQUESTS_LIMIT);
   const wishes = await openChangeRequests(rows.map((r) => r.reservation.id));
-  const shown = await guestsShown(ctx, rows.map((r) => r.guest));
+  const answer = await reservationAnswers(ctx, rows.map((r) => r.guest));
   return Response.json(
     await withPayments(
       rows.map((r) => ({
-        ...r.reservation,
+        ...answer(r.reservation, r.guest),
         changeRequest: wishes.get(r.reservation.id) ?? null,
         declined: false,
         withdrawn: false,
-        guest: shown(r.guest),
         table: r.table,
       })),
     ),
@@ -236,9 +234,9 @@ export async function GET(request: NextRequest) {
 
   const requestKinds = await cancelledRequestsAmong(restaurantId, rows.map((r) => r.reservation));
   const wishes = await openChangeRequests(rows.map((r) => r.reservation.id));
-  const shown = await guestsShown(ctx, rows.map((r) => r.guest));
+  const answer = await reservationAnswers(ctx, rows.map((r) => r.guest));
   const result = rows.map((r) => ({
-    ...r.reservation,
+    ...answer(r.reservation, r.guest),
     /** What the guest would like instead, while the restaurant has not answered. */
     changeRequest: wishes.get(r.reservation.id) ?? null,
     // "Abgelehnt" instead of "Storniert" in the admin (lib/reservation-declined.ts).
@@ -246,7 +244,6 @@ export async function GET(request: NextRequest) {
     // A request the guest cancelled or that ran out: it goes back to an
     // open request, not to a confirmed reservation.
     withdrawn: requestKinds.get(r.reservation.id) === "withdrawn",
-    guest: shown(r.guest),
     table: r.table,
   }));
 
@@ -305,6 +302,7 @@ export async function POST(request: NextRequest) {
         durationMinutes: data.durationMinutes,
         bufferMinutes: data.bufferMinutes,
         guest,
+        phone: data.guestPhone?.trim() || null,
         table: {
           tableId: data.tableId || null,
           combinedTableIds: data.combinedTableIds ?? [],
@@ -330,8 +328,8 @@ export async function POST(request: NextRequest) {
   }
 
   // Without `guests.read` the answer names the guest and nothing more, like
-  // the lists do; the stored row carries contact data and notes.
-  const answer = { ...created.reservation, guest: await guestShown(ctx, created.guest) };
+  // the lists do; the stored rows carry contact data and notes.
+  const answer = await reservationAnswer(ctx, created.reservation, created.guest);
   if (created.duplicate) return Response.json({ ...answer, duplicate: true }, { status: 200 });
 
   if (created.tablesChanged) {

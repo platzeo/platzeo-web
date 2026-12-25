@@ -174,7 +174,6 @@ async function takePackCredit(tx: Tx, orgId: string, reservationId: string): Pro
     reason: "consume",
     reservationId,
     balanceAfter: org.balance,
-    // Under the lock, not at the start of the booking: payOffMissing compares it.
     createdAt: sql`clock_timestamp()`,
   });
   return true;
@@ -374,7 +373,7 @@ export async function releaseReservationQuota(
         balanceAfter: org.balance,
         createdAt: sql`clock_timestamp()`,
       });
-      await payOffMissing(tx, orgId, reservationId);
+      await payOffMissing(tx, { orgId, unit: "reservation", usedBy: { reservationId } });
     }
   }
   return true;

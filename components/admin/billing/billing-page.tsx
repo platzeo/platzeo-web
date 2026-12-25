@@ -22,6 +22,7 @@ import {
   CancelSection,
   LoyaltySection,
   PacksSection,
+  SmsSection,
   PaymentSection,
   PaymentsUnavailableNote,
 } from "./extras";
@@ -351,6 +352,7 @@ function BillingContent({
       <PlansSection overview={o} canManage={canManage} preselect={preselect} onChanged={onChanged} />
       <RestaurantsSection overview={o} canManage={canManage} onChanged={() => onChanged()} />
       <PacksSection overview={o} canManage={canManage} />
+      <SmsSection overview={o} canManage={canManage} />
       <LoyaltySection overview={o} canManage={canManage} onChanged={onChanged} />
       {!o.exempt && <PaymentSection overview={o} canManage={canManage} />}
       {canManage && o.subscription.exists && !o.subscription.cancelAtPeriodEnd && !o.exempt && (

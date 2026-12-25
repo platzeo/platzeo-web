@@ -48,6 +48,8 @@ function emptyForm(date: string, time: string, tableId = "") {
     guest: "",
     /** The part that is missing there: the number to a name, the name to a number. */
     rest: "",
+    /** With a known guest: the number for this booking, theirs to begin with. */
+    phone: "",
     email: "",
     areaId: "",
     tableId,
@@ -145,6 +147,7 @@ export function NewReservationModal() {
 
   function pick(guest: FoundGuest | null) {
     setPicked(guest);
+    setForm((f) => ({ ...f, phone: guest?.phone ?? "" }));
     setAsksRest(false);
     setOwner(null);
     setProblem(null);
@@ -235,7 +238,7 @@ export function NewReservationModal() {
         time: form.time,
         partySize: form.partySize,
         ...(picked
-          ? { guestId: picked.id }
+          ? { guestId: picked.id, phone: form.phone.trim() }
           : { ...name, email, phone: (missing === "phone" ? form.rest : typed.phone).trim() }),
         tableId: form.tableId || undefined,
         combinedTableIds: form.combinedTableIds.length > 1 ? form.combinedTableIds : undefined,
@@ -410,6 +413,18 @@ export function NewReservationModal() {
           onPick={pick}
           error={errorAt("guest")}
         />
+        {picked && (
+          <Input
+            label="Telefon für diese Reservierung"
+            id="new-reservation-phone"
+            type="tel"
+            autoComplete="off"
+            maxLength={50}
+            value={form.phone}
+            onChange={(e) => set({ phone: e.target.value })}
+            className={FIELD}
+          />
+        )}
         {showsRest && (
           <Input
             ref={restRef}

@@ -523,6 +523,7 @@ export async function POST(
           lang: formLang,
           // Only our own form shows it.
           reviewNotice: api ? null : parsed.data.reviewNotice,
+          phone: phone || null,
         })
         .returning();
 

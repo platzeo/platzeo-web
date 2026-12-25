@@ -122,7 +122,7 @@ export function GuestField({
               id={id}
               label="Gast"
               readOnly
-              value={[fullName(picked), picked.phone || picked.email].filter(Boolean).join(", ")}
+              value={[fullName(picked), picked.email].filter(Boolean).join(", ")}
               onKeyDown={(e) => {
                 // Typing on starts a new search.
                 if (e.key === "Backspace" || e.key === "Delete") {

@@ -63,6 +63,7 @@ export type ReservationPatch = Partial<
     | "combinedTableIds"
     | "notes"
     | "occasion"
+    | "phone"
     | "seatedAt"
     | "completedAt"
     | "declinedAt"
@@ -228,7 +229,7 @@ function touchedFields(before: Reservation, next: Reservation): ReservationField
   for (const field of ["date", "time", "durationMinutes", "partySize", "status"] as const) {
     if (before[field] !== next[field]) touched.push(field);
   }
-  for (const field of ["notes", "occasion"] as const) {
+  for (const field of ["notes", "occasion", "phone"] as const) {
     if ((before[field] ?? "") !== (next[field] ?? "")) touched.push(field);
   }
   if (!sameIds(reservationTableIds(before), reservationTableIds(next)) || before.tableId !== next.tableId) {
@@ -349,14 +350,14 @@ export async function changeReservationIn(tx: Tx, input: ReservationChangeInput)
 
   // Confirming an offer, or moving it, would answer for the guest.
   if (before.offeredUntil && before.status === "pending" && !input.answersOffer && next.status !== "cancelled") {
-    if (touched.some((field) => field !== "tables" && field !== "notes" && field !== "occasion")) {
+    if (touched.some((field) => !["tables", "notes", "occasion", "phone"].includes(field))) {
       return { ok: false, reason: "offered", current: before };
     }
   }
 
   if (before.waitingFor === "payment" && !input.settlesPayment) {
     const cancels = next.status === "cancelled" && touched.every((field) => field === "status");
-    if (!cancels && touched.some((field) => field !== "notes" && field !== "occasion")) {
+    if (!cancels && touched.some((field) => !["notes", "occasion", "phone"].includes(field))) {
       return { ok: false, reason: "awaits_payment", current: before };
     }
   }
@@ -585,7 +586,7 @@ export async function detachGuestReservations(
 ): Promise<string[]> {
   const rows = await tx
     .update(reservations)
-    .set({ guestId: input.standInId, notes: null, occasion: null, customFields: null, updatedAt: input.now })
+    .set({ guestId: input.standInId, notes: null, occasion: null, customFields: null, phone: null, updatedAt: input.now })
     .where(and(eq(reservations.guestId, input.guestId), eq(reservations.restaurantId, input.restaurantId)))
     .returning({ id: reservations.id });
   return rows.map((r) => r.id);

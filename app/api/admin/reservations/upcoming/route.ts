@@ -9,7 +9,7 @@ import {
 import { eq, and, count, gte, lte, sql } from "drizzle-orm";
 import { authorize } from "@/lib/permissions/authorize";
 import { reservationWindow } from "@/lib/permissions/day-plan";
-import { guestsShown } from "@/lib/guests/shown";
+import { reservationAnswers } from "@/lib/reservation-answer";
 import { todayStr } from "@/lib/dates";
 import { countOpenRequests } from "@/lib/open-requests";
 
@@ -77,11 +77,10 @@ export async function GET(request: NextRequest) {
     .limit(limit)
     .offset(offset);
 
-  const shown = await guestsShown(ctx, rows.map((r) => r.guest));
+  const answer = await reservationAnswers(ctx, rows.map((r) => r.guest));
   const result = await withPayments(
     rows.map((r) => ({
-      ...r.reservation,
-      guest: shown(r.guest),
+      ...answer(r.reservation, r.guest),
       table: r.table,
     })),
   );

@@ -10,6 +10,7 @@ import {
   LOYALTY_ADDON,
   PLAN_LIST,
   RESERVATION_PACK,
+  SMS_PACK,
   formatEur,
   type PlanDefinition,
 } from "./plans";
@@ -66,6 +67,7 @@ export const GRACE_BY_PLAN = METERED_PLANS.map((p) => `${p.name} ${p.graceReserv
 
 /** "10 €" for one pack and "5 €" for the loyalty add-on. */
 export const PACK_PRICE = euro(RESERVATION_PACK.priceCents);
+export const SMS_PACK_PRICE = euro(SMS_PACK.priceCents);
 export const LOYALTY_PRICE = euro(LOYALTY_ADDON.priceCents);
 
 /**

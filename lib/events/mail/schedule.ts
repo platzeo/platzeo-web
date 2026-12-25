@@ -1,19 +1,34 @@
 /**
- * The in-process trigger of the mail drains, to guests and to restaurants. Kept apart from the drains
- * themselves: record.ts is loaded wherever an event is recorded, and should not
- * pull the mail templates and the SMTP client in with it.
+ * The in-process trigger of the drains: mails to guests and to restaurants,
+ * and texts to guests. Kept apart from the drains themselves: record.ts is
+ * loaded wherever an event is recorded, and should not pull the mail
+ * templates and the SMTP client in with it.
  */
 
-const globalForMail = globalThis as unknown as {
-  __platzeoMailDrain?: { running: boolean; again: boolean };
-};
+type State = { running: boolean; again: boolean };
+const globalForMail = globalThis as unknown as { __platzeoMailDrain?: State; __platzeoTextDrain?: State };
+
+/** Send the mails that are due soon, without waiting for it. */
+export function scheduleMailDrain(): void {
+  schedule((globalForMail.__platzeoMailDrain ??= { running: false, again: false }), async () => {
+    const [{ drainRestaurantMail }, { drainGuestMail }] = await Promise.all([import("./drain"), import("./guest-drain")]);
+    await Promise.all([drainGuestMail(), drainRestaurantMail()]);
+  });
+}
+
+/** The same for the texts, by themselves: a slow provider must not hold up a mail. */
+export function scheduleTextDrain(): void {
+  schedule((globalForMail.__platzeoTextDrain ??= { running: false, again: false }), async () => {
+    const { drainGuestTexts } = await import("@/lib/sms/drain");
+    await drainGuestTexts();
+  });
+}
 
 /**
- * Send what is due soon, without waiting for it. One drain at a time per
- * process; a call that arrives while one runs makes it run once more.
+ * One drain at a time per process; a call that arrives while one runs makes
+ * it run once more.
  */
-export function scheduleMailDrain(): void {
-  const state = (globalForMail.__platzeoMailDrain ??= { running: false, again: false });
+function schedule(state: State, drain: () => Promise<void>): void {
   if (state.running) {
     state.again = true;
     return;
@@ -21,10 +36,9 @@ export function scheduleMailDrain(): void {
   state.running = true;
   setImmediate(async () => {
     try {
-      const [{ drainRestaurantMail }, { drainGuestMail }] = await Promise.all([import("./drain"), import("./guest-drain")]);
       do {
         state.again = false;
-        await Promise.all([drainGuestMail(), drainRestaurantMail()]);
+        await drain();
       } while (state.again);
     } catch (err) {
       console.error("[mail] drain could not start:", err);

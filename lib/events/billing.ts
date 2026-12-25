@@ -405,6 +405,7 @@ export async function recordPackCredits(
     orgId: string;
     /** Looked up when left out. */
     orgName?: string | null;
+    unit?: "reservation" | "sms";
     before: number;
     after: number;
     summary: string;
@@ -412,7 +413,7 @@ export async function recordPackCredits(
   tx: Tx,
 ): Promise<void> {
   try {
-    const changes = change("packCredits", input.before, input.after);
+    const changes = change(input.unit === "sms" ? "smsCredits" : "packCredits", input.before, input.after);
     if (changes.length === 0) return;
     let name = input.orgName ?? null;
     if (input.orgName === undefined) {

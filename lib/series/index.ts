@@ -22,7 +22,7 @@ import { db } from "@/lib/db";
 import { reservationSeries, restaurants } from "@/lib/db/schema";
 import { addDaysStr, dateStrInTz, todayStr } from "@/lib/dates";
 import { recordEvent, type EventBy, type Tx } from "@/lib/events";
-import { queueReservationMail } from "@/lib/events/mail/guest-queue";
+import { queueReservationMail, queueReservationText } from "@/lib/events/mail/guest-queue";
 import { isPlaceholderEmail } from "@/lib/guest-placeholder";
 import { findOrCreateGuest, stayFor, takeTable, type NewReservation, type ReservationCreated, type TableWish } from "@/lib/reservation-create";
 import { seriesDates, seriesHorizon, type SeriesInterval } from "./dates";
@@ -91,6 +91,7 @@ export async function createSeries(
       .values({
         restaurantId,
         guestId: guest.id,
+        phone: input.phone,
         intervalWeeks,
         startDate: date,
         until,
@@ -106,7 +107,9 @@ export async function createSeries(
       .returning();
     const { created, outcome } = await makeDates(tx, by, series, dates, dates[0]);
     created[0].isNewGuest = inserted;
-    if (input.notifyGuest && !isPlaceholderEmail(guest.email)) {
+    if (input.notifyGuest && isPlaceholderEmail(guest.email)) {
+      await queueReservationText(tx, "reservation.confirmed", created[0].reservation);
+    } else if (input.notifyGuest) {
       await queueReservationMail(tx, "reservation.confirmed", created[0].reservation, {
         series: { kind: "created", intervalWeeks, until, closed },
       });

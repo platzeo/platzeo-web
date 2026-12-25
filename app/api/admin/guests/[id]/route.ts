@@ -10,6 +10,7 @@ import {
 import { eq, and, desc, ne } from "drizzle-orm";
 import { authorize, notFound } from "@/lib/permissions/authorize";
 import { z } from "zod";
+import { reservationFields } from "@/lib/reservation-answer";
 import { leaveNewsletter, newsletterAskedAt, scheduleNewsletterDrain } from "@/lib/integrations/newsletter";
 import { dispatchWebhook } from "@/lib/webhooks";
 import { recordEvent, touched, shortGuestName } from "@/lib/events";
@@ -169,7 +170,7 @@ export async function GET(
     ...guest,
     newsletterWishAt,
     reservations: guestReservations.map((r) => ({
-      ...r.reservation,
+      ...reservationFields(ctx, r.reservation),
       table: r.table,
     })),
     loyaltyCard,

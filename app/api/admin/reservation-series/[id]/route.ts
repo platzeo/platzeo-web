@@ -51,6 +51,8 @@ const changeSchema = z.object({
   combinedTableIds: z.array(z.string().uuid()).max(8).optional(),
   notes: z.string().max(2000).nullable().optional(),
   occasion: z.string().max(100).nullable().optional(),
+  /** The number of these bookings; needs `guests.read` as well. */
+  phone: z.string().trim().max(50).nullable().optional(),
   notifyGuest: z.boolean().optional(),
 });
 
@@ -72,6 +74,11 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   const { from, revision, status, notifyGuest, ...patch } = parsed.data;
   const denied = await ctx.require(status ? "reservations.cancel" : "reservations.update");
   if (denied) return denied;
+  if (patch.phone !== undefined) {
+    const unseen = await ctx.require("guests.read");
+    if (unseen) return unseen;
+    patch.phone ||= null;
+  }
 
   const result = await changeFollowing({
     restaurantId: ctx.restaurantId,

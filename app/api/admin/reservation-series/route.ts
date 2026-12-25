@@ -3,8 +3,8 @@ import { z } from "zod";
 import { apiError, readJson, validationError } from "@/lib/api-errors";
 import { BookingConflictError } from "@/lib/availability";
 import { isDateStr, todayStr } from "@/lib/dates";
-import { guestShown } from "@/lib/guests/shown";
 import { authorize, notFound } from "@/lib/permissions/authorize";
+import { reservationAnswer } from "@/lib/reservation-answer";
 import { GuestGoneError, guestEntry, type GuestEntry } from "@/lib/reservation-create";
 import { dispatchCreated } from "@/lib/reservation-webhooks";
 import { DuplicateSeriesError, MayNotEnterError, NeverOpenError, createSeries } from "@/lib/series";
@@ -74,6 +74,7 @@ export async function POST(request: NextRequest) {
       intervalWeeks: data.intervalWeeks,
       until: data.until ?? null,
       guest,
+      phone: data.guestPhone || null,
       table: {
         tableId: data.tableId ?? null,
         combinedTableIds: data.combinedTableIds ?? [],
@@ -87,7 +88,7 @@ export async function POST(request: NextRequest) {
     for (const one of created) dispatchCreated(one);
     const [first] = created;
     return Response.json(
-      { seriesId: series.id, first: { ...first.reservation, guest: await guestShown(ctx, first.guest) }, outcome },
+      { seriesId: series.id, first: await reservationAnswer(ctx, first.reservation, first.guest), outcome },
       { status: 201 },
     );
   } catch (err) {

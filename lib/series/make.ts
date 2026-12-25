@@ -141,6 +141,7 @@ export async function makeDates(
       partySize: series.partySize,
       durationMinutes: series.durationMinutes,
       guest: { kind: "known", id: series.guestId },
+      phone: series.phone,
       status: "confirmed",
       source: "phone",
       occasion: series.occasion,

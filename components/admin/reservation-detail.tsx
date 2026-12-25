@@ -32,6 +32,7 @@ import { GuestMailFailure } from "@/components/admin/guest-mail-failure";
 import { todayStr } from "@/lib/dates";
 import type { SeriesOutcome } from "@/lib/series";
 import type { Reservation, ReservationStatus } from "@/lib/types";
+import { phoneKey } from "@/lib/import/values";
 import { allowedNextStatuses, specialStatusLabel } from "@/lib/reservation-status";
 import {
   OCCASIONS,
@@ -304,6 +305,7 @@ type EditForm = {
   tableId: string;
   combinedTableIds: string[];
   occasion: string;
+  phone: string;
   notes: string;
 };
 
@@ -315,6 +317,7 @@ function formOf(r: Reservation): EditForm {
     tableId: r.tableId ?? "",
     combinedTableIds: r.combinedTableIds.length > 1 ? r.combinedTableIds : r.tableId ? [r.tableId] : [],
     occasion: r.occasion ?? "",
+    phone: r.phone ?? "",
     notes: r.notes ?? "",
   };
 }
@@ -625,6 +628,7 @@ export function ReservationDetail() {
       if (form.tableId && form.combinedTableIds.length > 1) changes.combinedTableIds = form.combinedTableIds;
     }
     if (form.occasion !== original.occasion) changes.occasion = form.occasion || null;
+    if (form.phone.trim() !== original.phone) changes.phone = form.phone.trim() || null;
     if (form.notes !== original.notes) changes.notes = form.notes.trim() ? form.notes : null;
   }
   // A refused number of persons is typed input too.
@@ -701,6 +705,7 @@ export function ReservationDetail() {
             ? { tableId: form.tableId, combinedTableIds: form.combinedTableIds }
             : { tableId: fresh.tableId, combinedTableIds: fresh.combinedTableIds }),
           occasion: changes.occasion !== undefined ? form.occasion : fresh.occasion,
+          phone: changes.phone !== undefined ? form.phone : fresh.phone,
           notes: changes.notes !== undefined ? form.notes : fresh.notes,
         });
         setBase(now);
@@ -759,10 +764,14 @@ export function ReservationDetail() {
                   { label: "Tisch", value: tableLabel || "Noch kein Tisch" },
                   ...(reservation.table?.area ? [{ label: "Bereich", value: reservation.table.area }] : []),
                   ...(reservation.guest.phone ? [{ label: "Telefon", value: reservation.guest.phone }] : []),
+                  // Somebody else's, or a new one: the guest record keeps its own.
+                  ...(reservation.phone && phoneKey(reservation.phone) !== phoneKey(reservation.guest.phone)
+                    ? [{ label: "Telefon der Reservierung", value: reservation.phone }]
+                    : []),
                 ]}
               />
 
-              {hasMail && reservation.source !== "walkin" && reservation.date >= today && (
+              {reservation.source !== "walkin" && reservation.date >= today && (
                 <GuestMailFailure
                   key={reservation.id}
                   reservationId={reservation.id}
@@ -1054,6 +1063,19 @@ export function ReservationDetail() {
                       }
                       className="min-h-11 text-base"
                     />
+                    {can("guests.read") && (
+                      <Input
+                        label="Telefon der Reservierung"
+                        id="edit-reservation-phone"
+                        type="tel"
+                        inputMode="tel"
+                        maxLength={50}
+                        placeholder="+49 151 …"
+                        value={form.phone}
+                        onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                        className="min-h-11 text-base"
+                      />
+                    )}
                     <div className="flex flex-col gap-1">
                       <label
                         htmlFor="edit-reservation-notes"

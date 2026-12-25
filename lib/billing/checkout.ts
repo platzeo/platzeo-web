@@ -21,10 +21,13 @@ import { organisations, restaurants } from "@/lib/db/schema";
 import {
   LOYALTY_ADDON,
   PLANS,
+  PACK_OF,
+  PACK_PAYMENT_KIND,
   RESERVATION_PACK,
   comparePlans,
   foundingPartnerPriceCents,
   isPlanId,
+  type CreditUnit,
   type PlanId,
 } from "./plans";
 import {
@@ -286,9 +289,21 @@ export async function startPackCheckout(
   stripe: Stripe,
   args: { orgId: string; quantity: unknown },
 ): Promise<{ url: string }> {
-  const { org, quantity } = await precheckPackCheckout(args);
+  return packCheckout(stripe, "reservation", await precheckPackCheckout(args));
+}
+
+/** The same for packs of text messages (lib/sms). */
+export async function startSmsPackCheckout(stripe: Stripe, args: { orgId: string; quantity: unknown }): Promise<{ url: string }> {
+  return packCheckout(stripe, "sms", await precheckSmsPackCheckout(args));
+}
+
+async function packCheckout(
+  stripe: Stripe,
+  unit: CreditUnit,
+  { org, quantity }: { org: OrganisationRow; quantity: number },
+): Promise<{ url: string }> {
   const customer = await ensureCustomer(stripe, org);
-  const metadata = { kind: "pack", orgId: org.id, quantity: String(quantity) };
+  const metadata = { kind: PACK_PAYMENT_KIND[unit], orgId: org.id, quantity: String(quantity) };
   // The same 19 % inclusive rate as the subscription; never a discount.
   const taxRate = vatTaxRateId();
   const session = await stripe.checkout.sessions.create({
@@ -296,7 +311,7 @@ export async function startPackCheckout(
     customer,
     line_items: [
       {
-        price: await priceIdFor(stripe, RESERVATION_PACK.lookupKey),
+        price: await priceIdFor(stripe, PACK_OF[unit].lookupKey),
         quantity,
         ...(taxRate ? { tax_rates: [taxRate] } : {}),
       },
@@ -314,18 +329,34 @@ export async function startPackCheckout(
   return { url: session.url };
 }
 
+function packQuantity(value: unknown, max: number): number {
+  const quantity = Number(value);
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > max) {
+    throw new BillingError("invalid_quantity", `Bitte wählen Sie 1 bis ${max} Pakete.`);
+  }
+  return quantity;
+}
+
+/** Texts cost us money on every plan: also an exempt account or one without a limit buys them. */
+export async function precheckSmsPackCheckout(args: {
+  orgId: string;
+  quantity: unknown;
+}): Promise<{ org: OrganisationRow; quantity: number }> {
+  const quantity = packQuantity(args.quantity, PACK_OF.sms.maxQuantity);
+  const org = await loadOrg(args.orgId);
+  const state = resolveBillingState(org);
+  if (!state.exempt && !(state.hasLiveSubscription && (state.status === "active" || state.status === "past_due"))) {
+    throw new BillingError("no_subscription", "SMS können Sie mit einem aktiven Abonnement kaufen.", 409);
+  }
+  return { org, quantity };
+}
+
 /** The checks of a pack purchase that need no Stripe call. */
 export async function precheckPackCheckout(args: {
   orgId: string;
   quantity: unknown;
 }): Promise<{ org: OrganisationRow; quantity: number }> {
-  const quantity = Number(args.quantity);
-  if (!Number.isInteger(quantity) || quantity < 1 || quantity > RESERVATION_PACK.maxQuantity) {
-    throw new BillingError(
-      "invalid_quantity",
-      `Bitte wählen Sie 1 bis ${RESERVATION_PACK.maxQuantity} Pakete.`,
-    );
-  }
+  const quantity = packQuantity(args.quantity, RESERVATION_PACK.maxQuantity);
   const org = await loadOrg(args.orgId);
   const state = resolveBillingState(org);
   if (state.exempt) {

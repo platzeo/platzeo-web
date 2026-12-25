@@ -100,6 +100,9 @@ type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
 export type GuestMailRow = typeof guestMailOutbox.$inferSelect;
 
+/** The entry for the activity log when a message cannot be delivered. */
+export type MailLog = { action: AuditAction; entity: { type: string; id: string; label: string }; date?: string };
+
 export type BuiltGuestMail =
   /** Nothing to send any more. */
   | { skip: "outdated" | "told" | "gone" | "no_address" | "locked" }
@@ -110,8 +113,7 @@ export type BuiltGuestMail =
       about?: string;
       /** In the transaction that marks the mail as sent. */
       onSent?: (tx: Tx, now: Date) => Promise<void>;
-      /** The entry for the activity log when the mail cannot be delivered. */
-      log?: { action: AuditAction; entity: { type: string; id: string; label: string }; date?: string };
+      log?: MailLog;
     };
 
 type Payload = {
@@ -134,7 +136,7 @@ type Payload = {
 // ── Links ─────────────────────────────────────────────────────────
 
 /** The token of the link in this mail: the same one each time the mail is built. */
-function linkToken(scope: string): string {
+export function linkToken(scope: string): string {
   const secret = process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET;
   if (!secret) return generateSecureToken(32);
   // A key of its own, so a token of this kind is never valid anywhere else.
@@ -192,11 +194,11 @@ async function loadRestaurant(id: string | null) {
 type Restaurant = NonNullable<Awaited<ReturnType<typeof loadRestaurant>>>;
 
 /** Locked by the platform: nobody of the team can see a booking there. */
-const locked = (r: Restaurant) =>
+export const lockedByPlatform = (r: Pick<Restaurant, "status" | "statusBeforeArchive">) =>
   r.status === "suspended" || (r.status === ARCHIVED_STATUS && r.statusBeforeArchive === "suspended");
 
-/** The earlier mails about the same thing, oldest first. */
-async function earlierMails(row: GuestMailRow): Promise<EarlierMail[]> {
+/** The earlier mails about the same thing, oldest first; for a text, the earlier texts. */
+export async function earlierMessages(row: GuestMailRow): Promise<EarlierMail[]> {
   if (!row.entityId) return [];
   return db
     .select({
@@ -206,11 +208,13 @@ async function earlierMails(row: GuestMailRow): Promise<EarlierMail[]> {
       processedAt: guestMailOutbox.processedAt,
     })
     .from(guestMailOutbox)
-    .where(and(eq(guestMailOutbox.entityId, row.entityId), lt(guestMailOutbox.id, row.id)))
+    .where(
+      and(eq(guestMailOutbox.entityId, row.entityId), eq(guestMailOutbox.channel, row.channel), lt(guestMailOutbox.id, row.id)),
+    )
     .orderBy(guestMailOutbox.id);
 }
 
-const inQuestion = (row: GuestMailRow, payload: Payload) => ({
+export const inQuestion = (row: GuestMailRow, payload = row.payload as Payload) => ({
   kind: row.kind as GuestMailKind,
   about: row.about,
   createdAt: row.createdAt,
@@ -270,14 +274,14 @@ async function buildReservation(row: GuestMailRow, now: Date): Promise<BuiltGues
 
   const kind = row.kind as GuestMailKind;
   const payload = row.payload as Payload;
-  const earlier = await earlierMails(row);
+  const earlier = await earlierMessages(row);
   const decision = decide(inQuestion(row, payload), state, earlier);
   if (!decision.send) return { skip: decision.reason };
 
   const mindsLock = kind === "reservation.reminder" || kind === "reservation.unanswered" || kind === "reservation.review";
   // "The team looks forward to your visit" and "the restaurant was reminded"
   // would both be untrue. Queued again by the cron if it is unlocked in time.
-  if (mindsLock && locked(restaurant)) return { skip: "locked" };
+  if (mindsLock && lockedByPlatform(restaurant)) return { skip: "locked" };
 
   const lang = guestLangOf({ lang: payload.lang ?? reservation.lang }, restaurant.bookingLanguage);
   // The page a link opens is in the language of the mail.
@@ -693,7 +697,7 @@ async function buildSignup(row: GuestMailRow): Promise<BuiltGuestMail> {
   // confirmed or still open.
   if (facts.status !== null) {
     const status = payload.again && facts.status === "pending" ? "confirmed" : facts.status;
-    const decision = decide(inQuestion(row, payload), { status, about }, await earlierMails(row));
+    const decision = decide(inQuestion(row, payload), { status, about }, await earlierMessages(row));
     if (!decision.send) return { skip: decision.reason };
   }
 
@@ -773,7 +777,7 @@ async function buildActivity(row: GuestMailRow): Promise<BuiltGuestMail> {
     if (!found) return { skip: "gone" };
     const { booking, resource, guest } = found;
     const state = { status: booking.status, about: visitKey(booking.startsAt) };
-    const decision = decide(inQuestion(row, payload), state, await earlierMails(row));
+    const decision = decide(inQuestion(row, payload), state, await earlierMessages(row));
     if (!decision.send) return { skip: decision.reason };
     priceCents = booking.priceCents;
     facts = activitySnapshot(guest, resource.name, booking);

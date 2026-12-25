@@ -126,6 +126,7 @@ export function reservationDifferences(
   compare("Dauer", `${before.durationMinutes} Min.`, `${after.durationMinutes} Min.`);
   compare("Tisch", tableNames(before, tables) || "keiner", tableNames(after, tables) || "keiner");
   compare("Anlass", before.occasion || "keiner", after.occasion || "keiner");
+  compare("Telefon der Reservierung", before.phone || "keins", after.phone || "keins");
   // Notes can be long: the field shows them.
   if ((before.notes ?? "") !== (after.notes ?? "")) lines.push("Notizen geändert");
   return lines;

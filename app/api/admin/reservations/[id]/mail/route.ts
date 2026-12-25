@@ -4,7 +4,7 @@ import { apiError, isUuid } from "@/lib/api-errors";
 import { db } from "@/lib/db";
 import { guests, reservations } from "@/lib/db/schema";
 import { recordEvent } from "@/lib/events";
-import { failedGuestMail, outcomeOf, resendGuestMail } from "@/lib/events/mail/guest-failure";
+import { failedGuestMail, lastGuestText, outcomeOf, resendGuestMail } from "@/lib/events/mail/guest-failure";
 import { guestMailName } from "@/lib/events/mail/guest-kinds";
 import { reservationLabel } from "@/lib/events/reservations";
 import { authorize, notFound, type RestaurantContext } from "@/lib/permissions/authorize";
@@ -34,6 +34,10 @@ async function load(ctx: RestaurantContext, id: string) {
  * `{ failed: { kind, name, reason, address } }`. `reason` is `refused` (the
  * address was turned down) or `late` (the mail server did not take it in
  * time). `address` is null without `guests.read`.
+ *
+ * `text`: the newest text message to the guest, `{ kind, name, state }` with
+ * `waiting`, `sent`, `unconfirmed`, `delivered`, `unknown` or
+ * `failed` (lib/events/mail/guest-failure.ts), or null.
  */
 export async function GET(_request: NextRequest, { params }: Params) {
   const ctx = await authorize("reservations.read");
@@ -41,8 +45,9 @@ export async function GET(_request: NextRequest, { params }: Params) {
   const { id } = await params;
   if (!(await load(ctx, id))) return notFound(RESERVATION_NOT_FOUND);
 
-  const failed = await failedGuestMail(id);
+  const [failed, text] = await Promise.all([failedGuestMail(id), lastGuestText(id)]);
   return Response.json({
+    text: text && { ...text, name: guestMailName(text.kind) },
     failed: failed && {
       kind: failed.kind,
       name: guestMailName(failed.kind),

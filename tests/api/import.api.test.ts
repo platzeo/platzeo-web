@@ -137,6 +137,15 @@ describe("import", () => {
     expect([await guestsOf(home.restaurant.id), await reservationsOf(home.restaurant.id)]).toEqual(before);
   });
 
+  it("gives a reservation the number of its own row, never the guest's", async () => {
+    await freshHouse();
+    const anna = await newGuest({ phone: "0171 1234567" });
+    await importFile(
+      ["Datum;Uhrzeit;Personen;Name;E-Mail;Telefon", `${german(DAY)};18:00;2;Anna Schmidt;${anna.email};`, `${german(DAY)};20:30;2;Anna Schmidt;${anna.email};0172 7654321`].join("\n"),
+    );
+    expect((await reservationsOf(home.restaurant.id)).map((r) => r.phone)).toEqual([null, "0172 7654321"]);
+  });
+
   it("undoes an import except for what was changed since", async () => {
     await freshHouse();
     const anna = await newGuest({ notes: "Fensterplatz" });
@@ -255,7 +264,7 @@ describe("export of reservations", () => {
     const paul = await newGuest({ firstName: "Paul", lastName: "Weber" });
     const base = { restaurantId: home.restaurant.id, time: "19:00", partySize: 2 };
     await db.insert(schema.reservations).values([
-      { ...base, guestId: anna.id, date: DAY, status: "confirmed", tableId: home.tables[0].id },
+      { ...base, guestId: anna.id, date: DAY, status: "confirmed", tableId: home.tables[0].id, phone: "0172 7654321" },
       { ...base, guestId: anna.id, date: DAY, status: "cancelled" },
       { ...base, guestId: anna.id, date: addDaysStr(DAY, 9), status: "confirmed" },
       { ...base, guestId: paul.id, date: DAY, status: "confirmed" },
@@ -265,6 +274,9 @@ describe("export of reservations", () => {
     const lines = res.body.trim().split("\r\n");
     expect(lines).toHaveLength(2);
     expect(lines[1]).toContain(`${german(DAY)};19:00;2;90;Bestätigt;T1;'=1+1;Schmidt;`);
+    // The guest's number, then the one of the booking.
+    expect(lines[0]).toContain("Telefon;Telefon der Reservierung;");
+    expect(lines[1]).toContain(";0172 7654321;");
   });
 });
 

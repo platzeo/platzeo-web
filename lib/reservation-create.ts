@@ -21,7 +21,7 @@ import {
 } from "@/lib/availability";
 import { guests, reservations, restaurants, tables as tablesSchema } from "@/lib/db/schema";
 import { recordReservationCreated, type EventBy, type Tx } from "@/lib/events";
-import { queueReservationMail } from "@/lib/events/mail/guest-queue";
+import { queueReservationMail, queueReservationText } from "@/lib/events/mail/guest-queue";
 import {
   WALKIN_GUEST_EMAIL,
   WALKIN_GUEST_FIRST_NAME,
@@ -269,6 +269,8 @@ export type NewReservation = {
   durationMinutes?: number;
   bufferMinutes?: number;
   guest: GuestEntry;
+  /** The number entered for this booking, never the one in the guest's profile: texts go there. */
+  phone: string | null;
   /** null: enter it without a table. */
   table: TableWish | null;
   status: Reservation["status"];
@@ -384,6 +386,7 @@ export async function createReservationIn(tx: Tx, by: EventBy, input: NewReserva
       occasion: input.occasion,
       notes: input.notes,
       source,
+      phone: input.phone,
       seriesId: input.series?.id ?? null,
       autoNoShowOff: status === "seated",
     })
@@ -403,15 +406,12 @@ export async function createReservationIn(tx: Tx, by: EventBy, input: NewReserva
   await recordReservationCreated(by, { reservation, guest, silent: input.series?.first === false }, tx);
 
   // The guest hears about a reservation staff entered for them, the same way
-  // as about one they made online. Not for walk-ins, not without an address,
-  // and not when the caller opts out.
-  if (
-    input.notifyGuest &&
-    source !== "walkin" &&
-    !isPlaceholderEmail(guest.email) &&
-    (status === "confirmed" || status === "pending")
-  ) {
-    await queueReservationMail(tx, status === "confirmed" ? "reservation.confirmed" : "reservation.received", reservation);
+  // as about one they made online. Not for walk-ins, and not when the caller
+  // opts out. Without an address there is only the text.
+  if (input.notifyGuest && source !== "walkin" && (status === "confirmed" || status === "pending")) {
+    const kind = status === "confirmed" ? "reservation.confirmed" : "reservation.received";
+    const queue = isPlaceholderEmail(guest.email) ? queueReservationText : queueReservationMail;
+    await queue(tx, kind, reservation);
   }
 
   return { reservation, guest, isNewGuest: inserted, duplicate: false, tablesChanged };
