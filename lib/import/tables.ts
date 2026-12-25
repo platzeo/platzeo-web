@@ -13,6 +13,7 @@ import {
   findFreeTables,
   onlineTableOptions,
   relativeToDate,
+  stayInterval,
   timeToMinutes,
   turnoverMinutesFor,
   type TableOptions,
@@ -127,12 +128,11 @@ export class DayBook {
   /** The free tables for it, or none. */
   tablesFor(r: RowReservation): string[] {
     const { bufferMinutes } = this.house;
-    const start = timeToMinutes(r.time);
     const near = datesInReach(r.date).flatMap((d) => this.byDate.get(d) ?? []).filter((b) => holdsTable(b.status));
     const now = rightNow(this.now);
     const free = findFreeTables(
       this.options(r.partySize),
-      { start, end: start + this.duration(r) + bufferMinutes },
+      stayInterval(r.date, timeToMinutes(r.time), this.duration(r) + bufferMinutes),
       relativeToDate(near, r.date),
       eventBlocksForDate(this.blocking, r.date),
       bufferMinutes,

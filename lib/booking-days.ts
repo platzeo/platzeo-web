@@ -22,6 +22,7 @@ import {
   isRequestMode,
   onlineTableOptions,
   relativeToDate,
+  stayInterval,
   startLimitAt,
   timeToMinutes,
   wholeHouseBlocked,
@@ -173,7 +174,7 @@ export async function loadBookingDays(restaurant: Restaurant, from: string, to: 
     seat({ date, time, partySize, durationMinutes, shift, own = [] }: Seating): Seated {
       const { reservations, blocks } = day(date);
       const start = timeToMinutes(time);
-      const slot = { start, end: start + durationMinutes + bufferMinutes };
+      const slot = stayInterval(date, start, durationMinutes + bufferMinutes);
       if (wholeHouseBlocked(blocks, slot)) return { ok: false };
       // Counted from the start time it belongs to: staff may have entered 19:10.
       const limit = shift && startLimitAt([shift], start, reservations, restaurant.slotIntervalMinutes);
@@ -203,7 +204,7 @@ export async function loadBookingDays(restaurant: Restaurant, from: string, to: 
     pickedProblem(ids: readonly string[], { date, time, durationMinutes }: Pick<Seating, "date" | "time" | "durationMinutes">) {
       const { reservations } = day(date);
       const start = timeToMinutes(time);
-      const slot = { start, end: start + durationMinutes + bufferMinutes };
+      const slot = stayInterval(date, start, durationMinutes + bufferMinutes);
       const picked = houseTables.filter((t) => ids.includes(t.id));
       if (picked.length !== ids.length || picked.some((t) => t.status === "maintenance")) return "invalid_table" as const;
       // One by one: an event does not stop staff, as anywhere else.

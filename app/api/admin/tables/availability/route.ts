@@ -15,6 +15,7 @@ import {
   hoursOfDay,
   minutesToTime,
   relativeToDate,
+  stayInterval,
   startLimitAt,
   timeToMinutes,
 } from "@/lib/availability";
@@ -152,8 +153,7 @@ export async function GET(request: NextRequest) {
 
   // Times are integer minutes since midnight (unwrapped, see lib/availability)
   const requestedStart = timeToMinutes(time);
-  const requestedEnd = requestedStart + durationMinutes + bufferMinutes;
-  const requestedSlot = { start: requestedStart, end: requestedEnd };
+  const requestedSlot = stayInterval(date, requestedStart, durationMinutes + bufferMinutes);
 
   // Build a map of table ID → table data for combo lookups
   const tableMap = new Map(allTables.map(({ table }) => [table.id, table]));
@@ -194,12 +194,12 @@ export async function GET(request: NextRequest) {
   // Check warning: next reservation within X minutes after the new slot ends
   function getWarning(tableId: string): (typeof dayReservations)[number] | null {
     if (warningMinutes <= 0) return null;
-    const requestedEndNoBuffer = requestedStart + durationMinutes;
+    const requestedEndNoBuffer = requestedSlot.end - bufferMinutes;
     for (const r of dayReservations) {
       // In minutes of the requested date (a reservation of the next morning
       // starts after 24:00, one of the evening before below zero).
       const rStart = timeToMinutes(r.time) + r.dayOffset * MINUTES_PER_DAY;
-      if (rStart < requestedEnd) continue; // overlaps or before - not a warning
+      if (rStart < requestedSlot.end) continue; // overlaps or before - not a warning
       if (rStart >= requestedEndNoBuffer + warningMinutes) continue; // too far
 
       if (r.tableId === tableId || (r.combinedTableIds || []).includes(tableId)) {
@@ -298,7 +298,7 @@ export async function GET(request: NextRequest) {
 
     // Helper: check if a table is free at a given start time
     function isTableFreeAt(tableId: string, startMin: number): boolean {
-      const probeSlot = { start: startMin, end: startMin + durationMinutes + bufferMinutes };
+      const probeSlot = stayInterval(date as string, startMin, durationMinutes + bufferMinutes);
       return blockAt(tableId, probeSlot) === null;
     }
 

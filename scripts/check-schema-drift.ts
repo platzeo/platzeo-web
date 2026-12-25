@@ -14,6 +14,13 @@ import { is } from "drizzle-orm";
 import { PgTable, getTableConfig, PgEnumColumn } from "drizzle-orm/pg-core";
 import * as schema from "../lib/db/schema";
 
+/**
+ * Taken out of the schema and still in the database: the version before still
+ * names them while it runs next to this one during a deploy. The migration
+ * that drops them empties this list.
+ */
+const ABOUT_TO_GO = new Set(["shifts.capacity", "restaurants.capacity_unit", "restaurants.custom_domain"]);
+
 type DbColumn = {
   table_name: string;
   column_name: string;
@@ -151,7 +158,7 @@ async function main() {
       }
     }
     for (const name of dbCols.keys()) {
-      if (!codeCols.has(name)) {
+      if (!codeCols.has(name) && !ABOUT_TO_GO.has(`${cfg.name}.${name}`)) {
         problems.push(`column ${cfg.name}.${name}: in the database but not in schema.ts`);
       }
     }

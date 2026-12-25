@@ -22,6 +22,7 @@ import {
   isRequestMode,
   onlineTableOptions,
   relativeToDate,
+  stayInterval,
   timeToMinutes,
   type TableBlockedCheck,
 } from "@/lib/availability";
@@ -305,8 +306,7 @@ async function placeFor(tx: Tx, before: Reservation, next: Reservation): Promise
     date,
   );
   const { bufferMinutes } = restaurant;
-  const start = timeToMinutes(next.time);
-  const slot = { start, end: start + next.durationMinutes + bufferMinutes };
+  const slot = stayInterval(date, timeToMinutes(next.time), next.durationMinutes + bufferMinutes);
   const now = rightNow();
   const notNow: TableBlockedCheck = (table) =>
     notFreeRightNow({ table, date, slot, bufferMinutes, turnoverMinutes: restaurant.defaultTurnoverMinutes, now });
