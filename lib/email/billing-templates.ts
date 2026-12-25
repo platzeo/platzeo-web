@@ -398,6 +398,15 @@ export const BILLING_MAILS = {
   }),
 
   // ── Alerts for the platform team ──
+  guest_payments_stopped: (c) => ({
+    subject: "Gäste können gerade keine Karte hinterlegen und nichts anzahlen",
+    title: "Ihr Stripe-Konto nimmt keine Zahlungen an",
+    paragraphs: [
+      c.detail ?? "",
+      "Reservierungen gehen weiter ein, bis dahin aber ohne hinterlegte Karte und ohne Anzahlung. In der Reservierung steht, dass sie fehlt.",
+    ].filter(Boolean),
+    button: { label: "Stripe-Konto ansehen", url: c.billingUrl },
+  }),
   alert_webhook_failed: (c) => ({
     subject: "platzeo: Stripe-Webhook konnte nicht verarbeitet werden",
     title: "Ein Stripe-Ereignis ist fehlgeschlagen",

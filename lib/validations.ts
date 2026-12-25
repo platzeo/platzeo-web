@@ -118,6 +118,12 @@ export const bookingReserveApiSchema = z.object({
   newsletterOptIn: z.boolean().optional(),
   // Limits shared with the admin's field editor (lib/booking-fields.ts).
   customFields: customFieldAnswersSchema.optional(),
+  // The terms of the card or deposit the guest accepted (termsId in
+  // lib/payments/guarantee.ts), when the restaurant asks for one.
+  guarantee: z.string().max(80).optional(),
+  // A random value the form keeps in the browser: with it a repeated request
+  // gets its own payment again (paymentFromSameBrowser).
+  browserKey: z.string().min(20).max(100).optional(),
   // The language the guest saw the form in: the mails for this booking are
   // written in it. Anything else than "de" or "en" counts as not sent (the
   // restaurant's booking language applies), it never fails a booking.
@@ -248,6 +254,8 @@ const ownImage = z
   .string()
   .refine((v) => v === "" || isOwnImagePath(v), { message: FOREIGN_IMAGE_MESSAGE });
 
+const GUARANTEE_AMOUNT = "Bitte einen Betrag von 1 bis 500 € eingeben";
+
 export const restaurantUpdateSchema = z.object({
   // Lengths follow the columns; a longer value used to answer 500.
   name: z.string().trim().min(1, "Name ist erforderlich").max(120, "Der Name darf höchstens 120 Zeichen lang sein").optional(),
@@ -289,6 +297,16 @@ export const restaurantUpdateSchema = z.object({
   federalState: z.enum(FEDERAL_STATE_CODES, "Bitte ein Bundesland wählen").nullable().optional(),
   confirmationMode: z.enum(["instant", "request"]).optional(),
   requireEmailVerification: z.boolean().optional(),
+  // No-show protection: a card on file or a deposit (lib/payments/guarantee.ts).
+  guaranteeMode: z.enum(["off", "card", "deposit"]).optional(),
+  guaranteeCentsPerPerson: z
+    .number({ message: GUARANTEE_AMOUNT })
+    .int(GUARANTEE_AMOUNT)
+    .min(100, GUARANTEE_AMOUNT)
+    .max(50_000, GUARANTEE_AMOUNT)
+    .optional(),
+  guaranteeFromPartySize: boundedRule("guaranteeFromPartySize").optional(),
+  guaranteeDeadlineHours: boundedRule("guaranteeDeadlineHours").optional(),
   tableWarningMinutes: boundedRule("tableWarningMinutes").optional(),
   noShowWarnAfter: boundedRule("noShowWarnAfter").optional(),
   noShowAsksFirst: z.boolean().optional(),

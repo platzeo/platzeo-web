@@ -1,5 +1,6 @@
 import { type NextRequest } from "next/server";
 import { db } from "@/lib/db";
+import { withPayments } from "@/lib/payments/summary";
 import {
   reservations,
   guests,
@@ -77,11 +78,13 @@ export async function GET(request: NextRequest) {
     .offset(offset);
 
   const shown = await guestsShown(ctx, rows.map((r) => r.guest));
-  const result = rows.map((r) => ({
-    ...r.reservation,
-    guest: shown(r.guest),
-    table: r.table,
-  }));
+  const result = await withPayments(
+    rows.map((r) => ({
+      ...r.reservation,
+      guest: shown(r.guest),
+      table: r.table,
+    })),
+  );
 
   if (!withMeta) return Response.json(result);
 

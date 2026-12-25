@@ -14,6 +14,8 @@ import { restaurantUpdateSchema, zodFieldErrors } from "@/lib/validations";
 import { useAsyncAction } from "@/components/admin/use-async-action";
 import { useAccess } from "@/components/access-provider";
 import { useUnsavedChanges } from "@/lib/use-unsaved-changes";
+import { euroText, parseEuro } from "@/lib/payments/euro-input";
+import { PaymentAccount } from "./payment-account";
 import { ReadOnlyNote, SaveRow, readableError } from "./save-helpers";
 import { Switch } from "@/components/ui/switch";
 
@@ -39,7 +41,15 @@ interface RulesRestaurant {
   waitlistOfferMinutes: number;
   areaChoiceEnabled: boolean;
   groupRequestsEnabled: boolean;
+  /** Whether guests can pay here at all, and to an account that works. */
+  guestPayments: "off" | "none" | "unusable" | "ready";
+  guaranteeMode: GuaranteeMode;
+  guaranteeCentsPerPerson: number;
+  guaranteeFromPartySize: number;
+  guaranteeDeadlineHours: number;
 }
+
+type GuaranteeMode = "off" | "card" | "deposit";
 
 // The number fields, in the order of the form.
 const NUMBER_FIELDS: { key: BookingRuleKey; label: string }[] = [
@@ -55,6 +65,11 @@ const NUMBER_FIELDS: { key: BookingRuleKey; label: string }[] = [
   { key: "waitlistOfferMinutes", label: "Zeit zum Annehmen (Min.)" },
   { key: "noShowWarnAfter", label: "Warnen ab … No-Shows" },
   { key: "autoNoShowMinutes", label: "Minuten nach der gebuchten Zeit" },
+];
+/** Shown and sent while no-show protection is on. */
+const GUARANTEE_FIELDS: typeof NUMBER_FIELDS = [
+  { key: "guaranteeFromPartySize", label: "Ab … Personen" },
+  { key: "guaranteeDeadlineHours", label: "Kostenlos stornierbar bis … Std. vorher" },
 ];
 
 type StayRow = { key: number; size: string; minutes: string };
@@ -74,6 +89,10 @@ interface FormState {
   waitlistEnabled: boolean;
   areaChoiceEnabled: boolean;
   groupRequestsEnabled: boolean;
+  /** Null: guests cannot pay on this server. */
+  guaranteeMode: GuaranteeMode | null;
+  /** Euros per person, "12,50". */
+  guaranteeAmount: string;
   /** Stay per party size, one row per exception from the standard stay. */
   stays: StayRow[];
 }
@@ -95,12 +114,16 @@ function stateOf(r: RulesRestaurant): FormState {
       waitlistOfferMinutes: String(r.waitlistOfferMinutes),
       noShowWarnAfter: String(r.noShowWarnAfter),
       autoNoShowMinutes: String(r.autoNoShowMinutes ?? 30),
+      guaranteeFromPartySize: String(r.guaranteeFromPartySize),
+      guaranteeDeadlineHours: String(r.guaranteeDeadlineHours),
     },
     waitlistEnabled: r.waitlistEnabled,
     areaChoiceEnabled: r.areaChoiceEnabled,
     groupRequestsEnabled: r.groupRequestsEnabled,
     noShowAsksFirst: r.noShowAsksFirst,
     autoNoShow: r.autoNoShowMinutes != null,
+    guaranteeMode: r.guestPayments === "off" ? null : r.guaranteeMode,
+    guaranteeAmount: euroText(r.guaranteeCentsPerPerson),
     confirmationMode: r.confirmationMode,
     sameDayCutoff: r.sameDayCutoff ?? "",
     requireEmailVerification: r.requireEmailVerification,
@@ -139,7 +162,14 @@ function toPayload(s: FormState): { data: Record<string, unknown>; errors: Recor
     noShowAsksFirst: s.noShowAsksFirst,
   };
 
-  for (const { key } of NUMBER_FIELDS) {
+  const guarantee = s.guaranteeMode !== null && s.guaranteeMode !== "off";
+  if (s.guaranteeMode !== null) data.guaranteeMode = s.guaranteeMode;
+  if (guarantee) {
+    const cents = parseEuro(s.guaranteeAmount);
+    if (cents === null) errors.guaranteeCentsPerPerson = "Bitte einen Betrag von 1 bis 500 € eingeben";
+    else data.guaranteeCentsPerPerson = cents;
+  }
+  for (const { key } of [...NUMBER_FIELDS, ...(guarantee ? GUARANTEE_FIELDS : [])]) {
     if (key === "autoNoShowMinutes" && !s.autoNoShow) {
       data[key] = null;
       continue;
@@ -235,7 +265,7 @@ export function BookingRulesForm({
   }
 
   const number = (key: BookingRuleKey) => {
-    const field = NUMBER_FIELDS.find((f) => f.key === key)!;
+    const field = [...NUMBER_FIELDS, ...GUARANTEE_FIELDS].find((f) => f.key === key)!;
     const { min, max } = BOOKING_RULE_BOUNDS[key];
     return (
       <NumberInput
@@ -416,7 +446,6 @@ export function BookingRulesForm({
           )}
         </div>
 
-
         <div className="flex items-center justify-between gap-4 py-3 border-t border-[var(--color-surface-container)]">
           <div>
             <p className="text-sm font-medium text-[var(--color-on-surface)]">
@@ -424,6 +453,7 @@ export function BookingRulesForm({
             </p>
             <p className="text-xs text-[var(--color-on-surface-variant)] mt-0.5">
               Gäste müssen ihre E-Mail bestätigen, bevor die Reservierung abgeschlossen wird.
+              {form.guaranteeMode !== null && form.guaranteeMode !== "off" && " Das gilt nicht für Reservierungen mit Karte oder Anzahlung."}
             </p>
           </div>
           <Switch
@@ -488,6 +518,48 @@ export function BookingRulesForm({
           </div>
           {form.autoNoShow && <div className="max-w-[14rem]">{number("autoNoShowMinutes")}</div>}
         </div>
+
+        {form.guaranteeMode !== null && (
+          <div className="py-3 border-t border-[var(--color-surface-container)] space-y-4">
+            {restaurant.guestPayments === "ready" || form.guaranteeMode !== "off" ? (
+              <Select
+                label="No-Show-Schutz"
+                value={form.guaranteeMode}
+                disabled={!canEdit}
+                onChange={(e) => patch({ guaranteeMode: e.target.value as GuaranteeMode }, "guaranteeMode")}
+                options={[
+                  { value: "off", label: "Aus" },
+                  { value: "card", label: "Karte hinterlegen" },
+                  { value: "deposit", label: "Anzahlung" },
+                ]}
+                error={errors.guaranteeMode}
+              />
+            ) : (
+              <p className="text-sm font-medium text-[var(--color-on-surface)]">No-Show-Schutz</p>
+            )}
+            {form.guaranteeMode !== "off" && (
+              <>
+                <div className="grid grid-cols-1 @md:grid-cols-2 gap-4">
+                  <Input
+                    label="Betrag pro Person (€)"
+                    inputMode="decimal"
+                    disabled={!canEdit}
+                    value={form.guaranteeAmount}
+                    onChange={(e) => patch({ guaranteeAmount: e.target.value }, "guaranteeCentsPerPerson")}
+                    error={errors.guaranteeCentsPerPerson}
+                  />
+                  {number("guaranteeFromPartySize")}
+                  {number("guaranteeDeadlineHours")}
+                </div>
+                <p className="text-xs text-[var(--color-on-surface-variant)]">
+                  Eine hinterlegte Karte kostet nichts. Auf eingezogene Beträge fallen 1,5 % Platzeo-Gebühr und die Gebühren von Stripe an.
+                  Stripe behält seine Gebühr in der Regel auch bei einer Erstattung.
+                </p>
+              </>
+            )}
+            <PaymentAccount state={restaurant.guestPayments} />
+          </div>
+        )}
 
         {more ? (
           <div className="grid grid-cols-1 @md:grid-cols-2 gap-4">

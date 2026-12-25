@@ -9,7 +9,7 @@
  * "Today" is the restaurant's calendar day. Restaurants have no time zone of
  * their own yet, so it is the one day of `lib/dates.ts` for all of them.
  */
-import { and, asc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, ne, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   customRoles,
@@ -426,6 +426,7 @@ export async function loadOrganisationOverview(
               inArray(reservations.restaurantId, ids),
               eq(reservations.status, "pending"),
               isNull(reservations.offeredUntil),
+              ne(reservations.waitingFor, "payment"),
               gte(reservations.date, today),
             ),
           )

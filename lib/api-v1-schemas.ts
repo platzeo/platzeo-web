@@ -12,6 +12,7 @@ import { BOOKING_FIELD_LIMITS, MAX_VISIT_MINUTES } from "@/lib/booking-fields";
 import { isDateStr } from "@/lib/dates";
 import { RESERVATION_STATUSES } from "@/lib/reservation-status";
 import { isPhoneNumber } from "@/lib/validations";
+import { PAYMENT_STATES } from "@/lib/payments/words";
 import { WEBHOOK_EVENTS, WEBHOOK_FIELDS } from "@/lib/webhook-payloads";
 
 const R = WEBHOOK_FIELDS.reservation;
@@ -55,6 +56,19 @@ export const v1Reservation = z.strictObject({
   customFields: z
     .array(z.strictObject({ label: z.string(), value: z.string() }))
     .describe(`${R.customFields}. ${WITH_GUESTS}, sonst immer leer`),
+  payment: z
+    .strictObject({
+      kind: z.enum(["card", "deposit"]).describe("card: hinterlegte Karte, deposit: Anzahlung"),
+      state: z.enum(PAYMENT_STATES).describe(
+        "card und deposit: hinterlegt oder angezahlt; kept: Anzahlung nach später Absage oder No-Show einbehalten; collected: Gebühr eingezogen; waits_for_guest: der Gast soll die Gebühr selbst bezahlen; refunded: erstattet; disputed: bei der Bank beanstandet; released: Karte gelöscht; missing: ohne angenommen",
+      ),
+      amount: z.number().int().describe("Höchstbetrag oder Anzahlung in Cent"),
+      paid: z.number().int().describe("bezahlt, in Cent"),
+      refunded: z.number().int().describe("erstattet oder auf dem Weg zurück, in Cent"),
+      freeUntil: z.string().nullable().describe("bis dahin kostenlos stornierbar, ISO 8601"),
+    })
+    .nullable()
+    .describe("Karte oder Anzahlung zur Reservierung, null ohne"),
   guest: v1ReservationGuest.nullable().describe("null bei Laufkundschaft ohne Namen und bei gelöschten Gästen"),
   createdAt: z.string().nullable().describe(R.createdAt),
   updatedAt: z.string().nullable().describe(R.updatedAt),
@@ -183,7 +197,16 @@ export const v1ChangeReservation = z
   .meta({ anyOf: Object.keys(changes).map((field) => ({ required: [field] })) });
 export type V1ChangeReservation = z.infer<typeof v1ChangeReservation>;
 
-export const v1CancelReservation = z.strictObject({ revision, notifyGuest });
+export const v1CancelReservation = z.strictObject({
+  revision,
+  notifyGuest,
+  keepPayment: z
+    .boolean()
+    .optional()
+    .describe(
+      "Nur nach der kostenlosen Frist: true behält die Anzahlung oder die hinterlegte Karte. Sonst geht die Anzahlung zurück und die Karte wird gelöscht. Eine schon eingezogene Gebühr bleibt in jedem Fall, erstatten können sie Inhaber und Manager.",
+    ),
+});
 
 export const v1CreateWebhook = z.strictObject({
   name: z.string().trim().min(1, "Bitte einen Namen angeben.").max(100).describe("so heißt er in den Einstellungen des Restaurants"),

@@ -234,12 +234,9 @@ async function verify(request: NextRequest, slug: string, token: string | null, 
     patch: (current) =>
       current.status !== "pending"
         ? null
-        : {
-            status:
-              byHand || isRequestMode(restaurant, current.partySize) || restaurant.confirmationMode === "request"
-                ? "pending"
-                : "confirmed",
-          },
+        : byHand || isRequestMode(restaurant, current.partySize) || restaurant.confirmationMode === "request"
+          ? { status: "pending", waitingFor: "request" }
+          : { status: "confirmed" },
     record: false,
     also: async (tx, { before, after }) => {
       const [used] = await tx

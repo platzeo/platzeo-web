@@ -29,9 +29,22 @@ describe("the page policy", () => {
     const scripts = all.filter((p) => p.includes("script-src"));
     expect(scripts.length).toBeGreaterThanOrEqual(2);
     for (const policy of scripts) {
-      expect(policy).toContain("script-src 'self' 'unsafe-inline';");
+      expect(policy).toMatch(/script-src 'self' 'unsafe-inline'(?: https:\/\/js\.stripe\.com https:\/\/\*\.js\.stripe\.com)?;/);
       expect(policy).not.toContain("unsafe-eval");
     }
+  });
+
+  it("lets Stripe in on a restaurant's booking and payment page and nowhere else", async () => {
+    const rules = await (await loadConfig("production")).headers!();
+    const open = rules.filter((rule) => rule.headers.some((h) => h.value.includes("stripe.com")));
+    const matches = (on: { type: string; value?: string }[] | undefined, host: string) =>
+      (on ?? []).every((c) => c.type === "host" && new RegExp(`^${c.value}$`).test(host));
+    /** The pages whose policy lets Stripe in under this name. */
+    const pagesOf = (host: string) =>
+      open.filter((rule) => matches(rule.has, host) && !(rule.missing && matches(rule.missing, host))).map((rule) => rule.source).sort();
+    // Also under a restaurant's own name, or nobody can pay there.
+    for (const host of ["cafe.platzeo.de", "cafe.localhost", "reservierung.gasthaus.example"]) expect(pagesOf(host), host).toEqual(["/", "/pay"]);
+    for (const host of ["www.platzeo.de", "platzeo.de", "mcp.platzeo.de", "oauth.platzeo.de", "localhost"]) expect(pagesOf(host), host).toEqual([]);
   });
 
   it("keeps eval for the dev server, which needs it", async () => {

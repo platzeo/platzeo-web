@@ -45,6 +45,7 @@ import {
   type ManageKind,
 } from "@/lib/manage-links";
 import { guestLangOf } from "@/lib/guest-language";
+import { managePayment } from "@/lib/payments/manage";
 
 /**
  * The manage page is reached via an e-mailed link, so the restaurant (and
@@ -367,6 +368,8 @@ export async function GET(
     table: table ? { name: table.name } : null,
     // `groupMax`: up to so many guests the restaurant answers a request.
     restaurant: { ...publicRestaurant(restaurant), groupMax: await largestGroup(restaurant) },
+    /** The card or deposit in sentences for the page (lib/payments/manage.ts), or null. */
+    payment: await managePayment(reservation, lang, now),
     ...cancelState({ status: reservation.status, startsAt }, now),
   });
 }
@@ -497,6 +500,7 @@ export async function POST(
   return Response.json({
     status: "cancelled",
     reservation: { id: updated.id, status: updated.status },
+    payment: await managePayment(updated, lang, now),
   });
 }
 

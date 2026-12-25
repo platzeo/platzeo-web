@@ -60,6 +60,10 @@ export const MAILPIT_SMTP_PORT = 1025;
 // The helpdesk (Zammad): tests/helpers/fake-zammad.ts listens here when a
 // test starts it; otherwise calls to it fail at once, which the app handles.
 export const FAKE_ZAMMAD_PORT = 3291 + 10 * TEST_SLOT;
+// Stripe for guest payments: tests/helpers/fake-stripe-connect.ts listens here
+// when a test starts it; otherwise nobody answers.
+export const FAKE_STRIPE_PORT = 3293 + 10 * TEST_SLOT;
+export const TEST_CONNECT_WEBHOOK_SECRET = "whsec_test_only_connect";
 export const FAKE_ZAMMAD_TOKEN = "test-only-zammad-token";
 
 // Error reports: tests/helpers/fake-glitchtip.ts listens here when a test
@@ -121,6 +125,12 @@ const FIXED_ENV = {
   STRIPE_SECRET_KEY: "",
   STRIPE_PUBLISHABLE_KEY: "",
   STRIPE_WEBHOOK_SECRET: "",
+  // Guest payments are on, against the stand-in on this machine. No key of
+  // Stripe looks like these.
+  STRIPE_CONNECT_SECRET_KEY: "sk_test_fake",
+  STRIPE_CONNECT_PUBLISHABLE_KEY: "pk_test_fake",
+  STRIPE_CONNECT_WEBHOOK_SECRET: TEST_CONNECT_WEBHOOK_SECRET,
+  STRIPE_CONNECT_API_URL: `http://127.0.0.1:${FAKE_STRIPE_PORT}`,
   STRIPE_PRICE_STARTER: "",
   STRIPE_PRICE_PRO: "",
   STRIPE_PRICE_KETTE: "",

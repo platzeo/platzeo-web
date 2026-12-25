@@ -697,7 +697,7 @@ describe("verification and self-service links", () => {
     const token = tokenOf(toTestUrl(mailLink(mail, "/manage?token=")));
     const res = await request(`/api/booking/${restaurant.slug}/manage`, { json: { token, action: "cancel" } });
     expect(res.status, res.body).toBe(200);
-    expect(res.json()).toEqual({ status: "cancelled", reservation: { id: expect.any(String), status: "cancelled" } });
+    expect(res.json()).toEqual({ status: "cancelled", reservation: { id: expect.any(String), status: "cancelled" }, payment: null });
     const cancelMail = await waitForMail({ to: body.email, subject: "Reservierung storniert" });
     // G-14: "18:00 Uhr", not "18:00:00 Uhr".
     expect(cancelMail.html).toContain("18:00 Uhr");

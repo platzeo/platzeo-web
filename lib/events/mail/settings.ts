@@ -107,6 +107,24 @@ export async function resolveRecipients(
     : { addresses: [], source: "none" };
 }
 
+/** The owners of a restaurant, its own and those of its organisation, for mails about money. */
+export async function resolveOwners(restaurantId: string): Promise<Recipients> {
+  const [own, above] = await Promise.all([
+    db
+      .select({ email: users.email })
+      .from(userRestaurants)
+      .innerJoin(users, eq(users.id, userRestaurants.userId))
+      .where(and(eq(userRestaurants.restaurantId, restaurantId), eq(userRestaurants.role, "restaurant_owner"))),
+    db
+      .select({ email: users.email })
+      .from(restaurants)
+      .innerJoin(users, and(eq(users.orgId, restaurants.orgId), eq(users.role, "org_owner")))
+      .where(eq(restaurants.id, restaurantId)),
+  ]);
+  const addresses = cleanAddresses([...own, ...above].map((o) => o.email)).filter(isMailAddress);
+  return { addresses, source: addresses.length > 0 ? "owners" : "none" };
+}
+
 // ── Input of the settings form ────────────────────────────────────
 
 export type SettingsInput =

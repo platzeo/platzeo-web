@@ -37,6 +37,7 @@ const BOOKING_CARE: Permission[] = [
   "reservations.cancel",
   "events.signups.manage",
   "resources.bookings.update",
+  "payments.manage",
 ];
 
 /**

@@ -102,7 +102,8 @@ export default async function EmbedPage({ params, searchParams }: Props) {
       themeOverride={theme}
       primaryOverride={usablePrimary(opts.primary, theme ?? normalizeThemeMode(r.themeMode))}
       langOverride={opts.lang}
-      formProps={opts.selection ? { initialSelection: opts.selection } : undefined}
+      // A card is entered in a window of our own, never in a frame.
+      formProps={{ paymentPlace: "window", ...(opts.selection ? { initialSelection: opts.selection } : {}) }}
     >
       {opts.activities && (
         <ActivitiesSection slug={slug} lang={lang} privacyUrl={r.privacyUrl} restaurantName={r.name} embedded seamless={look.seamless} />

@@ -19,6 +19,8 @@ export interface ReservationEmailData {
   occasion?: string | null;
   notes?: string | null;
   customFields?: { label: string; value: string }[] | null;
+  /** What became of a card or a deposit, or its terms. */
+  payment?: string | null;
   /** The visit is today: a reminder that got through late must not say "tomorrow". */
   today?: boolean;
   /** Pages that take the visit over into a calendar. */
@@ -710,6 +712,7 @@ export function bookingConfirmedHtml(data: ReservationEmailData): string {
     ${ownText(data, "above")}
     ${detailsBlock(data)}
     ${seriesNote(data)}
+    ${data.payment ? paragraph(h(data.payment)) : ""}
     ${manageBlock(data.manageUrl, data.lang)}
     ${calendarBlock(data.calendarLinks, data.lang)}
     ${ownText(data, "below")}
@@ -725,6 +728,7 @@ export function bookingPendingHtml(data: ReservationEmailData): string {
     ${paragraph(c.greeting(data.guestName))}
     ${paragraph(c.pending.intro(data.restaurantName))}
     ${detailsBlock(data)}
+    ${data.payment ? paragraph(h(data.payment)) : ""}
     ${manageBlock(data.manageUrl, data.lang)}
     ${restaurantContactLine(data, c.pending.contact)}
   `, "reservation", data.lang);
@@ -740,6 +744,7 @@ export function bookingCancelledHtml(data: ReservationEmailData): string {
     ${ownText(data, "above")}
     ${detailsBlock(data)}
     ${seriesNote(data)}
+    ${data.payment ? paragraph(h(data.payment)) : ""}
     ${ownText(data, "below")}
     ${restaurantContactLine(data, c.cancelled.contact)}
   `, "reservation", data.lang);
@@ -754,6 +759,7 @@ export function bookingDeclinedHtml(data: ReservationEmailData): string {
     ${paragraph(c.greeting(data.guestName))}
     ${paragraph(c.declined.intro(data.restaurantName))}
     ${detailsBlock(data)}
+    ${data.payment ? paragraph(h(data.payment)) : ""}
     ${restaurantContactLine(data, c.declined.contact)}
   `, "reservation", data.lang);
 }

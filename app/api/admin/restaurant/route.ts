@@ -20,6 +20,9 @@ import { activeRedirectsOf, recordSlugChange, slugHeldByRedirect } from "@/lib/s
 import { mayStorePicture } from "@/lib/restaurant-image";
 import { FOREIGN_IMAGE_MESSAGE } from "@/lib/own-image";
 import { compactImpressum, hasImprint } from "@/lib/legal/impressum";
+import { accountForPayment, paymentAccountOf } from "@/lib/payments/account";
+import { canCharge } from "@/lib/payments/account-state";
+import { paymentsConfigured } from "@/lib/payments/config";
 
 type RestaurantUpdate = z.infer<typeof restaurantUpdateSchema>;
 
@@ -59,6 +62,10 @@ const PERMISSION_BY_FIELD: Record<keyof RestaurantUpdate, RestaurantPermission> 
   noShowWarnAfter: "settings.booking_rules",
   noShowAsksFirst: "settings.booking_rules",
   autoNoShowMinutes: "settings.booking_rules",
+  guaranteeMode: "settings.booking_rules",
+  guaranteeCentsPerPerson: "settings.booking_rules",
+  guaranteeFromPartySize: "settings.booking_rules",
+  guaranteeDeadlineHours: "settings.booking_rules",
 
   // Whose public holidays the opening hours offer
   federalState: "settings.hours",
@@ -171,6 +178,13 @@ function restaurantForCaller<R extends Record<string, unknown>>(row: R): Partial
   return shown as Partial<R>;
 }
 
+/** Whether guests can pay here: off (not on this server), none (no Stripe account), unusable, ready. */
+async function guestPaymentsOf(orgId: string | null): Promise<"off" | "none" | "unusable" | "ready"> {
+  if (!paymentsConfigured()) return "off";
+  const account = await paymentAccountOf(orgId);
+  return !account?.stripeAccountId ? "none" : canCharge(account) ? "ready" : "unusable";
+}
+
 export async function GET() {
   const ctx = await authorize("settings.read");
   if (ctx instanceof Response) return ctx;
@@ -187,6 +201,7 @@ export async function GET() {
     ...restaurantForCaller(restaurant),
     // Old addresses that still lead here (shown next to the slug field).
     slugRedirects: await activeRedirectsOf(restaurant.id),
+    guestPayments: await guestPaymentsOf(restaurant.orgId),
   });
 }
 
@@ -310,6 +325,16 @@ export async function PUT(request: NextRequest) {
     Object.assign(updates, goLiveColumns(before.status));
   }
 
+  // Guests can only be asked for a card where the account can take it.
+  const { guaranteeMode } = parsed.data;
+  if (guaranteeMode && guaranteeMode !== "off" && guaranteeMode !== before?.guaranteeMode) {
+    const { usable } = paymentsConfigured() ? await accountForPayment(before?.orgId ?? null) : { usable: false };
+    if (!usable) {
+      const message = "Dafür braucht es ein Stripe-Konto, das Zahlungen annehmen kann.";
+      return apiError("GUARANTEE_NEEDS_ACCOUNT", { error: message, errors: { guaranteeMode: message } });
+    }
+  }
+
   // Every custom field is stored with a stable id; answers are matched by it.
   if (parsed.data.customFields) {
     updates.customFields = parsed.data.customFields.map((field) => ({
@@ -395,5 +420,6 @@ export async function PUT(request: NextRequest) {
   return Response.json({
     ...restaurantForCaller(updated),
     slugRedirects: await activeRedirectsOf(updated.id),
+    guestPayments: await guestPaymentsOf(updated.orgId),
   });
 }

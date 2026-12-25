@@ -1,3 +1,4 @@
+import type { PaymentBrief } from "@/lib/payments/words";
 export type ReservationStatus =
   | "pending"
   | "confirmed"
@@ -220,6 +221,10 @@ export interface Reservation {
   /** The series this date belongs to. */
   seriesId?: string | null;
   status: ReservationStatus;
+  /** With `pending`: what it waits for. While the guest pays, staff can only cancel it. */
+  waitingFor?: "payment" | "verification" | "request" | null;
+  /** The card or deposit it was booked with. */
+  payment?: PaymentBrief | null;
   /** With `cancelled`: a request the restaurant declined, shown as "Abgelehnt". */
   declined?: boolean;
   /**

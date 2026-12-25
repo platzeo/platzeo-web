@@ -27,9 +27,15 @@ export const RESTAURANT_MAIL_KINDS = [
   "resource.booking",
   "resource.booking.cancelled",
   "summary.daily",
+  // To the owner, whatever the settings say: it is about money and a deadline.
+  "payment.dispute",
+  "payment.refund_failed",
+  "payment.fee_due",
 ] as const;
 
 export type RestaurantMailKind = (typeof RESTAURANT_MAIL_KINDS)[number];
+
+export const goesToOwner = (kind: string) => kind.startsWith("payment.");
 
 /** What a mutation point (or the rule below) asks the pipeline to queue. */
 export type MailRequest = {
@@ -107,6 +113,10 @@ export function wantsMail(kind: RestaurantMailKind, settings: NotificationSettin
       return settings.guestCancellation && settings.activityBooking;
     case "summary.daily":
       return settings.newReservation === "daily";
+    case "payment.dispute":
+    case "payment.refund_failed":
+    case "payment.fee_due":
+      return true;
   }
 }
 

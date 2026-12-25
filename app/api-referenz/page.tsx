@@ -365,6 +365,11 @@ const webhookEvents: { event: WebhookEvent; description: string }[] = [
   { event: "resource_booking.created", description: "Aktivität gebucht" },
   { event: "resource_booking.updated", description: "Buchung einer Aktivität geändert, auch bestätigt" },
   { event: "resource_booking.cancelled", description: "Buchung einer Aktivität storniert. cancelledBy nennt, durch wen." },
+  { event: "payment.card_saved", description: "Gast hat zu einer Reservierung eine Karte hinterlegt" },
+  { event: "payment.paid", description: "Gast hat eine Anzahlung bezahlt" },
+  { event: "payment.collected", description: "Gebühr für No-Show oder späte Absage eingezogen" },
+  { event: "payment.refunded", description: "Betrag ganz oder zum Teil erstattet" },
+  { event: "payment.disputed", description: "Gast hat eine Zahlung bei seiner Bank beanstandet" },
   { event: "loyalty.card.created", description: "Treuekarte erstellt" },
   { event: "loyalty.stamp.added", description: "Stempel oder Punkte gutgeschrieben" },
   { event: "loyalty.reward.redeemed", description: "Belohnung eingelöst" },
@@ -375,7 +380,7 @@ const webhookEvents: { event: WebhookEvent; description: string }[] = [
 const sampleData = (event: WebhookEvent) => JSON.stringify({ data: sampleWebhookData(event) }, null, 2);
 
 const webhookDataExamples: { event: WebhookEvent; body: string }[] = (
-  ["reservation.cancelled", "guest.created", "waitlist.offered", "event_signup.created", "resource_booking.created", "loyalty.stamp.added", "loyalty.reward.redeemed"] as const
+  ["reservation.cancelled", "guest.created", "waitlist.offered", "event_signup.created", "resource_booking.created", "payment.paid", "loyalty.stamp.added", "loyalty.reward.redeemed"] as const
 ).map((event) => ({ event, body: sampleData(event) }));
 
 const webhookFieldGroups: { title: string; note: string; fields: Record<string, string> }[] = [
@@ -418,6 +423,11 @@ const webhookFieldGroups: { title: string; note: string; fields: Record<string, 
     title: "data.resource",
     note: "Die gebuchte Aktivität.",
     fields: WEBHOOK_FIELDS.resource,
+  },
+  {
+    title: "data.payment",
+    note: "In allen Ereignissen, die mit payment. beginnen. data.amount ist der Betrag, um den es geht, in Cent.",
+    fields: WEBHOOK_FIELDS.payment,
   },
   {
     title: "data.card",

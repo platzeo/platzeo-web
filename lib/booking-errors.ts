@@ -39,6 +39,9 @@ export const BOOKING_ERROR_CODES = [
   "NO_TABLES_FOR_PARTY_SIZE",
   "EVENT_BLOCKED",
   "CUSTOM_FIELD_REQUIRED",
+  // payment
+  "GUARANTEE_REQUIRED",
+  "PAYMENTS_NOT_CONFIGURED",
   // manage / verify
   "TOKEN_REQUIRED",
   "TOKEN_INVALID",
@@ -136,6 +139,8 @@ const DE: BookingErrorMessages = {
   NO_TABLES_AVAILABLE: "Für diese Uhrzeit ist leider kein Tisch mehr frei",
   NO_TABLES_FOR_PARTY_SIZE: "Für diese Personenanzahl ist kein Tisch verfügbar",
   EVENT_BLOCKED: "Zu dieser Zeit findet eine Veranstaltung statt",
+  GUARANTEE_REQUIRED: "Für diese Reservierung braucht das Restaurant eine Karte oder eine Anzahlung",
+  PAYMENTS_NOT_CONFIGURED: "Zahlungen sind hier nicht eingerichtet",
   CUSTOM_FIELD_REQUIRED: (p) => `Bitte füllen Sie das Feld „${str(p.label)}“ aus`,
 
   TOKEN_REQUIRED: "Kein Token angegeben",
@@ -232,6 +237,8 @@ const EN: BookingErrorMessages = {
   NO_TABLES_AVAILABLE: "Unfortunately no table is available at this time",
   NO_TABLES_FOR_PARTY_SIZE: "No table is available for this party size",
   EVENT_BLOCKED: "An event is taking place at this time",
+  GUARANTEE_REQUIRED: "The restaurant needs a card or a deposit for this reservation",
+  PAYMENTS_NOT_CONFIGURED: "Payments are not set up here",
   CUSTOM_FIELD_REQUIRED: (p) => `Please fill in the field “${str(p.label)}”`,
 
   TOKEN_REQUIRED: "No token provided",

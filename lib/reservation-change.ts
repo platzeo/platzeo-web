@@ -27,7 +27,8 @@
  *    at the table.
  *  - the guest, when their no-show count changes: creating a reservation and
  *    deleting a guest lock the guest before the reservations too.
- *  - the reservation itself, then the plan's counter and the tables.
+ *  - the reservation itself, then its payment (lib/payments), then the
+ *    plan's counter and the tables.
  */
 import { and, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
@@ -37,6 +38,7 @@ import { releaseReservationQuota, restoreReservationQuota } from "@/lib/billing/
 import { recordEvent, recordReservationChanged, type EventBy, type Tx } from "@/lib/events";
 import { reservationLabel } from "@/lib/events/reservations";
 import { settleChangeRequest } from "@/lib/guest-change/settle";
+import { paymentFollows } from "@/lib/payments/follow";
 import { cancelledRequestEnding, type CancelledRequestEnding } from "@/lib/reservation-declined";
 import { statusMoments } from "@/lib/reservation-moments";
 import { changedSince, isStale, type ReservationField } from "@/lib/reservation-revision";
@@ -64,6 +66,7 @@ export type ReservationPatch = Partial<
     | "seatedAt"
     | "completedAt"
     | "declinedAt"
+    | "waitingFor"
   >
 >;
 
@@ -82,7 +85,7 @@ export type ReservationChangeInput = {
   /** A reservation this caller may not see is answered like a missing one. */
   visible?: (current: Reservation) => boolean;
   /** Details of the entry in the activity log; false: the caller writes its own in `also`. */
-  record?: false | { expired?: boolean; silent?: boolean; guest?: { id?: string; firstName?: string | null; lastName?: string | null } | null };
+  record?: false | { expired?: boolean | "payment"; silent?: boolean; guest?: { id?: string; firstName?: string | null; lastName?: string | null } | null };
   /** More work in the same transaction, after the change. A throw undoes it all. */
   also?: (
     tx: Tx,
@@ -93,6 +96,15 @@ export type ReservationChangeInput = {
   ofSeries?: boolean;
   /** The offer to somebody on the waitlist is accepted with this change (lib/waitlist). */
   answersOffer?: boolean;
+  /**
+   * The payment itself is settled or ended with this change (lib/payments).
+   * Anybody else can only cancel a reservation that waits for its payment.
+   */
+  settlesPayment?: boolean;
+  /** Cancelled by the restaurant after the deadline: keep the deposit or the right to a fee. */
+  keepPayment?: boolean;
+  /** No no-show after all, or cancelled: give back the fee that was collected. Left out, it stays. */
+  refundFee?: boolean;
   now?: Date;
 };
 
@@ -113,6 +125,8 @@ export type ReservationChange =
   | { ok: false; reason: "not_applicable"; current: Reservation }
   /** Offered to somebody on the waitlist: the guest answers, others can only cancel or change the table. */
   | { ok: false; reason: "offered"; current: Reservation }
+  /** The guest is paying right now: it can be cancelled, nothing else. */
+  | { ok: false; reason: "awaits_payment"; current: Reservation }
   /** Somebody else changed the same thing after `revision`. */
   | { ok: false; reason: "stale"; current: Reservation; changed: ReservationField[] }
   | {
@@ -155,6 +169,8 @@ const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.l
 function applied(current: Reservation, patch: ReservationPatch): Reservation {
   const next = { ...current, ...patch };
   if (patch.time !== undefined) next.time = patch.time.length === 5 ? `${patch.time}:00` : patch.time;
+  // As the trigger of migration 0079 does it.
+  next.waitingFor = next.status === "pending" ? (next.waitingFor ?? "request") : null;
   return next;
 }
 
@@ -338,6 +354,13 @@ export async function changeReservationIn(tx: Tx, input: ReservationChangeInput)
     }
   }
 
+  if (before.waitingFor === "payment" && !input.settlesPayment) {
+    const cancels = next.status === "cancelled" && touched.every((field) => field === "status");
+    if (!cancels && touched.some((field) => field !== "notes" && field !== "occasion")) {
+      return { ok: false, reason: "awaits_payment", current: before };
+    }
+  }
+
   // A status may only follow one it can follow (lib/reservation-status.ts).
   // A request the restaurant declined has one way back only: to an open
   // request again, about which the guest is told. It is not turned straight
@@ -349,7 +372,7 @@ export async function changeReservationIn(tx: Tx, input: ReservationChangeInput)
     return { ok: false, reason: "status", current: before, next: next.status, requestEnding };
   }
 
-  if (touched.length === 0) {
+  if (touched.length === 0 && before.waitingFor === next.waitingFor) {
     await input.also?.(tx, { before, after: before, requestEnding });
     return { ok: true, before, after: before, changed: false, tablesChanged: false, requestEnding };
   }
@@ -402,12 +425,14 @@ export async function changeReservationIn(tx: Tx, input: ReservationChangeInput)
     .where(eq(reservations.id, id))
     .returning();
 
+  await paymentFollows(tx, { before, after, by: input.by, keep: input.keepPayment, refundFee: input.refundFee, now });
+
   // Billing (decision B4): a reservation that was counted against the plan
   // gives its unit back when it is cancelled before it starts, and is
   // counted again when it is restored. Both calls do nothing for
   // reservations that were never counted (phone, walk-in).
   if (after.status === "cancelled" && before.status !== "cancelled") {
-    await releaseReservationQuota(tx, id, { now });
+    await releaseReservationQuota(tx, id, { now, unpaid: before.waitingFor === "payment" });
   } else if (before.status === "cancelled" && after.status !== "cancelled") {
     await restoreReservationQuota(tx, id, { now });
   }
@@ -539,6 +564,8 @@ export async function releaseTable(tx: Tx, by: EventBy, restaurantId: string, ta
       id,
       by,
       ofSeries: true,
+      // The table is gone, also for a guest who is still paying.
+      settlesPayment: true,
       patch: (current) =>
         reservationTableIds(current).includes(tableId)
           ? { tableId: current.tableId === tableId ? null : current.tableId, combinedTableIds: [] }

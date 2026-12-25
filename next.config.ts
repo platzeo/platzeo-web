@@ -18,10 +18,16 @@ import type { NextConfig } from "next";
 //    reload evaluates code); the production build does not need it.
 const SCRIPT_EVAL = process.env.NODE_ENV === "production" ? "" : " 'unsafe-eval'";
 
-function buildCsp(frameAncestors: string): string {
+// The pages on which a guest can leave a card or pay (lib/payments). Stripe's
+// script and frames are allowed there and nowhere else.
+const STRIPE_SCRIPTS = " https://js.stripe.com https://*.js.stripe.com";
+const STRIPE_FRAMES = `frame-src 'self'${STRIPE_SCRIPTS} https://hooks.stripe.com; `;
+
+function buildCsp(frameAncestors: string, payments = false): string {
   return (
     "default-src 'self'; " +
-    `script-src 'self' 'unsafe-inline'${SCRIPT_EVAL}; ` +
+    `script-src 'self' 'unsafe-inline'${SCRIPT_EVAL}${payments ? STRIPE_SCRIPTS : ""}; ` +
+    (payments ? STRIPE_FRAMES : "") +
     "style-src 'self' 'unsafe-inline'; " +
     "img-src 'self' data: blob: https:; " +
     "font-src 'self' data:; " +
@@ -45,6 +51,12 @@ const securityHeaders = [
   { key: "Content-Security-Policy", value: buildCsp("'none'") },
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
 ];
+
+const paymentHeaders = [{ key: "Content-Security-Policy", value: buildCsp("'none'", true) }];
+
+// A restaurant's own host, as proxy.ts sees it: the booking page is `/` there.
+// On the root hosts `/` is the marketing site and stays closed.
+const TENANT_HOST = "(?!www\\.|mcp\\.|oauth\\.)[^.]+\\.(?:platzeo\\.de|localhost)";
 
 // Headers for the embeddable booking widget. Embedding on third-party sites
 // is the product, so framing is allowed from anywhere: no X-Frame-Options at
@@ -119,6 +131,25 @@ const nextConfig: NextConfig = {
         source: `/((?!${EMBED_PATH_EXCLUSION}|api/booking).*)`,
         headers: securityHeaders,
       },
+      {
+        // The booking page of a restaurant, with the card or deposit in its
+        // last step, and the payment page an embed opens. After the baseline
+        // rule: the last rule wins for a header that two rules set.
+        source: "/",
+        has: [{ type: "host", value: TENANT_HOST }],
+        headers: paymentHeaders,
+      },
+      {
+        source: "/pay",
+        has: [{ type: "host", value: TENANT_HOST }],
+        headers: paymentHeaders,
+      },
+      // The same two pages under a restaurant's own name.
+      ...["/", "/pay"].map((source) => ({
+        source,
+        missing: [{ type: "host" as const, value: OWN_HOSTS }],
+        headers: paymentHeaders,
+      })),
       {
         // Embed on a tenant subdomain: incoming path is `/embed` (proxy.ts
         // rewrites it to `/<slug>/embed` afterwards).

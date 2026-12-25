@@ -262,6 +262,8 @@ const PHRASES: Record<RestaurantPermission, string> = {
   "roles.manage": "eigene Rollen verwalten",
   "billing.read": "Tarif, Verbrauch und Rechnungen ansehen",
   "billing.manage": "Tarif und Zahlungsdaten ändern, kündigen",
+  "payments.read": "Zahlungen und Auszahlungen ansehen",
+  "payments.manage": "Gebühren einziehen, Beträge erstatten",
   "audit.read": "Änderungsprotokoll ansehen",
 };
 

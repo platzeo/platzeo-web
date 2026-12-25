@@ -21,6 +21,7 @@ const ALL_NAV = [
   "Treueprogramm",
   "Staff App",
   "Abrechnung",
+  "Zahlungen",
   "Einstellungen",
 ];
 
@@ -45,7 +46,7 @@ const ROLES: Array<{
   {
     role: "manager",
     label: "Manager",
-    nav: ALL_NAV.filter((n) => n !== "Abrechnung"),
+    nav: ALL_NAV.filter((n) => n !== "Abrechnung" && n !== "Zahlungen"),
     home: "/admin/dashboard",
     // Both hold `settings.profile` (the notification mails) and
     // `integrations.oauth.authorize` (connected applications).
@@ -75,7 +76,7 @@ const ROLES: Array<{
   {
     role: "accountant",
     label: "Buchhaltung",
-    nav: ["Analytics", "Abrechnung", "Einstellungen"],
+    nav: ["Analytics", "Abrechnung", "Zahlungen", "Einstellungen"],
     home: "/admin/analytics",
     settings: ["Mein Konto"],
   },

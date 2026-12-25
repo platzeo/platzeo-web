@@ -23,8 +23,11 @@ describe("environment of the test server", () => {
 
   it("has no Stripe, Apple or Google credentials", () => {
     for (const [key, value] of Object.entries(env)) {
-      if (/^(STRIPE|APPLE|GOOGLE_WALLET)_/.test(key)) expect(value, key).toBe("");
+      if (/^(STRIPE(?!_CONNECT)|APPLE|GOOGLE_WALLET)_/.test(key)) expect(value, key).toBe("");
     }
+    // Guest payments go to the stand-in on this machine.
+    expect(env.STRIPE_CONNECT_SECRET_KEY).toBe("sk_test_fake");
+    expect(env.STRIPE_CONNECT_API_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
     expect(env.STRIPE_SECRET_KEY).toBe("");
     expect(env.STRIPE_WEBHOOK_SECRET).toBe("");
   });

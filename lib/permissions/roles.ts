@@ -45,6 +45,8 @@ const OWNER: RestaurantPermission[] = [...RESTAURANT_PERMISSIONS];
 const MANAGER: RestaurantPermission[] = without(OWNER, [
   "billing.read",
   "billing.manage",
+  // The page "Zahlungen". A manager collects and gives back in the reservation.
+  "payments.read",
   "roles.manage",
   "audit.read",
   "guests.delete",
@@ -90,7 +92,7 @@ const HOST: RestaurantPermission[] = [
 ];
 
 // Decision R4.
-const ACCOUNTANT: RestaurantPermission[] = ["billing.read", "analytics.read", "settings.read"];
+const ACCOUNTANT: RestaurantPermission[] = ["billing.read", "payments.read", "analytics.read", "settings.read"];
 
 const SERVICE: RestaurantPermission[] = [
   "reservations.read",
@@ -126,6 +128,9 @@ const ORG_OWNER: Permission[] = [...RESTAURANT_PERMISSIONS, ...ORGANISATION_PERM
 // Inside a restaurant a platform admin may see the billing page but not act
 // on it: the contract is the customer's (decision B14). The export of all
 // the restaurant's data is for its owner, not for Platzeo (S3PR-05).
+// `payments.manage` is here so that they can manage managers, who hold it.
+// The money of the guests is the restaurant's: lib/payments/staff.ts refuses
+// everybody who is inside for the platform.
 const PLATFORM_ADMIN: Permission[] = without(
   [...RESTAURANT_PERMISSIONS, ...PLATFORM_PERMISSIONS],
   ["platform.support.enter", "billing.manage", "settings.export"],
@@ -171,7 +176,7 @@ export const BUILT_IN_ROLES = {
   accountant: {
     level: "restaurant",
     label: "Buchhaltung",
-    description: "Sieht Abrechnung, Rechnungen und Auswertungen. Ändert nichts.",
+    description: "Sieht Abrechnung, Rechnungen, Zahlungen von Gästen und Auswertungen. Ändert nichts.",
     permissions: ACCOUNTANT,
   },
   service: {

@@ -79,6 +79,10 @@ export const FIELD_LABELS: Record<string, string> = {
   requestModeAbovePartySize: "Anfrage ab Gruppengröße",
   confirmationMode: "Bestätigung",
   requireEmailVerification: "E-Mail-Bestätigung erforderlich",
+  guaranteeMode: "No-Show-Schutz",
+  guaranteeCentsPerPerson: "No-Show-Schutz: Cent pro Person",
+  guaranteeFromPartySize: "No-Show-Schutz: ab Personenzahl",
+  guaranteeDeadlineHours: "No-Show-Schutz: Stunden vor dem Besuch",
   capacityUnit: "Kapazität zählt in",
   tableWarningMinutes: "Tischwarnung (Minuten)",
 

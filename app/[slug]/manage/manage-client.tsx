@@ -15,6 +15,7 @@ import { CalendarLinks } from "@/components/booking/calendar-links";
 import { guestTexts } from "@/components/booking/guest-texts";
 import { PartySizePicker } from "@/components/booking/pickers";
 import { calendarLinks } from "@/lib/calendar-file";
+import type { ManagePayment } from "@/lib/payments/manage";
 import { ChangeForm } from "./change-form";
 import {
   getBookingStrings,
@@ -102,6 +103,8 @@ interface ManageData {
   table?: { name: string } | null;
   /** The guest may still cancel online (the server decides, see cancelRefusal). */
   canCancel?: boolean;
+  /** The card or the deposit of a reservation, in sentences (lib/payments/manage.ts). */
+  payment?: ManagePayment | null;
   /** Whether a reservation can be changed online, and what the guest asked for. */
   change?: {
     allowed: boolean;
@@ -439,6 +442,7 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
         const body = await res.json().catch(() => ({}));
         throw body;
       }
+      const answered = (await res.json().catch(() => ({}))) as Pick<ManageData, "payment">;
       setCancelled(true);
       setShowCancelConfirm(false);
       setData((d) =>
@@ -446,6 +450,7 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
           ? {
               ...d,
               canCancel: false,
+              payment: answered.payment,
               reservation: d.reservation && { ...d.reservation, status: "cancelled" },
               booking: d.booking && { ...d.booking, status: "cancelled" },
               signup: d.signup && { ...d.signup, status: "cancelled" },
@@ -609,6 +614,9 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
         {view.declined && (
           <p className="text-sm text-[var(--color-on-surface-variant)] mb-5">{s.declinedBody}</p>
         )}
+        {data.payment?.afterCancel && (
+          <p className="text-sm text-[var(--color-on-surface)] mb-5">{data.payment.afterCancel}</p>
+        )}
 
         <dl className="space-y-3">
           {view.subject && <DetailRow label={view.subject.label} value={view.subject.value} />}
@@ -671,6 +679,9 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
               {s.tooLate(view.cancellationHours)}
             </p>
           )}
+          {canCancel && !showCancelConfirm && data.payment?.free && (
+            <p className="text-sm text-[var(--color-on-surface-variant)]">{data.payment.free}</p>
+          )}
           {canCancel && !showCancelConfirm && (
             <Button size="lg" variant="secondary" className="w-full" onClick={() => setShowCancelConfirm(true)}>
               {s.cancel[kind]}
@@ -680,6 +691,9 @@ export function ManageClient({ slug, kind, token, lang, linkLang, askComing, res
             <div className="space-y-4">
               <div>
                 <h3 className="font-semibold text-[var(--color-on-surface)] mb-1">{s.cancelConfirmTitle[kind]}</h3>
+                {data.payment?.beforeCancel && (
+                  <p className="text-sm text-[var(--color-on-surface)] mb-1">{data.payment.beforeCancel}</p>
+                )}
                 <p className="text-sm text-[var(--color-on-surface-variant)]">{s.cancelConfirmBody}</p>
               </div>
               {cancelError && (
